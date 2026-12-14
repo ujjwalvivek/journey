@@ -517,6 +517,27 @@ struct EngineState<G: GameApp> {
 
 //? Core engine state initialization:
 //? Async GPU setup, resource creation, game init, initial atmosphere bake.
+/// Creates a wgpu instance limited to `backends` and asks it for an adapter that can draw to `window`.
+async fn open_adapter(
+    window: &Arc<Window>,
+    backends: wgpu::Backends,
+) -> Option<(wgpu::Surface<'static>, wgpu::Adapter)> {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends,
+        ..Default::default()
+    });
+    let surface = instance.create_surface(window.clone()).ok()?;
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::default(),
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+        })
+        .await
+        .ok()?;
+    Some((surface, adapter))
+}
+
 impl<G: GameApp> EngineState<G> {
     async fn new(window: Arc<Window>) -> Self {
         let size = window.inner_size();
@@ -546,27 +567,33 @@ impl<G: GameApp> EngineState<G> {
                 wgpu::Backends::GL
             }
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        let backends = wgpu::Backends::all();
-
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends,
-            ..Default::default()
-        });
-
-        let surface = instance
-            .create_surface(window.clone())
-            .expect("Failed to create surface");
-
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::default(),
-                compatible_surface: Some(&surface),
-                force_fallback_adapter: false,
-            })
+        #[cfg(target_arch = "wasm32")]
+        let (surface, adapter) = open_adapter(&window, backends)
             .await
             .expect("No suitable GPU adapter found");
-        log::info!("GPU adapter: {:?}", adapter.get_info().name);
+
+        //? Natively, ask for Vulkan/Metal/DX12 first and only fall back to GL when none of them gives an adapter, so the
+        //? backend is a choice rather than whatever wgpu ranks first. The chosen backend is logged.
+        //? WGPU_BACKEND (e.g. "gl" or "vulkan") overrides the first choice.
+        #[cfg(not(target_arch = "wasm32"))]
+        let (surface, adapter) = {
+            let first = wgpu::Backends::PRIMARY.with_env();
+            match open_adapter(&window, first).await {
+                Some(found) => found,
+                None => {
+                    assert!(
+                        first != wgpu::Backends::GL,
+                        "No suitable GPU adapter found for GL"
+                    );
+                    log::warn!("No adapter for {first:?}, falling back to GL");
+                    open_adapter(&window, wgpu::Backends::GL)
+                        .await
+                        .expect("No suitable GPU adapter found")
+                }
+            }
+        };
+        let info = adapter.get_info();
+        log::info!("GPU adapter: {:?} ({:?})", info.name, info.backend);
 
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {

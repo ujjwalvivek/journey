@@ -25,12 +25,14 @@ A custom high-performance 2D game engine written in Rust + WGPU. Features AABB p
 
 It's all in the details. It’s not just about `Can I jump?` but `How does it feel to jump?` The secret sauce is in the mechanics that make the player feel powerful and responsive. Like coyote time, jump buffering, variable jump height, and a parry mechanic that rewards precise timing. The goal is to create a tech demo of the engine's capabilities by building a tight, fun, and responsive player controller that embodies the essence of a Fast Momentum Metroidvania gameplay.
 
-## Cloning to Windows
+## Getting Started
 
 1. Clone the repo with `git clone https://github.com/ujjwalvivek/journey.git`.
-2. Install Rust, Node.js, and wasm-pack.
-3. Press `Ctrl+Shift+B` → "Run Native (Release)".
+2. Install Rust, Go, Node.js, and wasm-pack (plus `gh` and `cargo-edit` for releases).
+3. Run `make run` (or `cargo run --release -p journey-game`).
 4. Enjoy!
+
+Works on Linux and Windows. On Linux the Makefile needs only `sh`; on Windows run the cargo and `go -C tools/...` commands directly.
 
 ## Folder Architecture
 
@@ -65,30 +67,28 @@ This forces a clean API from `engine` to `game`. It also allows the engine to be
 ### Native: Build and Run
 
 1. Make Rust changes in `engine/` or `game/`
-2. Press `Ctrl+Shift+B` to build + run.
+2. Run `make run-debug` for fast iteration, or `make run` for a release build.
 
 ### Web: Build and Run
 
 **Full rebuild (Rust + TS changes):**
 
 1. Make changes in `engine/` or `web/src/`
-2. Run task "Run Web Dev Server"
+2. Run `npm run dev` in `web/`
 3. Vite will rebuild WASM + serve at localhost:5173
 
 **Quick iteration (TS/HTML only):**
 
 1. Make changes in `web/src/` (no Rust changes)
-2. Run task "Quick Web Dev (skip WASM rebuild)"
+2. Run `npm run dev:quick` in `web/`
 3. Vite hot-reloads instantly
 
 ### Tips
 
-- Rust Analyzer will run clippy automatically on save.
-- Format on save is enabled for both Rust and TypeScript.
-- `target/`, `node_modules/`, `dist/`, and `Cargo.lock` are hidden from file explorer.
-- The default task (`Ctrl+Shift+B`) is "Run Native (Debug)" which is fastest for iteration.
+- The engine logs the GPU backend it picked at startup (`RUST_LOG=engine=info`). It prefers Vulkan/Metal/DX12 and falls back to GL; set `WGPU_BACKEND=gl` or `vulkan` to force one.
+- Releases: `make release` (TUI), `make release-dry` to see the plan. See [tools/README.md](tools/README.md).
 
-> You might want to run "Run Native (Release)" for more accurate performance testing since debug builds can be very slow.
+> Use `make run` for performance testing since debug builds can be very slow.
 
 ## Success Criteria (MVP)
 

@@ -2,7 +2,27 @@
  *!  Action-based input handling for keyboard, mouse, and gamepad.
  *----------------------------------------------------------------------**/
 #[cfg(not(target_arch = "wasm32"))]
-use gilrs::{Axis, Button, Event, EventType, Gilrs};
+use gilrs::{Axis, Button, Gilrs};
+
+//? Stick travel below this counts as centred: worn sticks rest a little off zero.
+#[cfg(not(target_arch = "wasm32"))]
+const STICK_DEAD_ZONE: f32 = 0.25;
+//? Where a trigger read as an axis (-1 to 1) counts as pulled: a little under halfway.
+#[cfg(not(target_arch = "wasm32"))]
+const TRIGGER_AXIS: f32 = -0.2;
+
+//? Linux's Xbox drivers (xpad, xone) send X under the code the kernel calls north and Y
+//? under west, and gilrs takes those names at their word unless it has a mapping of its
+//? own for the pad. Sony and Nintendo drivers use the codes as named.
+#[cfg(not(target_arch = "wasm32"))]
+fn x_and_y_swapped(pad: &gilrs::Gamepad<'_>) -> bool {
+    const MICROSOFT: u16 = 0x045e;
+    let name = pad.os_name().to_ascii_lowercase();
+    cfg!(target_os = "linux")
+        && pad.mapping_source() == gilrs::MappingSource::Driver
+        && (pad.vendor_id() == Some(MICROSOFT) || name.contains("xbox") || name.contains("x-box"))
+}
+
 use std::collections::HashMap;
 use std::fmt::Debug;
 use winit::event::{ElementState, KeyEvent, MouseButton};
@@ -119,11 +139,6 @@ impl<A: GameAction> InputMap<A> {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn bind_button(&mut self, button: Button, action: A) {
         self.gamepad_map.insert(button, action);
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn get_action_for_button(&self, button: Button) -> Option<A> {
-        self.gamepad_map.get(&button).copied()
     }
 }
 
@@ -331,7 +346,7 @@ impl<A: GameAction> InputState<A> {
             value += 1.0;
         }
 
-        if self.gamepad_axes[0].abs() > 0.1 {
+        if self.gamepad_axes[0] != 0.0 {
             value = self.gamepad_axes[0];
         }
 
@@ -353,7 +368,7 @@ impl<A: GameAction> InputState<A> {
             value += 1.0;
         }
 
-        if self.gamepad_axes[1].abs() > 0.1 {
+        if self.gamepad_axes[1] != 0.0 {
             value = self.gamepad_axes[1];
         }
 
@@ -365,7 +380,7 @@ impl<A: GameAction> InputState<A> {
     }
 
     pub fn any_gamepad(&self) -> bool {
-        let axes = self.gamepad_axes.iter().any(|&a| a.abs() > 0.1);
+        let axes = self.gamepad_axes.iter().any(|&a| a != 0.0);
         #[cfg(not(target_arch = "wasm32"))]
         let buttons = self.gamepad_buttons.iter().any(|&b| b);
         #[cfg(target_arch = "wasm32")]
@@ -404,35 +419,63 @@ impl<A: GameAction> InputState<A> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(ref mut gilrs) = self.gilrs {
-                while let Some(Event { event, .. }) = gilrs.next_event() {
-                    match event {
-                        EventType::ButtonPressed(button, _) => {
-                            if button == Button::Start {
-                                self.gamepad_start = true;
-                            } else if let Some(action) =
-                                self.input_map.get_action_for_button(button)
-                            {
-                                self.gamepad_buttons[action.index()] = true;
-                            }
+                //? Drain events so gilrs updates its state, then read that state directly:
+                //? events alone miss analog triggers (they only send value changes) and can
+                //? leave a stick reading stuck above zero.
+                while gilrs.next_event().is_some() {}
+                self.gamepad_buttons.fill(false);
+                self.gamepad_start = false;
+                let mut stick = glam::Vec2::ZERO;
+                for (_, pad) in gilrs.gamepads() {
+                    if !pad.is_connected() {
+                        continue;
+                    }
+                    let swapped = x_and_y_swapped(&pad);
+                    let down = |b: Button| {
+                        let b = match b {
+                            Button::West if swapped => Button::North,
+                            Button::North if swapped => Button::West,
+                            _ => b,
+                        };
+                        //? Some drivers (xone, for Xbox pads) have no trigger buttons at all:
+                        //? the triggers are axes, resting at -1 and reaching 1.
+                        let trigger = match b {
+                            Button::LeftTrigger2 => Some(Axis::LeftZ),
+                            Button::RightTrigger2 => Some(Axis::RightZ),
+                            _ => None,
+                        };
+                        if let Some(axis) = trigger
+                            && pad.button_code(b).is_none()
+                        {
+                            return pad
+                                .axis_data(axis)
+                                .is_some_and(|d| d.value() > TRIGGER_AXIS);
                         }
-                        EventType::ButtonReleased(button, _) => {
-                            if button == Button::Start {
-                                self.gamepad_start = false;
-                            } else if let Some(action) =
-                                self.input_map.get_action_for_button(button)
-                            {
-                                self.gamepad_buttons[action.index()] = false;
-                            }
+                        pad.is_pressed(b) || pad.button_data(b).is_some_and(|d| d.value() > 0.5)
+                    };
+                    if down(Button::Start) {
+                        self.gamepad_start = true;
+                    }
+                    for (&button, &action) in &self.input_map.gamepad_map {
+                        if down(button) {
+                            self.gamepad_buttons[action.index()] = true;
                         }
-                        EventType::AxisChanged(Axis::LeftStickX, value, _) => {
-                            self.gamepad_axes[0] = value;
-                        }
-                        EventType::AxisChanged(Axis::LeftStickY, value, _) => {
-                            self.gamepad_axes[1] = -value;
-                        }
-                        _ => {}
+                    }
+                    let s =
+                        glam::Vec2::new(pad.value(Axis::LeftStickX), -pad.value(Axis::LeftStickY));
+                    if s.length() > stick.length() {
+                        stick = s;
                     }
                 }
+                //? A radial dead zone, rescaled so movement starts smoothly past its edge.
+                let len = stick.length();
+                self.gamepad_axes = if len < STICK_DEAD_ZONE {
+                    [0.0; 2]
+                } else {
+                    let scaled =
+                        stick / len * ((len - STICK_DEAD_ZONE) / (1.0 - STICK_DEAD_ZONE)).min(1.0);
+                    [scaled.x, scaled.y]
+                };
             }
 
             //? Merge persistent gamepad button state into actions

@@ -495,9 +495,10 @@ fn fixed_update(&mut self, ctx: &mut Context<JourneyAction>, fixed_time: &FixedT
 | ------------------ | ------- |
 | South (A/Cross)    | Jump    |
 | West (X/Square)    | Attack  |
-| RightTrigger (RB)  | Block   |
+| East (B/Circle)    | Back    |
+| LeftTrigger (LB)   | Block   |
 | RightTrigger2 (RT) | Dash    |
-| LeftTrigger2 (LT)  | Grapple |
+| RightTrigger (RB)  | Grapple |
 
 ---
 

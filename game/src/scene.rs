@@ -87,7 +87,6 @@ pub struct DebugUiParams<'a> {
     pub params: &'a mut SceneParams,
     pub fps: f32,
     pub frame_time_ms: f32,
-    pub fixed_tick_rate: &'a mut u32,
     pub target_fps: &'a mut u32,
     pub combat: &'a CombatState,
     pub input_buffer: &'a CombatInputBuffer,
@@ -115,7 +114,6 @@ pub fn show_ui(p: DebugUiParams<'_>) {
         params,
         fps,
         frame_time_ms,
-        fixed_tick_rate,
         target_fps,
         combat,
         input_buffer,
@@ -349,22 +347,6 @@ pub fn show_ui(p: DebugUiParams<'_>) {
             ui.separator();
             ui.label(format!("FPS: {:.1}", fps));
             ui.label(format!("Frame: {:.2}ms", frame_time_ms));
-            ui.separator();
-            ui.label("Fixed Tick Rate:");
-            ui.horizontal(|ui| {
-                if ui
-                    .selectable_label(*fixed_tick_rate == 30, "30 Hz")
-                    .clicked()
-                {
-                    *fixed_tick_rate = 30;
-                }
-                if ui
-                    .selectable_label(*fixed_tick_rate == 60, "60 Hz")
-                    .clicked()
-                {
-                    *fixed_tick_rate = 60;
-                }
-            });
             #[cfg(not(target_arch = "wasm32"))]
             {
                 ui.separator();

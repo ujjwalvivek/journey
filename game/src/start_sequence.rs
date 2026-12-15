@@ -7,7 +7,7 @@ use engine::egui;
 use engine::{AudioResponse, AudioTrack, Context, UiAudioEvent, ui as journey_ui};
 
 #[cfg(target_arch = "wasm32")]
-fn open_resonance_panel() {
+pub(crate) fn open_resonance_panel() {
     if let Some(web_window) = web_sys::window() {
         if let Ok(event) = web_sys::Event::new("journey:open-resonance") {
             let _ = web_window.dispatch_event(&event);
@@ -33,6 +33,8 @@ pub(crate) fn menu_letterbox_rect(ctx: &egui::Context) -> egui::Rect {
 }
 
 impl JourneyGame {
+    //? Unreachable since step 6: the title and the Workshop replaced it. Kept on purpose, not
+    //? deleted (Vivek's call); see docs/steps/06-ui.md.
     pub(crate) fn show_splash_screen(&mut self, ctx: &egui::Context, timer: f32) {
         let alpha = if timer > 2.5 {
             (3.0 - timer) / 0.5
@@ -90,6 +92,8 @@ impl JourneyGame {
             });
     }
 
+    //? Unreachable since step 6: the title and the Workshop replaced it. Kept on purpose, not
+    //? deleted (Vivek's call); see docs/steps/06-ui.md.
     pub(crate) fn show_start_menu(
         &mut self,
         ctx: &egui::Context,
@@ -265,127 +269,6 @@ impl JourneyGame {
                 }
             });
     }
-
-    pub(crate) fn show_paused_menu(
-        &mut self,
-        ctx: &egui::Context,
-        engine_ctx: &mut Context<JourneyAction>,
-    ) {
-        let letterbox = menu_letterbox_rect(ctx);
-        journey_ui::paint_screen(ctx, "paused_bg", letterbox);
-
-        let ui_scale = (letterbox.height() / 1080.0).clamp(0.3, 1.0);
-
-        egui::Window::new("paused_overlay")
-            .title_bar(false)
-            .resizable(false)
-            .movable(false)
-            .fixed_pos(letterbox.min)
-            .fixed_size(letterbox.size())
-            .frame(egui::Frame::NONE)
-            .show(ctx, |ui| {
-                ui.set_min_size(ui.available_size());
-                ui.centered_and_justified(|ui| {
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(40.0 * ui_scale);
-                        ui.label(journey_ui::title("PAUSED", 38.0 * ui_scale));
-                        ui.add_space(32.0 * ui_scale);
-
-                        let btn_w = 280.0 * ui_scale;
-                        let btn_h = 44.0 * ui_scale;
-                        let spacing = 8.0 * ui_scale;
-
-                        let menu_count: usize = 4;
-                        if engine_ctx
-                            .input
-                            .is_action_just_pressed(JourneyAction::MoveUp)
-                        {
-                            self.menu_index = if self.menu_index == 0 {
-                                menu_count - 1
-                            } else {
-                                self.menu_index - 1
-                            };
-                            engine_ctx.pending_ui_audio.push(UiAudioEvent::Hover);
-                        }
-                        if engine_ctx
-                            .input
-                            .is_action_just_pressed(JourneyAction::MoveDown)
-                        {
-                            self.menu_index = (self.menu_index + 1) % menu_count;
-                            engine_ctx.pending_ui_audio.push(UiAudioEvent::Hover);
-                        }
-                        if self.menu_index >= menu_count {
-                            self.menu_index = 0;
-                        }
-                        let confirmed =
-                            engine_ctx.input.is_action_just_pressed(JourneyAction::Jump);
-
-                        let menu_btn = |label: &str, focused: bool| {
-                            journey_ui::menu_button(label, focused, ui_scale)
-                        };
-
-                        let mut idx = 0usize;
-
-                        let r = ui
-                            .add_sized([btn_w, btn_h], menu_btn("Continue", self.menu_index == idx))
-                            .with_ui_sound(&mut engine_ctx.pending_ui_audio);
-                        if r.clicked() || (self.menu_index == idx && confirmed) {
-                            self.state = GameState::InGame;
-                        }
-                        idx += 1;
-                        ui.add_space(spacing);
-
-                        let r = ui
-                            .add_sized([btn_w, btn_h], menu_btn("Options", self.menu_index == idx))
-                            .with_ui_sound(&mut engine_ctx.pending_ui_audio);
-                        if r.clicked() || (self.menu_index == idx && confirmed) {
-                            self.state = GameState::Options {
-                                return_state: MenuReturnState::Paused,
-                                tab: OptionsTab::Graphics,
-                            };
-                        }
-                        idx += 1;
-                        ui.add_space(spacing);
-
-                        let r = ui
-                            .add_sized(
-                                [btn_w, btn_h],
-                                menu_btn("Level Editor", self.menu_index == idx),
-                            )
-                            .with_ui_sound(&mut engine_ctx.pending_ui_audio);
-                        if r.clicked() || (self.menu_index == idx && confirmed) {
-                            let start_pos = self.player.position();
-                            let level_floor_y = self.level.death_y_threshold - 100.0;
-                            self.level_editor.toggle(
-                                start_pos.x,
-                                level_floor_y,
-                                engine_ctx.screen_width,
-                                engine_ctx.screen_height,
-                            );
-                            self.state = GameState::LevelEditor {
-                                return_state: MenuReturnState::Paused,
-                            };
-                        }
-                        idx += 1;
-                        ui.add_space(spacing);
-
-                        let r = ui
-                            .add_sized(
-                                [btn_w, btn_h],
-                                menu_btn("Main Menu", self.menu_index == idx),
-                            )
-                            .with_ui_sound(&mut engine_ctx.pending_ui_audio);
-                        if r.clicked() || (self.menu_index == idx && confirmed) {
-                            self.state = GameState::StartMenu {
-                                animation_progress: 1.0,
-                            };
-                        }
-                        let _ = idx;
-                    });
-                });
-            });
-    }
-
     pub(crate) fn show_options_menu(
         &mut self,
         ctx: &egui::Context,
@@ -524,9 +407,7 @@ impl JourneyGame {
                                 .with_ui_sound(&mut engine_ctx.pending_ui_audio);
                             if r.clicked() || (back_focused && confirmed) {
                                 self.state = match return_state {
-                                    MenuReturnState::StartMenu => GameState::StartMenu {
-                                        animation_progress: 1.0,
-                                    },
+                                    MenuReturnState::StartMenu => GameState::Workshop,
                                     MenuReturnState::Paused => GameState::Paused,
                                     MenuReturnState::InGame => GameState::InGame,
                                 };

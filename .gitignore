@@ -60,3 +60,8 @@ release/release
 release/release.exe
 versioning/versioning
 versioning/versioning.exe
+# Frames saved by scripted play when no capture folder is given
+captures/
+
+# Python
+__pycache__/

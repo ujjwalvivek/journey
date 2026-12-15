@@ -7,8 +7,6 @@
  *?  Combat input is sampled per render frame but consumed in fixed_update()
  *?  via a tick-stamped CombatInputBuffer for deterministic FSM synchronization.
  *--------------------------------------------------------------------------------**/
-use crate::anim::AnimationState;
-use crate::assets::{FRAME_HEIGHT, FRAME_WIDTH};
 use crate::audio::AudioEvent;
 use crate::combat::fsm::{self, CombatPhase};
 use crate::combat::input_buffer::CombatInputBuffer;
@@ -56,12 +54,64 @@ struct CombatInputSnapshot {
     grapple_pressed: bool,
 }
 
+//? Moves gained on the way down (LEVELS.md). A move she doesn't have yet does nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Abilities {
+    pub hook: bool,
+    pub dash: bool,
+    pub air_dash: bool,
+    pub down_strike: bool,
+}
+
+//? A move gained from an Unlock in a level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    Hook,
+    Dash,
+    AirDash,
+    DownStrike,
+}
+
+impl Move {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "Hook" => Some(Self::Hook),
+            "Dash" => Some(Self::Dash),
+            "AirDash" => Some(Self::AirDash),
+            "DownStrike" => Some(Self::DownStrike),
+            _ => None,
+        }
+    }
+}
+
+impl Abilities {
+    pub fn grant(&mut self, m: Move) {
+        match m {
+            Move::Hook => self.hook = true,
+            Move::Dash => self.dash = true,
+            Move::AirDash => self.air_dash = true,
+            Move::DownStrike => self.down_strike = true,
+        }
+    }
+
+    pub const ALL: Self = Self {
+        hook: true,
+        dash: true,
+        air_dash: true,
+        down_strike: true,
+    };
+    pub const NONE: Self = Self {
+        hook: false,
+        dash: false,
+        air_dash: false,
+        down_strike: false,
+    };
+}
+
 //? Player controller wraps Entity with player-specific input and animation logic.
 pub struct Player {
     pub entity: Entity,
     pub state: PlayerState,
-    pub anim_state: AnimationState,
-    pub render_scale: f32,
     pub move_db: MoveDatabase,
     pub input_buffer: CombatInputBuffer,
 
@@ -108,6 +158,11 @@ pub struct Player {
     grapple_slingshot_timer: u16,
     //? Set by lib.rs when the grapple target is a staggered enemy (not a static node).
     pub grapple_is_enemy_target: bool,
+    //? The anchor she last slung off; skipped as a target until she lands, so chains go forward.
+    pub last_anchor: Option<Vec2>,
+    //? Play tick of the last attack press, for the grapple execute.
+    pub last_attack_press: Option<u64>,
+    pub abilities: Abilities,
     //? Set by handle_grapple_movement when the player arrives at an enemy target.
     //? lib.rs reads this to decide execute (attack buffered) or bounce (no attack).
     pub grapple_arrived_at_enemy: bool,
@@ -124,11 +179,10 @@ pub struct Player {
 }
 
 impl Player {
-    pub fn new(start_pos: Vec2, anim_state: AnimationState) -> Self {
+    pub fn new(start_pos: Vec2) -> Self {
         Self {
             entity: Entity::new(start_pos, Vec2::new(PLAYER_WIDTH, PLAYER_HEIGHT), 1.0),
             state: PlayerState::Idle,
-            anim_state,
             move_db: MoveDatabase::default(),
             input_buffer: CombatInputBuffer::default(),
             was_grounded: false,
@@ -142,7 +196,6 @@ impl Player {
             coyote_usable: false,
             tick_jump_was_pressed: 0,
             tick_left_grounded: 0,
-            render_scale: 1.0,
             dash_cooldown_timer: 0,
             has_air_dashed: false,
             dash_direction: 0.0,
@@ -166,6 +219,9 @@ impl Player {
             grapple_launch_dir: Vec2::ZERO,
             grapple_slingshot_timer: 0,
             grapple_is_enemy_target: false,
+            last_anchor: None,
+            last_attack_press: None,
+            abilities: Abilities::ALL,
             grapple_arrived_at_enemy: false,
             prev_position: start_pos,
             is_dead: false,
@@ -177,6 +233,11 @@ impl Player {
     pub fn position(&self) -> Vec2 {
         self.entity.position
     }
+    //? Where she was at the start of this tick (for telling which side she came from).
+    pub fn prev_position(&self) -> Vec2 {
+        self.prev_position
+    }
+
     pub fn set_position(&mut self, pos: Vec2) {
         self.entity.position = pos;
     }
@@ -207,7 +268,10 @@ impl Player {
         self.frame_input = FrameInput {
             move_x: ctx.input.get_move_x(),
             move_y: ctx.input.get_move_y(),
-            jump_down: ctx.input.is_action_just_pressed(JourneyAction::Jump),
+            //? Latched until a fixed tick consumes it, so a press on a frame with no
+            //? fixed step (high refresh rates) is not lost.
+            jump_down: self.frame_input.jump_down
+                || ctx.input.is_action_just_pressed(JourneyAction::Jump),
             jump_held: ctx.input.is_action_pressed(JourneyAction::Jump),
         };
 
@@ -220,7 +284,7 @@ impl Player {
         self.combat_snapshot.grapple_pressed |=
             ctx.input.is_action_just_pressed(JourneyAction::Grapple);
 
-        if self.frame_input.jump_down {
+        if ctx.input.is_action_just_pressed(JourneyAction::Jump) {
             self.jump_to_consume = true;
             self.tick_jump_was_pressed = self.current_tick;
         }
@@ -264,7 +328,6 @@ impl Player {
         self.coyote_usable = false;
         self.entity.velocity.y = -self.stats.jump_power;
         self.state = PlayerState::Jump;
-        self.anim_state.play("Jump");
         self.pending_audio.push(AudioEvent::Jump);
     }
 
@@ -334,7 +397,6 @@ impl Player {
 
         //?Combat FSM tracks i-frame timing
         fsm::begin_move(&mut self.entity.combat, MoveId::Dash, &self.move_db);
-        self.anim_state.play("Dash");
         self.pending_audio.push(AudioEvent::Dash);
     }
 
@@ -357,7 +419,6 @@ impl Player {
         //?Snap facing toward the destination wall immediately
         self.entity.facing_right = away > 0.0;
         self.state = PlayerState::Jump;
-        self.anim_state.play("Jump");
         self.coyote_usable = false;
         self.ended_jump_early = false;
         self.jump_to_consume = false;
@@ -375,7 +436,6 @@ impl Player {
         self.wall_jump_lock_timer = 0; //* Arriving at a wall unlocks input
         self.has_air_dashed = false;
         self.state = PlayerState::WallGrab;
-        self.anim_state.play("WallGrab");
         self.pending_audio.push(AudioEvent::WallGrab);
     }
 
@@ -392,7 +452,6 @@ impl Player {
         self.is_dead = true;
         self.state = PlayerState::Death;
         self.entity.velocity = Vec2::ZERO;
-        self.anim_state.play("Death");
         self.pending_audio.push(AudioEvent::Death);
     }
 
@@ -425,11 +484,34 @@ impl Player {
         self.prev_position = pos;
         self.pending_audio.clear();
         self.pending_audio.push(AudioEvent::Respawn);
-        self.anim_state.play("Idle");
     }
 
     #[allow(clippy::too_many_arguments)]
     pub fn fixed_update(
+        &mut self,
+        dt: f32,
+        tick: u64,
+        tick_rate: u32,
+        solid_platforms: &[AABB],
+        one_way_platforms: &[AABB],
+        wall_platforms: &[AABB],
+        physics_config: &PhysicsConfig,
+    ) {
+        self.fixed_update_inner(
+            dt,
+            tick,
+            tick_rate,
+            solid_platforms,
+            one_way_platforms,
+            wall_platforms,
+            physics_config,
+        );
+        //? A latched press is seen by exactly one tick.
+        self.frame_input.jump_down = false;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fixed_update_inner(
         &mut self,
         dt: f32,
         tick: u64,
@@ -579,6 +661,9 @@ impl Player {
         //? 7. Physics: integrate velocity + resolve collisions
         //* Grapple states collide with solids but ignore one-way platforms.
         self.was_grounded = self.entity.is_grounded;
+        if self.entity.is_grounded {
+            self.last_anchor = None;
+        }
         if matches!(
             self.state,
             PlayerState::GrapplePull | PlayerState::GrappleSlingshot
@@ -666,20 +751,29 @@ impl Player {
             //?Directional attacks based on vertical aim
             let move_id = if self.frame_input.move_y < -0.5 {
                 MoveId::AttackUp
-            } else if self.frame_input.move_y > 0.5 && !self.entity.is_grounded {
+            } else if self.frame_input.move_y > 0.5
+                && !self.entity.is_grounded
+                && self.abilities.down_strike
+            {
                 MoveId::AttackDown
             } else {
                 MoveId::AttackHorizontal
             };
             self.input_buffer.push(move_id, tick);
+            self.last_attack_press = Some(tick);
         }
-        if self.combat_snapshot.dash_pressed && self.can_dash() {
+        let dash_allowed = if self.entity.is_grounded {
+            self.abilities.dash
+        } else {
+            self.abilities.air_dash
+        };
+        if self.combat_snapshot.dash_pressed && dash_allowed && self.can_dash() {
             self.input_buffer.push(MoveId::Dash, tick);
         }
         if self.combat_snapshot.block_pressed {
             self.input_buffer.push(MoveId::Parry, tick);
         }
-        if self.combat_snapshot.grapple_pressed {
+        if self.combat_snapshot.grapple_pressed && self.abilities.hook {
             self.input_buffer.push(MoveId::Grapple, tick);
         }
 
@@ -710,7 +804,6 @@ impl Player {
             MoveId::Parry => {
                 fsm::begin_move(&mut self.entity.combat, MoveId::Parry, &self.move_db);
                 self.state = PlayerState::Parry;
-                self.anim_state.play("Parry");
             }
             MoveId::AttackHorizontal => {
                 fsm::begin_move(
@@ -719,19 +812,16 @@ impl Player {
                     &self.move_db,
                 );
                 self.state = PlayerState::AttackHorizontal;
-                self.anim_state.play("AttackHorizontal");
                 self.pending_audio.push(AudioEvent::Swing);
             }
             MoveId::AttackUp => {
                 fsm::begin_move(&mut self.entity.combat, MoveId::AttackUp, &self.move_db);
                 self.state = PlayerState::AttackUp;
-                self.anim_state.play("AttackUp");
                 self.pending_audio.push(AudioEvent::Swing);
             }
             MoveId::AttackDown => {
                 fsm::begin_move(&mut self.entity.combat, MoveId::AttackDown, &self.move_db);
                 self.state = PlayerState::AttackDown;
-                self.anim_state.play("AttackDown");
                 self.pending_audio.push(AudioEvent::Swing);
             }
             MoveId::Grapple => {
@@ -748,7 +838,6 @@ impl Player {
                     fsm::begin_move(&mut self.entity.combat, MoveId::Grapple, &self.move_db);
                     self.entity.combat.invincible = true;
                     self.state = PlayerState::GrapplePull;
-                    self.anim_state.play("Grapple");
                     if self.grapple_is_enemy_target {
                         self.pending_audio.push(AudioEvent::GrappleEnemy);
                     } else {
@@ -811,7 +900,6 @@ impl Player {
             if self.wall_detach_timer >= grace {
                 self.wall_detach_timer = 0;
                 self.state = PlayerState::Fall;
-                self.anim_state.play("Fall");
             }
         } else {
             self.wall_detach_timer = 0;
@@ -838,7 +926,6 @@ impl Player {
             if self.wall_detach_timer >= grace {
                 self.wall_detach_timer = 0;
                 self.state = PlayerState::Fall;
-                self.anim_state.play("Fall");
             }
             return;
         } else {
@@ -849,7 +936,6 @@ impl Player {
         self.wall_grab_timer = self.wall_grab_timer.saturating_sub(1);
         if self.wall_grab_timer == 0 {
             self.state = PlayerState::WallSlide;
-            self.anim_state.play("WallSlide");
             self.pending_audio.push(AudioEvent::WallSlide);
         }
     }
@@ -894,15 +980,16 @@ impl Player {
                     self.grapple_arrived_at_enemy = true;
                     //* Don't clear grapple_target yet   lib.rs needs it for the check
                 } else {
-                    //? Static node
-                    self.entity.velocity = self.grapple_launch_dir * slingshot_force;
+                    //? Static node. The throw keeps the pull's direction, but held input
+                    //? picks the side, so she can carry on to the next anchor.
+                    self.entity.velocity = self.slingshot_dir() * slingshot_force;
+                    self.last_anchor = Some(target);
                     self.grapple_target = None;
                     self.grapple_slingshot_timer = slingshot_ticks;
                     self.entity.combat = crate::combat::CombatState::default();
                     self.entity.combat.invincible = true;
                     entity::despawn_hitbox(&mut self.entity);
                     self.state = PlayerState::GrappleSlingshot;
-                    self.anim_state.play("Fall");
                 }
             } else {
                 self.entity.velocity = self.grapple_launch_dir * pull_speed;
@@ -918,7 +1005,6 @@ impl Player {
         if self.grapple_slingshot_timer == 0 {
             self.entity.combat.invincible = false;
             self.state = PlayerState::Fall;
-            self.anim_state.play("Fall");
         }
     }
 
@@ -983,7 +1069,6 @@ impl Player {
                 self.wall_contact_lost_ticks = 0;
                 self.wall_detach_cooldown = config::scale_ticks(8, self.tick_rate);
                 self.state = PlayerState::Fall;
-                self.anim_state.play("Fall");
                 return;
             }
 
@@ -995,7 +1080,6 @@ impl Player {
             if self.entity.is_grounded {
                 self.wall_contact_lost_ticks = 0;
                 self.state = PlayerState::Idle;
-                self.anim_state.play("Idle");
                 return;
             }
             if !still_touching {
@@ -1004,7 +1088,6 @@ impl Player {
                     self.wall_contact_lost_ticks = 0;
                     self.wall_detach_cooldown = config::scale_ticks(8, self.tick_rate);
                     self.state = PlayerState::Fall;
-                    self.anim_state.play("Fall");
                     return;
                 }
             } else {
@@ -1032,8 +1115,6 @@ impl Player {
     }
 
     pub fn update(&mut self, ctx: &Context<JourneyAction>) {
-        let dt = ctx.delta_time;
-
         self.gather_input(ctx);
 
         if self.wall_jump_lock_timer == 0
@@ -1048,85 +1129,27 @@ impl Player {
                 self.entity.facing_right = false;
             }
         }
-
-        self.update_animation();
-        self.anim_state.update(dt);
-    }
-
-    fn update_animation(&mut self) {
-        //? FSM-driven states have their animations set on entry
-        match self.state {
-            PlayerState::Dash
-            | PlayerState::AirDash
-            | PlayerState::Parry
-            | PlayerState::AttackHorizontal
-            | PlayerState::AttackUp
-            | PlayerState::AttackDown
-            | PlayerState::GrapplePull
-            | PlayerState::GrappleSlingshot
-            | PlayerState::Death => {
-                return;
-            }
-            PlayerState::WallSlide => {
-                if self.anim_state.current_animation_name() != Some("WallSlide") {
-                    self.anim_state.play("WallSlide");
-                }
-                return;
-            }
-            PlayerState::WallGrab => {
-                if self.anim_state.current_animation_name() != Some("WallGrab") {
-                    self.anim_state.play("WallGrab");
-                }
-                return;
-            }
-            _ => {}
-        }
-
-        let anim_name = if !self.entity.is_grounded {
-            if self.entity.velocity.y < 0.0 {
-                "Jump"
-            } else {
-                "Fall"
-            }
-        } else {
-            match self.state {
-                PlayerState::Run => "Run",
-                _ => "Idle",
-            }
-        };
-
-        if self.anim_state.current_animation_name() != Some(anim_name) {
-            self.anim_state.play(anim_name);
-        }
     }
 
     pub fn collision_aabb(&self) -> AABB {
         AABB::new(self.entity.position, Vec2::new(PLAYER_WIDTH, PLAYER_HEIGHT))
     }
 
-    pub fn render_size(&self) -> Vec2 {
-        Vec2::new(
-            FRAME_WIDTH * self.render_scale,
-            FRAME_HEIGHT * self.render_scale,
-        )
+    //? Where a slingshot throws her: the pull's direction, with held input picking the side.
+    pub fn slingshot_dir(&self) -> Vec2 {
+        let mut dir = self.grapple_launch_dir;
+        if self.frame_input.move_x.abs() > 0.1 {
+            dir.x = dir.x.abs().max(0.6) * self.frame_input.move_x.signum();
+            dir = dir.normalize_or(dir);
+        }
+        dir
     }
 
-    pub fn draw_position(&self, alpha: f32) -> Vec2 {
-        let interp = self.prev_position + (self.entity.position - self.prev_position) * alpha;
-        let size = self.render_size();
-        let horiz_offset = if self.entity.facing_right {
-            VISUAL_OFFSET_X
-        } else {
-            -VISUAL_OFFSET_X
-        };
-        //? Always return the top-left corner of the sprite rect.
-        //? Flipping is handled entirely by UV mirroring in the sprite renderer,
-        let pos = interp - size / 2.0 + Vec2::new(horiz_offset, VISUAL_OFFSET_Y);
-
-        Vec2::new(pos.x.round(), pos.y.round())
+    //? Hitbox centre between the last two fixed ticks, for drawing.
+    pub fn interp_position(&self, alpha: f32) -> Vec2 {
+        self.prev_position + (self.entity.position - self.prev_position) * alpha
     }
 
-    //? Interpolated center position for camera tracking (between physics frames).
     pub fn interpolated_position(&self, alpha: f32) -> Vec2 {
         self.prev_position + (self.entity.position - self.prev_position) * alpha
     }

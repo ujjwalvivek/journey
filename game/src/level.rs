@@ -3,6 +3,7 @@
  *?  Level: The Gym - A handcrafted tutorial level to test core mechanics:
  *--------------------------------------------------------------------------------**/
 use crate::enemy::EnemyType;
+use crate::ldtk::{self, LdtkLevel, Material};
 use engine::{AABB, SpatialGrid, Vec2};
 
 const TILE_SIZE: f32 = 16.0;
@@ -154,7 +155,25 @@ pub struct Level {
     cached_all: Vec<AABB>,
     solid_grid: SpatialGrid,
     wall_grid: SpatialGrid,
+    //* Checkpoint bells (shrines) from LDtk levels, and the world y of the floor under each.
+    pub bells: Vec<Vec2>,
+    pub bell_floors: Vec<f32>,
+    //* Moves gained on the way: where they lie (standing position) and which.
+    pub unlocks: Vec<(Vec2, crate::player::Move)>,
+    //* The material grid of an LDtk level, kept for drawing the world (step 3).
+    pub materials: Option<LdtkLevel>,
+    //* World y of an LDtk level's top row; follows resize shifts.
+    pub top: f32,
 }
+
+//? Where a level comes from: an LDtk project (the floors) or ASCII text (old levels, the in-game editor).
+pub enum LevelSource {
+    Ldtk(LdtkLevel),
+    Ascii(String),
+}
+
+pub const FOUNDRY_PATH: &str = "game/assets/levels/foundry.ldtk";
+pub const FIRST_FLOOR: &str = "Floor1_BellTower";
 
 //? A static level to test core mechanics.
 impl Level {
@@ -163,7 +182,10 @@ impl Level {
     pub fn load_level_text() -> String {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            std::fs::read_to_string("game/assets/level/world.txt")
+            //? JOURNEY_LEVEL points at another level file, e.g. game/assets/level/ronin.txt
+            let path = std::env::var("JOURNEY_LEVEL")
+                .unwrap_or_else(|_| "game/assets/level/world.txt".to_string());
+            std::fs::read_to_string(path)
                 .unwrap_or_else(|_| include_str!("../assets/level/world.txt").to_string())
         }
         #[cfg(target_arch = "wasm32")]
@@ -175,8 +197,44 @@ impl Level {
         }
     }
 
+    //? The level to play. Natively, JOURNEY_LEVEL can point at an .ldtk project (with
+    //? JOURNEY_LEVEL_ID naming the level) or an ASCII .txt file. Default: floor 1.
+    pub fn load_source() -> LevelSource {
+        #[cfg(not(target_arch = "wasm32"))]
+        let (json, level_id) = {
+            let path = std::env::var("JOURNEY_LEVEL").ok();
+            if let Some(path) = path.as_deref().filter(|p| !p.ends_with(".ldtk")) {
+                return match std::fs::read_to_string(path) {
+                    Ok(text) => LevelSource::Ascii(text),
+                    Err(e) => {
+                        log::error!("JOURNEY_LEVEL {path}: {e}");
+                        LevelSource::Ascii(Self::load_level_text())
+                    }
+                };
+            }
+            let json = std::fs::read_to_string(path.as_deref().unwrap_or(FOUNDRY_PATH))
+                .unwrap_or_else(|_| include_str!("../assets/levels/foundry.ldtk").to_string());
+            let level_id =
+                std::env::var("JOURNEY_LEVEL_ID").unwrap_or_else(|_| FIRST_FLOOR.to_string());
+            (json, level_id)
+        };
+        #[cfg(target_arch = "wasm32")]
+        let (json, level_id) = (
+            include_str!("../assets/levels/foundry.ldtk").to_string(),
+            FIRST_FLOOR.to_string(),
+        );
+
+        match ldtk::read_level(&json, Some(&level_id)) {
+            Ok(level) => LevelSource::Ldtk(level),
+            Err(e) => {
+                log::error!("LDtk level {level_id}: {e}; falling back to the ASCII level");
+                LevelSource::Ascii(Self::load_level_text())
+            }
+        }
+    }
+
     pub fn new(_screen_width: f32, screen_height: f32) -> Self {
-        let level_data = Self::load_level_text();
+        let source = Self::load_source();
 
         let mut level = Self {
             platforms: Vec::new(),
@@ -193,10 +251,123 @@ impl Level {
             cached_all: Vec::new(),
             solid_grid: SpatialGrid::new(BROADPHASE_CELL_SIZE),
             wall_grid: SpatialGrid::new(BROADPHASE_CELL_SIZE),
+            bells: Vec::new(),
+            bell_floors: Vec::new(),
+            unlocks: Vec::new(),
+            materials: None,
+            top: 0.0,
         };
 
-        level.reload_from_str(&level_data, screen_height);
+        match source {
+            LevelSource::Ldtk(ldtk_level) => level.reload_from_ldtk(ldtk_level, screen_height),
+            LevelSource::Ascii(text) => level.reload_from_str(&text, screen_height),
+        }
         level
+    }
+
+    //? Build collision and spawns from an LDtk level. Same coordinate rule as the
+    //? ASCII loader: the bottom row sits on the screen floor, y grows down.
+    pub fn reload_from_ldtk(&mut self, source: LdtkLevel, screen_height: f32) {
+        self.platforms.clear();
+        self.grapple_nodes.clear();
+        self.enemy_spawns.clear();
+        self.bells.clear();
+        self.bell_floors.clear();
+        self.unlocks.clear();
+
+        if source.grid_size as f32 != TILE_SIZE {
+            log::warn!(
+                "Level {} uses a {} px grid; the game expects {TILE_SIZE}",
+                source.identifier,
+                source.grid_size
+            );
+        }
+        let top = screen_height - source.rows as f32 * TILE_SIZE;
+        let half_tile = TILE_SIZE / 2.0;
+
+        for row in 0..source.rows {
+            for col in 0..source.cols {
+                let Some(material) = source.material_at(col, row) else {
+                    continue;
+                };
+                let center = Vec2::new(
+                    col as f32 * TILE_SIZE + half_tile,
+                    top + row as f32 * TILE_SIZE + half_tile,
+                );
+                let tile = Vec2::new(TILE_SIZE, TILE_SIZE);
+                match material {
+                    //? Stone and brick can be grabbed; polished bronze is too smooth.
+                    Material::Stone | Material::Brick => {
+                        self.platforms
+                            .push(Platform::new(center, tile, PlatformType::Wall))
+                    }
+                    Material::Bronze => {
+                        self.platforms
+                            .push(Platform::new(center, tile, PlatformType::Floor))
+                    }
+                    Material::Timber => self.platforms.push(Platform::new(
+                        Vec2::new(center.x, center.y - half_tile + 2.0),
+                        Vec2::new(TILE_SIZE, 4.0),
+                        PlatformType::OneWay,
+                    )),
+                    Material::Molten => {} //* hazard, not active yet
+                }
+            }
+        }
+
+        for entity in &source.entities {
+            let pivot = Vec2::new(entity.px[0], top + entity.px[1]);
+            //? Standing entities have their pivot on the ground; the game places them a tile and a half up,
+            //? as the ASCII loader does.
+            let standing = Vec2::new(pivot.x, pivot.y - TILE_SIZE - half_tile);
+            match entity.identifier.as_str() {
+                "PlayerStart" => self.player_spawn = standing,
+                "Enemy" => {
+                    let kind = match LdtkLevel::field(entity, "kind").as_deref() {
+                        Some("Ringer") => EnemyType::Ringer,
+                        Some("Caster") => EnemyType::Sniper,
+                        Some("Warden") => EnemyType::Warden,
+                        _ => EnemyType::Grunt,
+                    };
+                    self.enemy_spawns.push((standing, kind));
+                }
+                "Anchor" => self.grapple_nodes.push(GrappleNode::new(pivot, 4.0)),
+                "Bell" => {
+                    self.bells.push(pivot);
+                    //? The shrine stands on the first solid cell below the bell.
+                    let col = (entity.px[0] / TILE_SIZE) as usize;
+                    let mut row = (entity.px[1] / TILE_SIZE) as usize;
+                    while row < source.rows
+                        && !matches!(
+                            source.material_at(col, row),
+                            Some(Material::Stone | Material::Brick | Material::Bronze)
+                        )
+                    {
+                        row += 1;
+                    }
+                    self.bell_floors.push(top + row as f32 * TILE_SIZE);
+                }
+                "Unlock" => {
+                    match LdtkLevel::field(entity, "move")
+                        .as_deref()
+                        .and_then(crate::player::Move::from_name)
+                    {
+                        Some(m) => self.unlocks.push((standing, m)),
+                        None => {
+                            log::warn!("Level {}: Unlock without a known move", source.identifier)
+                        }
+                    }
+                }
+                "Exit" => self.exit_spawn = Vec2::new(pivot.x, pivot.y - half_tile),
+                //* Decor, painted with the level by the world art.
+                "GreatBell" | "Column" => {}
+                other => log::warn!("Level {}: unknown entity {other}", source.identifier),
+            }
+        }
+
+        self.top = top;
+        self.materials = Some(source);
+        self.finish_load(screen_height);
     }
 
     pub fn reload_from_str(&mut self, level_data: &str, screen_height: f32) {
@@ -250,6 +421,11 @@ impl Level {
             }
         }
 
+        self.materials = None;
+        self.finish_load(screen_height);
+    }
+
+    fn finish_load(&mut self, screen_height: f32) {
         //? Vertical bounds used by camera clamping.
         //? ceiling_y_threshold = highest platform top edge.
         //? death_y_threshold = 50px below the lowest platform bottom edge.
@@ -337,6 +513,13 @@ impl Level {
             }
             self.ceiling_y_threshold += dy;
             self.death_y_threshold += dy;
+            self.top += dy;
+            for bell in &mut self.bells {
+                bell.y += dy;
+            }
+            for floor in &mut self.bell_floors {
+                *floor += dy;
+            }
             self.screen_height = screen_height;
             self.rebuild_caches();
             dy
@@ -411,6 +594,17 @@ impl Level {
 
     //? Clamp camera_y to level vertical bounds, supporting negative camera offsets
     //? for tall maps whose top extends above y=0.
+    //? Keep the camera inside an LDtk level's width; ASCII levels only stop at 0.
+    pub fn clamp_camera_x(&self, camera_x: f32, screen_width: f32) -> f32 {
+        match &self.materials {
+            Some(level) => {
+                let max = level.cols as f32 * TILE_SIZE - screen_width;
+                camera_x.clamp(0.0, max.max(0.0))
+            }
+            None => camera_x.max(0.0),
+        }
+    }
+
     pub fn clamp_camera_y(&self, camera_y: f32, screen_height: f32) -> f32 {
         let (camera_y_min, camera_y_max) = self.camera_y_bounds(screen_height);
         if camera_y_min <= camera_y_max {
@@ -422,8 +616,19 @@ impl Level {
 
     //? Find the nearest grapple node within range of a position.
     pub fn find_nearest_grapple_node(&self, pos: Vec2, max_range: f32) -> Option<Vec2> {
+        self.find_nearest_grapple_node_except(pos, max_range, None)
+    }
+
+    //? Nearest node in range, skipping `except` (the anchor just used).
+    pub fn find_nearest_grapple_node_except(
+        &self,
+        pos: Vec2,
+        max_range: f32,
+        except: Option<Vec2>,
+    ) -> Option<Vec2> {
         self.grapple_nodes
             .iter()
+            .filter(|node| except.is_none_or(|e| (e - node.position).length() > 1.0))
             .map(|node| (node.position, (node.position - pos).length()))
             .filter(|&(_, dist)| dist <= max_range)
             .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))

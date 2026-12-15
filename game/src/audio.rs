@@ -46,6 +46,14 @@ pub enum AudioEvent {
     Projectile,
     ProjectileBounce,
     RunStop,
+    //? A parried strike rings a bell note: an index into the floor's scale.
+    ParryNote(u8),
+    //? A Ringer's blow landing on the beat: the call.
+    Strike,
+    //? The floor's beat, a distant hammer, while a fight is on.
+    Beat,
+    //? Menus: a plate's bell, quieter, on the UI track.
+    MenuNote(u8),
 }
 
 pub struct AudioAssets {
@@ -73,6 +81,10 @@ pub struct AudioAssets {
     pub sfx_grapple_enemy: Option<StaticSoundData>,
     pub sfx_projectile: Option<StaticSoundData>,
     pub sfx_projectile_bounce: Option<StaticSoundData>,
+    //? Bell notes for parries, one per step of the floor's scale.
+    pub bell_notes: Vec<Option<StaticSoundData>>,
+    pub sfx_strike: Option<StaticSoundData>,
+    pub sfx_beat: Option<StaticSoundData>,
 }
 
 impl AudioAssets {
@@ -111,6 +123,12 @@ impl AudioAssets {
             sfx_projectile_bounce: load_sound_data(include_bytes!(
                 "../assets/audio/sfx_projectile_bounce.ogg"
             )),
+            bell_notes: SCALE
+                .iter()
+                .map(|&f| sound_data_from_mono_samples(BELL_RATE, &bell_samples(f, 2.2)))
+                .collect(),
+            sfx_strike: sound_data_from_mono_samples(BELL_RATE, &strike_samples()),
+            sfx_beat: sound_data_from_mono_samples(BELL_RATE, &beat_samples()),
         }
     }
 
@@ -125,6 +143,18 @@ impl AudioAssets {
             }
             AudioEvent::RunStop => {
                 audio.stop_loop_sfx(0.1);
+                return;
+            }
+            AudioEvent::ParryNote(n) => {
+                if let Some(Some(sound)) = self.bell_notes.get(n as usize) {
+                    audio.play_oneshot(sound, AudioTrack::Sfx);
+                }
+                return;
+            }
+            AudioEvent::MenuNote(n) => {
+                if let Some(Some(sound)) = self.bell_notes.get(n as usize) {
+                    audio.play_oneshot(sound, AudioTrack::Ui);
+                }
                 return;
             }
             _ => {}
@@ -146,7 +176,12 @@ impl AudioAssets {
             AudioEvent::GrappleEnemy => (&self.sfx_grapple_enemy, AudioTrack::Sfx),
             AudioEvent::Projectile => (&self.sfx_projectile, AudioTrack::Sfx),
             AudioEvent::ProjectileBounce => (&self.sfx_projectile_bounce, AudioTrack::Sfx),
-            AudioEvent::Run | AudioEvent::RunStop => return,
+            AudioEvent::Strike => (&self.sfx_strike, AudioTrack::Sfx),
+            AudioEvent::Beat => (&self.sfx_beat, AudioTrack::Sfx),
+            AudioEvent::Run
+            | AudioEvent::RunStop
+            | AudioEvent::ParryNote(_)
+            | AudioEvent::MenuNote(_) => return,
         };
         if let Some(sound) = data {
             audio.play_oneshot(sound, track);
@@ -983,4 +1018,142 @@ fn ui_checkbox_off_spec() -> SoundSpec {
             Layer::silent(),
         ],
     )
+}
+
+// ---------------------------------------------------------------------------
+// Bells, the hammer and the beat (Strike Note, step 5)
+// ---------------------------------------------------------------------------
+
+const BELL_RATE: u32 = 44_100;
+
+//? The floor's scale: A minor pentatonic over two octaves. A parry's note indexes it.
+const SCALE: [f32; 8] = [220.0, 261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
+
+//? A tuned bell's partials, relative to the prime: hum, prime, tierce (a minor third),
+//? quint, nominal and two upper partials. (ratio, loudness, seconds to fall to 1/e)
+const BELL_PARTIALS: [(f32, f32, f32); 7] = [
+    (0.5, 0.30, 3.0),
+    (1.0, 0.55, 2.0),
+    (1.2, 0.32, 1.5),
+    (1.5, 0.20, 1.1),
+    (2.0, 0.42, 0.9),
+    (2.51, 0.14, 0.5),
+    (3.0, 0.10, 0.35),
+];
+
+fn noise(seed: &mut u32) -> f32 {
+    *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    (*seed >> 8) as f32 / 8_388_608.0 - 1.0
+}
+
+//? Scale to a peak and convert to 16-bit, with a short fade-in against clicks.
+fn finish(mut out: Vec<f32>, peak: f32) -> Vec<i16> {
+    let max = out.iter().fold(0.0f32, |m, s| m.max(s.abs())).max(1e-6);
+    let fade = (BELL_RATE as f32 * 0.002) as usize;
+    for (i, s) in out.iter_mut().enumerate() {
+        let ramp = if i < fade {
+            i as f32 / fade as f32
+        } else {
+            1.0
+        };
+        *s = *s / max * peak * ramp;
+    }
+    out.iter().map(|s| (s * 32767.0) as i16).collect()
+}
+
+//? A struck bell: its partials (each doubled with a slight detune so it beats as it rings)
+//? and a short metallic tick at the strike.
+fn bell_samples(freq: f32, seconds: f32) -> Vec<i16> {
+    let n = (seconds * BELL_RATE as f32) as usize;
+    let mut out = vec![0.0f32; n];
+    for (ratio, amp, decay) in BELL_PARTIALS {
+        let f = freq * ratio;
+        let (w1, w2) = (
+            std::f32::consts::TAU * f / BELL_RATE as f32,
+            std::f32::consts::TAU * (f + 0.7) / BELL_RATE as f32,
+        );
+        let k = (-1.0 / (decay * BELL_RATE as f32)).exp();
+        let mut env = amp;
+        for (i, s) in out.iter_mut().enumerate() {
+            let i = i as f32;
+            *s += env * ((w1 * i).sin() + 0.35 * (w2 * i).sin()) / 1.35;
+            env *= k;
+        }
+    }
+    let mut seed = 0x5eed_u32;
+    let tick = (BELL_RATE as f32 * 0.006) as usize;
+    for (i, s) in out.iter_mut().take(tick).enumerate() {
+        *s += noise(&mut seed) * 0.25 * (1.0 - i as f32 / tick as f32);
+    }
+    finish(out, 0.55)
+}
+
+//? The Ringer's hammer on bronze: inharmonic metal partials and a noise burst, short.
+fn strike_samples() -> Vec<i16> {
+    let n = (0.35 * BELL_RATE as f32) as usize;
+    let mut out = vec![0.0f32; n];
+    for (f, amp, decay) in [
+        (620.0, 0.5, 0.12),
+        (1027.0, 0.4, 0.09),
+        (1630.0, 0.3, 0.06),
+        (2310.0, 0.2, 0.04),
+    ] {
+        let w = std::f32::consts::TAU * f / BELL_RATE as f32;
+        let k = (-1.0 / (decay * BELL_RATE as f32)).exp();
+        let mut env = amp;
+        for (i, s) in out.iter_mut().enumerate() {
+            *s += env * (w * i as f32).sin();
+            env *= k;
+        }
+    }
+    let mut seed = 0xc1a2_u32;
+    let burst = (BELL_RATE as f32 * 0.012) as usize;
+    for (i, s) in out.iter_mut().take(burst).enumerate() {
+        *s += noise(&mut seed) * 0.6 * (1.0 - i as f32 / burst as f32);
+    }
+    finish(out, 0.45)
+}
+
+//? A distant drop hammer: a low thud falling in pitch, with a soft knock.
+fn beat_samples() -> Vec<i16> {
+    let n = (0.4 * BELL_RATE as f32) as usize;
+    let mut out = vec![0.0f32; n];
+    let mut phase = 0.0f32;
+    let mut seed = 0xbea7_u32;
+    let mut low = 0.0f32;
+    for (i, s) in out.iter_mut().enumerate() {
+        let t = i as f32 / BELL_RATE as f32;
+        let f = 48.0 + 70.0 * (-t / 0.05).exp();
+        phase += std::f32::consts::TAU * f / BELL_RATE as f32;
+        let body = phase.sin() * (-t / 0.16).exp();
+        //? The knock: noise through a gentle low-pass.
+        low += (noise(&mut seed) - low) * 0.08;
+        let knock = low * (-t / 0.02).exp() * 1.5;
+        *s = body + knock;
+    }
+    finish(out, 0.38)
+}
+
+#[cfg(test)]
+mod bell_tests {
+    use super::*;
+
+    #[test]
+    fn bells_ring_and_fade() {
+        let s = bell_samples(440.0, 2.2);
+        assert_eq!(s.len(), (2.2 * BELL_RATE as f32) as usize);
+        let peak = |slice: &[i16]| slice.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
+        let early = peak(&s[2000..6000]);
+        let late = peak(&s[s.len() - 4000..]);
+        assert!(early > 8000, "early peak {early}");
+        assert!(late < early / 4, "late {late} early {early}");
+    }
+
+    #[test]
+    fn strike_and_beat_are_short_and_loud_enough() {
+        for s in [strike_samples(), beat_samples()] {
+            assert!(s.len() < BELL_RATE as usize);
+            assert!(s.iter().any(|v| v.unsigned_abs() > 8000));
+        }
+    }
 }

@@ -1,0 +1,129 @@
+/**--------------------------------------------------------------------------------
+ *!  What the game remembers between runs: settings and finished floors.
+ *?  A few `key=value` lines. Natively in the user's config folder
+ *?  (~/.config/strike-note/save.txt on Linux, %APPDATA%\strike-note on Windows);
+ *?  on the web in localStorage. A missing or broken file means defaults.
+ *?  JOURNEY_SAVE=path points it elsewhere (native).
+ *--------------------------------------------------------------------------------**/
+use crate::screens::Settings;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Saved {
+    pub settings: Settings,
+    //? Floors finished, in order (0 = none yet).
+    pub finished: u8,
+}
+
+impl Saved {
+    pub fn to_text(&self) -> String {
+        let s = &self.settings;
+        format!(
+            "master={}\neffects={}\nfullscreen={}\nshake={}\nbeat_cue={}\nfinished={}\n",
+            s.master, s.effects, s.fullscreen, s.shake, s.beat_cue, self.finished
+        )
+    }
+
+    //? Unknown keys and bad values are skipped; what is missing keeps its default.
+    pub fn from_text(text: &str) -> Self {
+        let mut saved = Self::default();
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let (key, value) = (key.trim(), value.trim());
+            let num = || value.parse::<u8>().ok();
+            let flag = || value.parse::<bool>().ok();
+            let s = &mut saved.settings;
+            match key {
+                "master" => s.master = num().map_or(s.master, |v| v.min(10)),
+                "effects" => s.effects = num().map_or(s.effects, |v| v.min(10)),
+                "fullscreen" => s.fullscreen = flag().unwrap_or(s.fullscreen),
+                "shake" => s.shake = flag().unwrap_or(s.shake),
+                "beat_cue" => s.beat_cue = flag().unwrap_or(s.beat_cue),
+                "finished" => saved.finished = num().unwrap_or(0).min(6),
+                _ => {}
+            }
+        }
+        saved
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn path() -> Option<std::path::PathBuf> {
+    //? JOURNEY_SAVE overrides the location (scripted tests keep away from the real save).
+    if let Some(p) = std::env::var_os("JOURNEY_SAVE") {
+        return Some(std::path::PathBuf::from(p));
+    }
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(std::path::PathBuf::from)
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+            })
+    };
+    base.map(|b| b.join("strike-note").join("save.txt"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load() -> Saved {
+    path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|t| Saved::from_text(&t))
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn store(saved: &Saved) {
+    let Some(p) = path() else {
+        return;
+    };
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(e) = std::fs::write(&p, saved.to_text()) {
+        log::warn!("Could not save to {}: {e}", p.display());
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+const STORAGE_KEY: &str = "strike-note";
+
+#[cfg(target_arch = "wasm32")]
+pub fn load() -> Saved {
+    web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .and_then(|s| s.get_item(STORAGE_KEY).ok().flatten())
+        .map(|t| Saved::from_text(&t))
+        .unwrap_or_default()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn store(saved: &Saved) {
+    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = s.set_item(STORAGE_KEY, &saved.to_text());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips() {
+        let mut saved = Saved::default();
+        saved.settings.master = 3;
+        saved.settings.beat_cue = true;
+        saved.finished = 1;
+        assert_eq!(Saved::from_text(&saved.to_text()), saved);
+    }
+
+    #[test]
+    fn bad_lines_fall_back_to_defaults() {
+        let saved = Saved::from_text("master=99\nshake=maybe\nnonsense\nfinished=x\n");
+        assert_eq!(saved.settings.master, 10);
+        assert!(saved.settings.shake);
+        assert_eq!(saved.finished, 0);
+    }
+}

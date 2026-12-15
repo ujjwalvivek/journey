@@ -318,9 +318,67 @@ pub fn check_hit(attacker: &Entity, defender: &Entity, move_db: &MoveDatabase) -
     }
 }
 
+//? Bodies block: pushes `mover` out of `body` sideways, back to the side it came from
+//? (`prev_x`, its centre last tick). Returns true if it had to move. Only sideways: landing
+//? on a worker's head slides her off rather than letting her stand there.
+pub fn push_out_of_body(mover: &mut Entity, prev_x: f32, body: Vec2, body_size: Vec2) -> bool {
+    let half = (mover.pushbox_size + body_size) * 0.5;
+    let d = mover.position - body;
+    //* A small vertical margin: brushing a head or feet does not count.
+    if d.x.abs() >= half.x || d.y.abs() >= half.y - 2.0 {
+        return false;
+    }
+    let side = if (prev_x - body.x).abs() > 0.01 {
+        (prev_x - body.x).signum()
+    } else if d.x != 0.0 {
+        d.x.signum()
+    } else if mover.facing_right {
+        -1.0
+    } else {
+        1.0
+    };
+    mover.position.x = body.x + side * half.x;
+    if mover.velocity.x * side < 0.0 {
+        mover.velocity.x = 0.0;
+    }
+    true
+}
+
+//? True when the attacker's swing is in its active frames and overlaps `parry_box`.
+//? Used for melee parries: the defender's parry box catches the blade before it reaches the hurtbox.
+pub fn swing_meets_parry(attacker: &Entity, parry_box: &AABB) -> bool {
+    if attacker.hit_landed || attacker.combat.phase != CombatPhase::Active {
+        return false;
+    }
+    match attacker.hitbox_volume.as_ref() {
+        Some(volume) if volume.active => volume
+            .world_aabb(attacker.position, attacker.facing_right)
+            .check_collision(parry_box),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bodies_block_from_the_side_she_came() {
+        let mut her = Entity::new(Vec2::new(95.0, 100.0), Vec2::new(10.0, 24.0), 1.0);
+        let worker = Vec2::new(100.0, 100.0);
+        let size = Vec2::new(14.0, 24.0);
+        her.velocity.x = 80.0;
+        assert!(push_out_of_body(&mut her, 90.0, worker, size));
+        assert_eq!(her.position.x, 88.0);
+        assert_eq!(her.velocity.x, 0.0);
+        //? From the right, she ends up on the right.
+        her.position.x = 104.0;
+        assert!(push_out_of_body(&mut her, 110.0, worker, size));
+        assert_eq!(her.position.x, 112.0);
+        //? Well above the head: no push.
+        her.position = Vec2::new(100.0, 70.0);
+        assert!(!push_out_of_body(&mut her, 100.0, worker, size));
+    }
 
     #[test]
     fn entity_falls_with_gravity() {
@@ -426,6 +484,41 @@ mod tests {
 
         despawn_hitbox(&mut e);
         assert!(e.hitbox_volume.is_none());
+    }
+
+    #[test]
+    fn parry_box_catches_active_swing_only() {
+        use crate::combat::fsm;
+        let db = MoveDatabase::default();
+
+        //? Ronin at x=100 facing right, the player's parry box just in front of it
+        let mut ronin = Entity::new(Vec2::new(100.0, 100.0), Vec2::new(8.0, 32.0), 100.0);
+        let parry_box = AABB::new(Vec2::new(112.0, 100.0), Vec2::new(10.0, 32.0));
+
+        //? Idle and startup frames are not caught
+        assert!(!swing_meets_parry(&ronin, &parry_box));
+        fsm::begin_move(
+            &mut ronin.combat,
+            crate::combat::MoveId::AttackHorizontal,
+            &db,
+        );
+        assert!(!swing_meets_parry(&ronin, &parry_box));
+
+        //? Active frames are caught
+        for _ in 0..3 {
+            fsm::advance_combat_fsm(&mut ronin.combat, &db);
+        }
+        spawn_hitbox(&mut ronin, &db);
+        assert!(swing_meets_parry(&ronin, &parry_box));
+
+        //? A spent swing is not caught twice
+        ronin.hit_landed = true;
+        assert!(!swing_meets_parry(&ronin, &parry_box));
+
+        //? A parry box behind the Ronin misses
+        ronin.hit_landed = false;
+        let behind = AABB::new(Vec2::new(80.0, 100.0), Vec2::new(10.0, 32.0));
+        assert!(!swing_meets_parry(&ronin, &behind));
     }
 
     #[test]

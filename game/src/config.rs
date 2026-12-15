@@ -7,6 +7,13 @@
 //* All spatial values are in pixels/sec. Timing values are in fixed ticks (60Hz base rate).
 pub const PIXELS_PER_UNIT: f32 = 16.0;
 
+//? The simulation runs at one fixed rate on every platform (ADR D-004). Parry windows,
+//? hitstop and the beat are all counted in these ticks.
+pub const SIM_HZ: u32 = 60;
+
+//? Tempo until floors set their own. A 16th note must be a whole number of ticks (beat.rs).
+pub const DEFAULT_BPM: u32 = 100;
+
 //? 6 ticks at 60Hz → 3 ticks at 30Hz (same 100ms wall-clock duration).
 pub fn scale_ticks(base: u16, tick_rate: u32) -> u16 {
     const BASE: u32 = 60;
@@ -54,8 +61,6 @@ pub const VELOCITY_EPSILON: f32 = 2.0;
 //* Player dimensions and offsets.
 pub const PLAYER_WIDTH: f32 = 0.5 * PIXELS_PER_UNIT;
 pub const PLAYER_HEIGHT: f32 = 1.5 * PIXELS_PER_UNIT;
-pub const VISUAL_OFFSET_Y: f32 = -3.0;
-pub const VISUAL_OFFSET_X: f32 = -4.0;
 
 //* Parrybox dimensions and offsets.
 pub const PARRY_BOX_WIDTH: f32 = 0.625 * PIXELS_PER_UNIT;

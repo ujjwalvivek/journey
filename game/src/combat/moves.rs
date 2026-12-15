@@ -139,6 +139,25 @@ pub struct MoveDatabase {
 }
 
 impl MoveDatabase {
+    //? Move data for the foundry's workers: the same timings, but a hammer's reach on the
+    //? horizontal strike (from 8 to 24 px in front, against a sword's 3 to 17).
+    //? The Warden's flail: a bell on a chain, reaching from 8 to 36 px in front.
+    pub fn warden() -> Self {
+        let mut db = Self::default();
+        let strike = &mut db.moves[MoveId::AttackHorizontal.index()];
+        strike.hitbox_offset = Vec2::new(22.0, 0.0);
+        strike.hitbox_size = Vec2::new(28.0, 22.0);
+        db
+    }
+
+    pub fn enemies() -> Self {
+        let mut db = Self::default();
+        let strike = &mut db.moves[MoveId::AttackHorizontal.index()];
+        strike.hitbox_offset = Vec2::new(16.0, 0.0);
+        strike.hitbox_size = Vec2::new(16.0, 18.0);
+        db
+    }
+
     //? Get the raw (unscaled) base data for a move. O(1) array index.
     pub fn get_base(&self, id: MoveId) -> &MoveData {
         &self.moves[id.index()]

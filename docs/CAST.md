@@ -1,6 +1,6 @@
 # Cast
 
-Accepted 2026-12-15 (ADR D-010). The character and the enemies for the bell foundry (ADR D-009). Nothing here is built.
+Accepted 2026-12-15 (ADR D-010). The character and the enemies for the bell foundry (ADR D-009). Built so far: the tuner, Ringer, Caster, Bearer and Warden.
 
 ## Rules every character follows
 
@@ -41,7 +41,7 @@ No loot system. Each floor's new move comes with a piece of kit that shows on he
 | ----- | ---- | ---- | ------------ | ------------ |
 | Ringer | Basic melee, hammer | Hammer raised, handle creaks | Staggers, rings mid pitch | Pulls you level, slingshot forward |
 | Caster | Ranged, ladle of molten bronze | Ladle dips into a glowing pot | Droplet goes back and staggers the caster | Same as Ringer |
-| Bearer | Heavy, a small bell as a shield | Plants feet, shield lowers | Needs three parries in one phrase to break | Doesn't move: launches you straight up |
+| Bearer | Heavy, a small bell as a shield | Plants feet, shield lowers | Needs three parries in one phrase to break; its back is bare (steps/11) | Doesn't move: launches you straight up |
 | Rigger | Hangs from chains, swings across shafts | Swing slows at the top | Staggers mid-air | A moving anchor: you swing with it |
 | Warden | One per floor, a bell on a chain as a flail | The bell rings before each phrase | Parry a whole phrase to crack the bell | — |
 
@@ -65,4 +65,5 @@ This replaces the one-beat tell and the rhythm patterns above. Waiting for the b
 - Warden: its bell rings as each phrase starts. Still three blows, but their spacing changes from phrase to phrase, and it rests for under half a second between phrases.
 - A stagger lasts a second and a half. A strike near a staggered enemy carries her to it.
 - A parry catches blows from both sides, and she turns to face the enemy she parried.
+- The parry holds for 8 ticks (133 ms) from the press, then 12 ticks of recovery. It was 6 and 14 until the 2026-12-16 playtest.
 - The Warden takes three blows. Answering a whole phrase staggers it and opens it to one blow; that blow cracks its bell and it is back on guard. Outside a stagger its armour turns the blade. (Before, parrying alone cracked the bell and only the last blow was hers.)

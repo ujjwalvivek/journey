@@ -22,7 +22,7 @@ Accepted 2026-12-15; first pass built (steps/06-ui.md). Everything the player se
 | Pause | Bronze plates swing down on chains over a dimmed world: Resume, Settings, Floors, Quit. |
 | Settings | Video (scale, fullscreen, vsync), Audio (volume, music, effects; built), Controls (remap keys and pad), Accessibility. |
 | Floors | After a floor is finished, it can be replayed from the title. |
-| End | The great bell rings out; the title scene, at night, is the credits' backdrop. |
+| End | The great bell rings out; the bell tower at night is the credits' backdrop, with the workers she spared ringing its bells (steps/10). |
 
 ## Accessibility
 

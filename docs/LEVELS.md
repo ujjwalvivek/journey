@@ -8,7 +8,7 @@ A floor is one continuous place, about 10 to 15 minutes, made of three kinds of 
 
 1. **Passage:** movement only, no enemies. Shows the place, ambient sound only (wind, machinery, distant bells). You often see the next fight ahead or below before you reach it.
 2. **Fight:** enemies on the floor's beat, 20 to 60 seconds. Crossing it needs the enemies as anchors. The music builds from your parries.
-3. **Landing:** a small bell you ring as you pass. That is the checkpoint; no UI. Death puts you back at the last bell at once.
+3. **Landing:** a small bell you ring as you pass. That is the checkpoint; no UI. Death puts you back at the last bell at once. Workers come back when she dies or rings a new one; beaten Wardens don't (steps/10).
 
 Rules:
 - No doors, walls or fades between stretches. They overlap; the camera widens, narrows and leans with the space.
@@ -30,13 +30,15 @@ Rules:
 
 The starting move set is smaller than today's; moves unlock as above.
 
+Wardens differ by floor: the tower's plays phrases of three blows, the hall's of four.
+
 ## Open: how levels are made
 
 The art is drawn by code (D-006), so a level source needs to say what is where, not how it looks:
 
 - A grid of materials per cell (bronze plate, brick, timber, stone, chain, molten, empty). The renderer draws each material from rules, its neighbours and a seed, so edges are never straight boxes.
 - Entities with properties (an enemy's pattern, a bell's pitch, a landing).
-- Decor entities, painted with the level and never solid: GreatBell (a great bell on chains from the ceiling) and Column (a column standing back from the play plane).
+- Decor entities, painted with the level and never solid: GreatBell (a great bell on chains from the ceiling) and Column (a column standing back from the play plane), Lathe (a bell on a stopped tuning lathe) and Cart (a bell on a cart, with its rails).
 - Stretches with camera bounds and the beat.
 
 Two ways to author it:

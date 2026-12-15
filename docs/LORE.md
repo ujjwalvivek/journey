@@ -39,7 +39,7 @@ The founder is a sixth fight of his own, in the pit under the great bell (see LE
 
 The hammers stop. For the first time, the foundry is silent.
 
-Credits run over the bell tower at night. The workers you didn't kill climb up into it, take their wraps off, and ring the small bells that are left. Spare everyone and the tower is full. Kill everyone and it is empty and silent. Nothing in the game tells you this will happen.
+Credits run over the bell tower at night. The workers you spared (answered with a parry and left alive) climb up into it, take their wraps off, and ring the small bells that are left. Spare everyone and the tower is full. Kill everyone and it is empty and silent. Nothing in the game tells you this will happen.
 
 ## What the player decides without being told
 

@@ -55,4 +55,4 @@ Second pass, after Vivek heard the first: grapple and wall sounds were still the
 
 - ambient_audio.ogg is still 0.1 s of silence; the drone does its job now. The old files for grapple, wall grab, hit and landing are still in game/assets/audio, unused.
 - Load time on the web build has not been measured.
-- Tempo and key are floor 1's only; the other floors get theirs when they are built.
+- Floors 3 to 5 have no music of their own yet; floor 2's came with step 11.

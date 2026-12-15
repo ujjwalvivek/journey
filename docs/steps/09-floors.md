@@ -23,6 +23,8 @@ The next floor is painted on a background thread while she is still on the floor
 
 ## Floor 2, the blockout
 
+Replaced in step 11 ([steps/11](11-tuning-hall.md)).
+
 112 x 72 cells, built by tools/ldtk/floor2_blockout.py; the .ldtk file is the source now.
 
 | Part | What |

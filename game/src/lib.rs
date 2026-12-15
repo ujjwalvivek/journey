@@ -11,6 +11,7 @@ pub mod combat;
 pub mod config;
 pub mod enemy;
 pub mod entity;
+pub mod foley;
 pub mod hanging_bell;
 pub mod input;
 pub mod ldtk;
@@ -20,6 +21,7 @@ pub mod player;
 pub mod projectile;
 pub mod rope;
 pub mod save;
+pub mod score;
 pub mod screens;
 use audio::{AudioAssets, AudioEvent};
 use benchmark::BenchmarkState;
@@ -245,6 +247,7 @@ pub struct JourneyGame {
     art_time: f32,
     menu_time: f32,
     was_playing: bool,
+    was_sliding: bool,
     //? Dev mode (the Workshop plate on the title): JOURNEY_DEV=1 or F1.
     dev_ui: bool,
     //? Debug panels and the perf HUD in play; toggled from the Workshop.
@@ -280,6 +283,10 @@ pub struct JourneyGame {
     pub state: GameState,
     pub show_physics_tuner_in_game: bool,
     audio_assets: AudioAssets,
+    score: score::Score,
+    score_notes: Vec<score::Note>,
+    //? The drone loudness last asked for, so it is only changed when it must.
+    drone_level: f64,
     audio_music_state: AudioMusicState,
     audio_options_ducked: bool,
     pending_game_audio: Vec<AudioEvent>,
@@ -434,6 +441,7 @@ impl JourneyGame {
 
     fn apply_settings(s: &screens::Settings, ctx: &mut Context<JourneyAction>) {
         ctx.audio.set_master_volume(s.master as f64 / 10.0);
+        ctx.audio.set_music_volume(s.music as f64 / 10.0);
         ctx.audio.set_sfx_volume(s.effects as f64 / 10.0);
         ctx.set_fullscreen_enabled(s.fullscreen);
     }
@@ -574,10 +582,7 @@ impl JourneyGame {
                     ctx.audio.stop_ambience(1.0);
                 }
                 AudioMusicState::InGame => {
-                    //? On the floors the fight makes the music; only old ASCII levels get the loop.
-                    if self.level.materials.is_none()
-                        && let Some(ref data) = self.audio_assets.bg_music
-                    {
+                    if let Some(data) = self.floor_music() {
                         ctx.audio.play_music(data, 1.0);
                     }
                     if let Some(ref data) = self.audio_assets.ambient_audio {
@@ -602,8 +607,7 @@ impl JourneyGame {
             }
             AudioMusicState::InGame => {
                 if !ctx.audio.has_active_music()
-                    && self.level.materials.is_none()
-                    && let Some(ref data) = self.audio_assets.bg_music
+                    && let Some(data) = self.floor_music()
                 {
                     ctx.audio.play_music(data, 0.25);
                 }
@@ -633,6 +637,60 @@ impl JourneyGame {
                 ctx.audio.set_ambience_live_volume(av, 0.4);
             }
             self.audio_options_ducked = overlay_open;
+        }
+    }
+
+    //? The floors have the score's drone under them; old ASCII levels keep their loop.
+    fn floor_music(&self) -> Option<&engine::StaticSoundData> {
+        if self.level.materials.is_some() {
+            self.audio_assets.drone.as_ref()
+        } else {
+            self.audio_assets.bg_music.as_ref()
+        }
+    }
+
+    //? One tick of the score: who is fighting, and the notes that brings.
+    fn tick_score(&mut self) {
+        if self.level.materials.is_none() {
+            return;
+        }
+        let mut scene = score::Scene {
+            she_is_down: self.player.is_dead,
+            ..Default::default()
+        };
+        for e in self.enemies.iter().filter(|e| e.is_alive()) {
+            scene.standing += 1;
+            if e.in_fight() && !scene.she_is_down {
+                scene.workers = scene.workers.saturating_add(1);
+                scene.warden |= e.enemy_type == enemy::EnemyType::Warden;
+            }
+        }
+        self.score
+            .tick(&self.clock.beat, scene, &mut self.score_notes);
+    }
+
+    fn play_score(&mut self, ctx: &mut Context<JourneyAction>) {
+        for note in self.score_notes.drain(..) {
+            log::debug!("score {:?} {:.2}", note.voice, note.gain);
+            self.audio_assets.play_note(note, &mut ctx.audio);
+        }
+        if self.audio_music_state != AudioMusicState::InGame
+            || self.level.materials.is_none()
+            || self.audio_options_ducked
+        {
+            self.drone_level = -1.0;
+            return;
+        }
+        //? The drone rises for a fight and sinks behind the menus.
+        let part = if self.state == GameState::InGame {
+            self.score.drone()
+        } else {
+            0.3
+        };
+        let level = ctx.audio.effective_volume(engine::AudioTrack::Music) * f64::from(part);
+        if ctx.audio.has_active_music() && (level - self.drone_level).abs() > 1e-4 {
+            ctx.audio.set_music_live_volume(level, 1.2);
+            self.drone_level = level;
         }
     }
 
@@ -739,6 +797,7 @@ impl GameApp for JourneyGame {
             art_time: 0.0,
             menu_time: 0.0,
             was_playing: false,
+            was_sliding: false,
             dev_ui: Self::dev_requested(),
             debug_panels: Self::dev_requested(),
             menus: {
@@ -775,6 +834,9 @@ impl GameApp for JourneyGame {
             },
             show_physics_tuner_in_game: false,
             audio_assets: AudioAssets::load(),
+            score: score::Score::default(),
+            score_notes: Vec::new(),
+            drone_level: -1.0,
             audio_music_state: AudioMusicState::None,
             audio_options_ducked: false,
             pending_game_audio: Vec::new(),
@@ -863,7 +925,9 @@ impl GameApp for JourneyGame {
         }
 
         //? The beat advances every tick; hitstop holds gameplay but not the beat.
-        if !self.clock.tick() {
+        let running = self.clock.tick();
+        self.tick_score();
+        if !running {
             return;
         }
 
@@ -1402,6 +1466,7 @@ impl GameApp for JourneyGame {
                     ctx.trigger_shake(3.0, 0.1);
                 }
                 self.pending_game_audio.push(AudioEvent::ParryNote(note));
+                self.score.parried(&self.clock.beat, note);
             }
         }
 
@@ -1612,7 +1677,18 @@ impl GameApp for JourneyGame {
             }
         }
         self.update_music_state(ctx); //* Manage music/ambience transitions based on game state
+        self.play_score(ctx);
         self.dispatch_pending_audio(ctx); //* Dispatch any pending SFX events from this frame
+
+        //? The scrape lasts as long as the slide. Running has taken the loop over if she
+        //? landed on the move, and keeps it.
+        let sliding = playing && self.player.state == player::PlayerState::WallSlide;
+        if sliding != self.was_sliding {
+            self.was_sliding = sliding;
+            if sliding || self.player.state != player::PlayerState::Run {
+                self.audio_assets.wall_slide(sliding, &mut ctx.audio);
+            }
+        }
 
         //? Title, pause and settings: the plates take the input; the world waits behind them.
         if let Some(screen) = self.current_screen() {

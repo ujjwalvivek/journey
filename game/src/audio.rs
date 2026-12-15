@@ -1,3 +1,4 @@
+use crate::{foley, score};
 /**----------------------------------------------------------------------
  *!  Audio asset management: loads all game sounds from embedded bytes.
  *?  Uses embedded OGG assets for authored sounds and procedural generation
@@ -7,7 +8,7 @@
 use cadence::{EuclideanPattern, Lfsr, MarkovChain, Transport};
 use engine::{
     AudioManager, AudioTrack, StaticSoundData, UiAudioEvent, load_sound_data,
-    sound_data_from_mono_samples,
+    sound_data_from_mono_samples, sound_data_from_stereo_frames,
 };
 use resonance::patch::{Patch, PatchVoice};
 use resonance::sound::{Curve, FilterMode, Layer, SoundSpec, SoundVoice, Waveform};
@@ -34,7 +35,6 @@ pub enum AudioEvent {
     Dash,
     Run,
     WallGrab,
-    WallSlide,
     Swing,
     Hit,
     Parry,
@@ -83,6 +83,9 @@ pub struct AudioAssets {
     pub sfx_projectile_bounce: Option<StaticSoundData>,
     //? Bell notes for parries, one per step of the floor's scale.
     pub bell_notes: Vec<Option<StaticSoundData>>,
+    //? The score (score.rs): its drone, and a sound for every note it can ask for.
+    pub drone: Option<StaticSoundData>,
+    pub score_voices: std::collections::HashMap<score::Voice, StaticSoundData>,
     pub sfx_strike: Option<StaticSoundData>,
     pub sfx_beat: Option<StaticSoundData>,
 }
@@ -101,31 +104,33 @@ impl AudioAssets {
             ui_checkbox_off: render_ui_sound(ui_checkbox_off_spec()),
 
             sfx_jump: load_sound_data(include_bytes!("../assets/audio/sfx_jump.ogg")),
-            sfx_land: load_sound_data(include_bytes!("../assets/audio/sfx_land.ogg")),
+            sfx_land: rendered(foley::land()),
             sfx_dash: load_sound_data(include_bytes!("../assets/audio/sfx_dash.ogg")),
             sfx_run: load_sound_data(include_bytes!("../assets/audio/sfx_run.ogg")),
-            sfx_wall_grab: load_sound_data(include_bytes!("../assets/audio/sfx_wall_grab.ogg")),
-            sfx_wall_slide: render_sfx_sound(sfx_wall_slide_spec()),
+            sfx_wall_grab: rendered(foley::wall_grab()),
+            sfx_wall_slide: rendered(foley::wall_slide()),
 
             sfx_swing: load_sound_data(include_bytes!("../assets/audio/sfx_swing.ogg")),
-            sfx_hit: load_sound_data(include_bytes!("../assets/audio/sfx_hit.ogg")),
+            sfx_hit: rendered(foley::hit()),
             sfx_parry: load_sound_data(include_bytes!("../assets/audio/sfx_parry.ogg")),
             sfx_stagger: load_sound_data(include_bytes!("../assets/audio/sfx_stagger.ogg")),
             sfx_death: render_sfx_sound(sfx_death_spec()),
             sfx_respawn: load_sound_data(include_bytes!("../assets/audio/sfx_respawn.ogg")),
 
-            sfx_grapple_static: load_sound_data(include_bytes!(
-                "../assets/audio/sfx_grapple_static.ogg"
-            )),
-            sfx_grapple_enemy: render_sfx_sound(sfx_grapple_enemy_spec()),
+            sfx_grapple_static: rendered(foley::grapple_anchor()),
+            sfx_grapple_enemy: rendered(foley::grapple_worker()),
 
             sfx_projectile: load_sound_data(include_bytes!("../assets/audio/sfx_projectile.ogg")),
             sfx_projectile_bounce: load_sound_data(include_bytes!(
                 "../assets/audio/sfx_projectile_bounce.ogg"
             )),
-            bell_notes: SCALE
-                .iter()
-                .map(|&f| sound_data_from_mono_samples(BELL_RATE, &bell_samples(f, 2.2)))
+            bell_notes: (0..score::BELLS.len())
+                .map(|i| sound_data_from_stereo_frames(score::RATE, &score::parry_bell(i)))
+                .collect(),
+            drone: sound_data_from_stereo_frames(score::RATE, &score::drone()),
+            score_voices: score::instruments()
+                .into_iter()
+                .filter_map(|(v, f)| Some((v, sound_data_from_stereo_frames(score::RATE, &f)?)))
                 .collect(),
             sfx_strike: sound_data_from_mono_samples(BELL_RATE, &strike_samples()),
             sfx_beat: sound_data_from_mono_samples(BELL_RATE, &beat_samples()),
@@ -155,7 +160,7 @@ impl AudioAssets {
             }
             AudioEvent::MenuNote(n) => {
                 if let Some(Some(sound)) = self.bell_notes.get(n as usize) {
-                    audio.play_oneshot(sound, AudioTrack::Ui);
+                    audio.play_oneshot_at(sound, AudioTrack::Ui, 0.4, 0.0);
                 }
                 return;
             }
@@ -167,7 +172,6 @@ impl AudioAssets {
             AudioEvent::Land => (&self.sfx_land, AudioTrack::Sfx),
             AudioEvent::Dash => (&self.sfx_dash, AudioTrack::Sfx),
             AudioEvent::WallGrab => (&self.sfx_wall_grab, AudioTrack::Sfx),
-            AudioEvent::WallSlide => (&self.sfx_wall_slide, AudioTrack::Sfx),
             AudioEvent::Swing => (&self.sfx_swing, AudioTrack::Sfx),
             AudioEvent::Hit => (&self.sfx_hit, AudioTrack::Sfx),
             AudioEvent::Parry => (&self.sfx_parry, AudioTrack::Sfx),
@@ -187,6 +191,22 @@ impl AudioAssets {
         };
         if let Some(sound) = data {
             audio.play_oneshot(sound, track);
+        }
+    }
+
+    //? Her hand on the wall, for as long as she slides.
+    pub fn wall_slide(&self, sliding: bool, audio: &mut AudioManager) {
+        log::debug!("wall slide {sliding}");
+        if !sliding {
+            audio.stop_loop_sfx(0.12);
+        } else if let Some(data) = &self.sfx_wall_slide {
+            audio.play_loop_sfx(data);
+        }
+    }
+
+    pub fn play_note(&self, note: score::Note, audio: &mut AudioManager) {
+        if let Some(sound) = self.score_voices.get(&note.voice) {
+            audio.play_oneshot_at(sound, AudioTrack::Music, f64::from(note.gain), note.pan);
         }
     }
 
@@ -748,88 +768,8 @@ fn sfx_death_spec() -> SoundSpec {
     )
 }
 
-fn sfx_wall_slide_spec() -> SoundSpec {
-    SoundSpec::from_layers(
-        460.0,
-        4,
-        [
-            Layer::tone(
-                Waveform::Sine,
-                0.24,
-                430.0,
-                3300.0,
-                520.0,
-                Curve::Linear,
-                Curve::Linear,
-            )
-            .filtered(FilterMode::HighPass, 0.025),
-            Layer::tone(
-                Waveform::Triangle,
-                0.16,
-                390.0,
-                2400.0,
-                420.0,
-                Curve::Linear,
-                Curve::Decay,
-            )
-            .starting_at(12.0)
-            .filtered(FilterMode::HighPass, 0.020),
-            Layer::tone(
-                Waveform::Sawtooth,
-                0.055,
-                340.0,
-                1800.0,
-                360.0,
-                Curve::Linear,
-                Curve::Decay,
-            )
-            .starting_at(28.0)
-            .filtered(FilterMode::HighPass, 0.030),
-            Layer::noise(0.030, 42.0, Curve::Linear, FilterMode::HighPass, 0.14),
-        ],
-    )
-}
-
-fn sfx_grapple_enemy_spec() -> SoundSpec {
-    SoundSpec::from_layers(
-        360.0,
-        4,
-        [
-            Layer::tone(
-                Waveform::Sine,
-                0.22,
-                320.0,
-                3600.0,
-                640.0,
-                Curve::Linear,
-                Curve::Linear,
-            )
-            .filtered(FilterMode::HighPass, 0.030),
-            Layer::tone(
-                Waveform::Triangle,
-                0.15,
-                260.0,
-                2600.0,
-                520.0,
-                Curve::Linear,
-                Curve::Linear,
-            )
-            .starting_at(18.0)
-            .filtered(FilterMode::HighPass, 0.026),
-            Layer::tone(
-                Waveform::Sawtooth,
-                0.055,
-                210.0,
-                1800.0,
-                420.0,
-                Curve::Linear,
-                Curve::Decay,
-            )
-            .starting_at(38.0)
-            .filtered(FilterMode::HighPass, 0.038),
-            Layer::noise(0.045, 28.0, Curve::Linear, FilterMode::HighPass, 0.16),
-        ],
-    )
+fn rendered(frames: Vec<score::Frame>) -> Option<StaticSoundData> {
+    sound_data_from_stereo_frames(score::RATE, &frames)
 }
 
 fn render_ui_sound(spec: SoundSpec) -> Option<StaticSoundData> {
@@ -1028,21 +968,6 @@ fn ui_checkbox_off_spec() -> SoundSpec {
 
 const BELL_RATE: u32 = 44_100;
 
-//? The floor's scale: A minor pentatonic over two octaves. A parry's note indexes it.
-const SCALE: [f32; 8] = [220.0, 261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
-
-//? A tuned bell's partials, relative to the prime: hum, prime, tierce (a minor third),
-//? quint, nominal and two upper partials. (ratio, loudness, seconds to fall to 1/e)
-const BELL_PARTIALS: [(f32, f32, f32); 7] = [
-    (0.5, 0.30, 3.0),
-    (1.0, 0.55, 2.0),
-    (1.2, 0.32, 1.5),
-    (1.5, 0.20, 1.1),
-    (2.0, 0.42, 0.9),
-    (2.51, 0.14, 0.5),
-    (3.0, 0.10, 0.35),
-];
-
 fn noise(seed: &mut u32) -> f32 {
     *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
     (*seed >> 8) as f32 / 8_388_608.0 - 1.0
@@ -1061,33 +986,6 @@ fn finish(mut out: Vec<f32>, peak: f32) -> Vec<i16> {
         *s = *s / max * peak * ramp;
     }
     out.iter().map(|s| (s * 32767.0) as i16).collect()
-}
-
-//? A struck bell: its partials (each doubled with a slight detune so it beats as it rings)
-//? and a short metallic tick at the strike.
-fn bell_samples(freq: f32, seconds: f32) -> Vec<i16> {
-    let n = (seconds * BELL_RATE as f32) as usize;
-    let mut out = vec![0.0f32; n];
-    for (ratio, amp, decay) in BELL_PARTIALS {
-        let f = freq * ratio;
-        let (w1, w2) = (
-            std::f32::consts::TAU * f / BELL_RATE as f32,
-            std::f32::consts::TAU * (f + 0.7) / BELL_RATE as f32,
-        );
-        let k = (-1.0 / (decay * BELL_RATE as f32)).exp();
-        let mut env = amp;
-        for (i, s) in out.iter_mut().enumerate() {
-            let i = i as f32;
-            *s += env * ((w1 * i).sin() + 0.35 * (w2 * i).sin()) / 1.35;
-            env *= k;
-        }
-    }
-    let mut seed = 0x5eed_u32;
-    let tick = (BELL_RATE as f32 * 0.006) as usize;
-    for (i, s) in out.iter_mut().take(tick).enumerate() {
-        *s += noise(&mut seed) * 0.25 * (1.0 - i as f32 / tick as f32);
-    }
-    finish(out, 0.55)
 }
 
 //? The Ringer's hammer on bronze: inharmonic metal partials and a noise burst, short.
@@ -1139,17 +1037,6 @@ fn beat_samples() -> Vec<i16> {
 #[cfg(test)]
 mod bell_tests {
     use super::*;
-
-    #[test]
-    fn bells_ring_and_fade() {
-        let s = bell_samples(440.0, 2.2);
-        assert_eq!(s.len(), (2.2 * BELL_RATE as f32) as usize);
-        let peak = |slice: &[i16]| slice.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
-        let early = peak(&s[2000..6000]);
-        let late = peak(&s[s.len() - 4000..]);
-        assert!(early > 8000, "early peak {early}");
-        assert!(late < early / 4, "late {late} early {early}");
-    }
 
     #[test]
     fn strike_and_beat_are_short_and_loud_enough() {

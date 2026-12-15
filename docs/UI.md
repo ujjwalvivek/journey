@@ -20,7 +20,7 @@ Accepted 2026-12-15; first pass built (steps/06-ui.md). Everything the player se
 | Move unlock | The move's name stamped once, plus the button glyph. No tutorial popups after that. |
 | Death | No screen. The tuner's rod cracks a note, a short white flash, back at the last bell. |
 | Pause | Bronze plates swing down on chains over a dimmed world: Resume, Settings, Floors, Quit. |
-| Settings | Video (scale, fullscreen, vsync), Audio (master, music, effects), Controls (remap keys and pad), Accessibility. |
+| Settings | Video (scale, fullscreen, vsync), Audio (volume, music, effects; built), Controls (remap keys and pad), Accessibility. |
 | Floors | After a floor is finished, it can be replayed from the title. |
 | End | The great bell rings out; the title scene, at night, is the credits' backdrop. |
 

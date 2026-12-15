@@ -78,7 +78,9 @@ Characters: drawn by code from a few pixels and shapes, animated by the simulati
 
 ## D-007: Music clock
 
-**Built 2026-12-15 (step 5).** Ringers strike on the beat clock; parries ring synthesised bell notes (real bell partials) chosen by pattern position; a beat thump while fighting. Sounds are pre-rendered at load and triggered from the tick. A resonant filter, delay and reverb in journey-sound are still to come.
+**Built 2026-12-15 (step 5).** Ringers strike on the beat clock; parries ring synthesised bell notes (real bell partials) chosen by pattern position; a beat thump while fighting. Sounds are pre-rendered at load and triggered from the tick.
+
+**Step 8 (2026-12-15).** The beat thump is gone. The score (game/src/score.rs) is triggered note by note from the tick, not from loops, so it can change within a 16th and can't drift; only the drone loops, and it has no beat to drift from. journey-sound has an `instruments` feature with bells, bars, drums, anvils, a bow, a drone, a resonant filter and a hall reverb, all rendered at load. Details in steps/08-score.md.
 
 **Decision.** The game tick is the clock. The beat is a whole number of ticks; enemy patterns, parry notes and the music all count ticks. Audio is triggered from the tick, never the other way round.
 

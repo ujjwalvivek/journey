@@ -1,0 +1,201 @@
+/**--------------------------------------------------------------------------------
+ *!  The sounds of her moving and striking, made from the score's own instruments:
+ *?  bronze, chain, hide and stone, in the same hall. Anything with a pitch is in
+ *?  the floor's key, so it never argues with the music.
+ *--------------------------------------------------------------------------------**/
+use crate::score::RATE;
+use resonance::instruments::{self as inst, Filter, Frame, Hall, noise};
+
+//? Closer walls than the score's: these happen next to her.
+const NEAR: Hall = Hall {
+    seconds: 0.9,
+    damping: 0.45,
+    predelay: 0.008,
+};
+
+fn placed(dry: &[f32], wet: f32, peak: f32) -> Vec<Frame> {
+    let mut out = NEAR.place(RATE, dry, 0.0, wet);
+    inst::normalize(&mut out, peak);
+    out
+}
+
+fn silence(seconds: f32) -> Vec<f32> {
+    vec![0.0; (seconds * RATE as f32) as usize]
+}
+
+//? Lay a sound into another, `at` seconds in.
+fn lay(into: &mut [f32], at: f32, sound: &[f32], gain: f32) {
+    let from = (at * RATE as f32) as usize;
+    for (o, s) in into.iter_mut().skip(from).zip(sound) {
+        *o += s * gain;
+    }
+}
+
+//? Grit and air: noise under a moving low pass, fading over `decay` seconds.
+fn grit(seconds: f32, from_hz: f32, to_hz: f32, decay: f32, seed: u32) -> Vec<f32> {
+    let mut seed = seed;
+    let mut filter = Filter::default();
+    let mut out = silence(seconds);
+    let n = out.len() as f32;
+    for (i, s) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let cutoff = from_hz + (to_hz - from_hz) * i as f32 / n;
+        let attack = (t / 0.004).min(1.0);
+        *s = filter.low(noise(&mut seed), cutoff, 0.2, RATE) * attack * (-t / decay).exp();
+    }
+    out
+}
+
+//? Links of a chain running out, quick at first and slowing.
+fn chain(into: &mut [f32], from: f32, links: u32, gain: f32) {
+    let mut seed = 0xc4a1;
+    let mut at = from;
+    for i in 0..links {
+        let part = i as f32 / links as f32;
+        let freq = 1480.0 * (1.0 + 0.28 * noise(&mut seed));
+        lay(
+            into,
+            at,
+            &inst::anvil(RATE, freq, 0.06),
+            gain * (1.0 - 0.7 * part),
+        );
+        at += 0.016 + 0.018 * part + 0.005 * noise(&mut seed);
+    }
+}
+
+//? The hook leaves her hand, bites bronze, and the chain runs taut.
+pub fn grapple_anchor() -> Vec<Frame> {
+    let mut out = silence(0.7);
+    lay(&mut out, 0.0, &grit(0.1, 500.0, 2400.0, 0.05, 0x9a11), 0.5);
+    lay(&mut out, 0.05, &inst::anvil(RATE, 659.26, 0.4), 0.55);
+    lay(&mut out, 0.05, &inst::bar(RATE, 440.0, 0.6), 0.5);
+    chain(&mut out, 0.08, 11, 0.16);
+    placed(&out, 0.35, 0.36)
+}
+
+//? The same hook in a worker's armour: lower, duller, with weight on the end.
+pub fn grapple_worker() -> Vec<Frame> {
+    let mut out = silence(0.7);
+    lay(&mut out, 0.0, &grit(0.1, 500.0, 2000.0, 0.05, 0x9a12), 0.5);
+    lay(&mut out, 0.05, &inst::anvil(RATE, 440.0, 0.4), 0.5);
+    lay(&mut out, 0.05, &inst::bar(RATE, 220.0, 0.6), 0.45);
+    lay(&mut out, 0.05, &inst::drum(RATE, 98.0, 0.3, 0.6), 0.45);
+    chain(&mut out, 0.09, 8, 0.14);
+    placed(&out, 0.3, 0.38)
+}
+
+//? Her hand and boot find the wall.
+pub fn wall_grab() -> Vec<Frame> {
+    let mut out = silence(0.3);
+    lay(&mut out, 0.0, &inst::drum(RATE, 130.0, 0.2, 0.9), 0.35);
+    lay(&mut out, 0.0, &grit(0.2, 2600.0, 900.0, 0.04, 0x3a11), 0.8);
+    placed(&out, 0.2, 0.26)
+}
+
+//? Sliding down stone: a low scrape with loose grains in it. Loops; the last part is
+//? faded over the first so the seam can't be heard.
+pub fn wall_slide() -> Vec<Frame> {
+    const SECONDS: f32 = 1.6;
+    const FADE: f32 = 0.3;
+    let mut long = silence(SECONDS + FADE);
+    let mut seed = 0x51de;
+    let (mut body, mut grain_tone) = (Filter::default(), Filter::default());
+    let mut drag = 0.5f32;
+    let mut grain = 0.0f32;
+    for s in &mut long {
+        //* The pressure of her hand wanders slowly.
+        drag += (0.5 + 0.5 * noise(&mut seed) - drag) * 0.0012;
+        if noise(&mut seed) > 0.9985 {
+            grain = 0.4 + 0.6 * noise(&mut seed).abs();
+        }
+        grain *= 0.996;
+        let scrape = body.low(noise(&mut seed), 420.0 + 300.0 * drag, 0.35, RATE);
+        let grains = grain_tone.low(noise(&mut seed) * grain, 2300.0, 0.3, RATE);
+        *s = scrape * (0.5 + drag) + grains * 0.5;
+    }
+    let fade = (FADE * RATE as f32) as usize;
+    let n = long.len() - fade;
+    let mut out: Vec<Frame> = (0..n)
+        .map(|i| {
+            let s = if i < fade {
+                //* Equal power: two unrelated stretches of noise keep their loudness.
+                let t = i as f32 / fade as f32 * std::f32::consts::FRAC_PI_2;
+                long[i] * t.sin() + long[n + i] * t.cos()
+            } else {
+                long[i]
+            };
+            [s, s]
+        })
+        .collect();
+    inst::normalize(&mut out, 0.2);
+    out
+}
+
+//? Boots on the floor: soft, because it happens all the time.
+pub fn land() -> Vec<Frame> {
+    let mut out = silence(0.35);
+    lay(&mut out, 0.0, &inst::drum(RATE, 78.0, 0.3, 0.35), 0.6);
+    lay(
+        &mut out,
+        0.004,
+        &grit(0.15, 1500.0, 400.0, 0.035, 0x1a2d),
+        0.5,
+    );
+    placed(&out, 0.15, 0.3)
+}
+
+//? Her strike going home: the plate gives, the weight of it, and shards ringing away.
+pub fn hit() -> Vec<Frame> {
+    let mut out = silence(1.1);
+    lay(&mut out, 0.0, &inst::drum(RATE, 73.42, 0.6, 1.0), 0.7);
+    lay(&mut out, 0.0, &inst::anvil(RATE, 329.63, 0.5), 0.7);
+    lay(&mut out, 0.0, &grit(0.2, 5000.0, 700.0, 0.045, 0x4177), 0.9);
+    for (at, freq, gain) in [
+        (0.045, 1760.0, 0.20),
+        (0.085, 1318.5, 0.17),
+        (0.14, 2093.0, 0.12),
+        (0.21, 1567.98, 0.09),
+        (0.30, 2637.0, 0.06),
+    ] {
+        lay(&mut out, at, &inst::anvil(RATE, freq, 0.4), gain);
+    }
+    placed(&out, 0.4, 0.5)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rms(s: &[Frame]) -> f32 {
+        (s.iter().map(|f| f[0] * f[0]).sum::<f32>() / s.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn none_of_them_is_silent_and_the_hit_is_the_loudest() {
+        let start = |s: Vec<Frame>| rms(&s[..RATE as usize / 5]);
+        let hit = start(hit());
+        for (name, s) in [
+            ("anchor", grapple_anchor()),
+            ("worker", grapple_worker()),
+            ("grab", wall_grab()),
+            ("slide", wall_slide()),
+            ("land", land()),
+        ] {
+            let level = start(s);
+            assert!(level > 0.01, "{name} is silent");
+            assert!(level < hit, "{name} {level} is louder than a hit, {hit}");
+        }
+    }
+
+    #[test]
+    fn the_slide_keeps_its_level_across_the_seam() {
+        let s = wall_slide();
+        let part = RATE as usize / 5;
+        let seam = rms(&s[..part]).max(rms(&s[s.len() - part..]));
+        let middle = rms(&s[s.len() / 2..s.len() / 2 + part]);
+        assert!((0.5..2.0).contains(&(seam / middle)), "{seam} {middle}");
+        let step = |a: Frame, b: Frame| (a[0] - b[0]).abs();
+        let biggest = s.windows(2).map(|w| step(w[0], w[1])).fold(0.0, f32::max);
+        assert!(step(s[0], s[s.len() - 1]) <= biggest);
+    }
+}

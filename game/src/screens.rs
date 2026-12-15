@@ -97,6 +97,7 @@ enum Item {
     Synth,
     DebugPanels,
     Master,
+    Music,
     Effects,
     Fullscreen,
     Shake,
@@ -128,6 +129,7 @@ pub enum Choice {
 pub struct Settings {
     //* 0..=10
     pub master: u8,
+    pub music: u8,
     pub effects: u8,
     pub fullscreen: bool,
     pub shake: bool,
@@ -139,6 +141,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             master: 8,
+            music: 8,
             effects: 10,
             fullscreen: true,
             shake: true,
@@ -222,7 +225,7 @@ impl Menus {
                 return v;
             }
             Screen::Settings { .. } => {
-                let mut v = vec![Item::Master, Item::Effects];
+                let mut v = vec![Item::Master, Item::Music, Item::Effects];
                 if native {
                     v.push(Item::Fullscreen);
                 }
@@ -257,6 +260,7 @@ impl Menus {
             Item::Synth => ("SYNTHESIZER", None),
             Item::DebugPanels => ("DEBUG PANELS", on(self.debug_panels)),
             Item::Master => ("VOLUME", Some(self.settings.master.to_string())),
+            Item::Music => ("MUSIC", Some(self.settings.music.to_string())),
             Item::Effects => ("EFFECTS", Some(self.settings.effects.to_string())),
             Item::Fullscreen => ("FULLSCREEN", on(self.settings.fullscreen)),
             Item::Shake => ("SCREEN SHAKE", on(self.settings.shake)),
@@ -535,7 +539,7 @@ impl Menus {
             audio.push(AudioEvent::MenuNote(scale_step(self.index)));
             return None;
         }
-        if clicked && matches!(item, Item::Master | Item::Effects) {
+        if clicked && matches!(item, Item::Master | Item::Music | Item::Effects) {
             let (at, sz) = layout.plates[self.index];
             let left = input.cursor().is_some_and(|c| c.x < at.x + sz.x / 2.0);
             delta = if left { -1 } else { 1 };
@@ -543,6 +547,7 @@ impl Menus {
         if delta != 0 && self.adjust(item, delta) {
             let level = match item {
                 Item::Master => self.settings.master,
+                Item::Music => self.settings.music,
                 Item::Effects => self.settings.effects,
                 _ => 5,
             };
@@ -602,7 +607,7 @@ impl Menus {
                 self.adjust(item, 1);
                 Choice::Changed
             }
-            Item::Master | Item::Effects => return None,
+            Item::Master | Item::Music | Item::Effects => return None,
         })
     }
 
@@ -612,6 +617,7 @@ impl Menus {
         let s = &mut self.settings;
         match item {
             Item::Master => s.master = step(s.master),
+            Item::Music => s.music = step(s.music),
             Item::Effects => s.effects = step(s.effects),
             Item::Fullscreen => s.fullscreen = !s.fullscreen,
             Item::Shake => s.shake = !s.shake,
@@ -749,11 +755,12 @@ impl Menus {
                 alpha,
             );
             if let Some(v) = value {
-                let shown = if selected && matches!(item, Item::Master | Item::Effects) {
-                    format!("< {v} >")
-                } else {
-                    v
-                };
+                let shown =
+                    if selected && matches!(item, Item::Master | Item::Music | Item::Effects) {
+                        format!("< {v} >")
+                    } else {
+                        v
+                    };
                 let vw = Font::width(&shown, 1.0);
                 font.draw(
                     ctx,

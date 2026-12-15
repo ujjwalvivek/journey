@@ -963,7 +963,6 @@ impl Player {
         self.wall_grab_timer = self.wall_grab_timer.saturating_sub(1);
         if self.wall_grab_timer == 0 {
             self.state = PlayerState::WallSlide;
-            self.pending_audio.push(AudioEvent::WallSlide);
         }
     }
 

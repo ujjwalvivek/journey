@@ -18,8 +18,8 @@ impl Saved {
     pub fn to_text(&self) -> String {
         let s = &self.settings;
         format!(
-            "master={}\neffects={}\nfullscreen={}\nshake={}\nbeat_cue={}\nfinished={}\n",
-            s.master, s.effects, s.fullscreen, s.shake, s.beat_cue, self.finished
+            "master={}\nmusic={}\neffects={}\nfullscreen={}\nshake={}\nbeat_cue={}\nfinished={}\n",
+            s.master, s.music, s.effects, s.fullscreen, s.shake, s.beat_cue, self.finished
         )
     }
 
@@ -36,6 +36,7 @@ impl Saved {
             let s = &mut saved.settings;
             match key {
                 "master" => s.master = num().map_or(s.master, |v| v.min(10)),
+                "music" => s.music = num().map_or(s.music, |v| v.min(10)),
                 "effects" => s.effects = num().map_or(s.effects, |v| v.min(10)),
                 "fullscreen" => s.fullscreen = flag().unwrap_or(s.fullscreen),
                 "shake" => s.shake = flag().unwrap_or(s.shake),
@@ -115,6 +116,7 @@ mod tests {
         let mut saved = Saved::default();
         saved.settings.master = 3;
         saved.settings.beat_cue = true;
+        saved.settings.music = 4;
         saved.finished = 1;
         assert_eq!(Saved::from_text(&saved.to_text()), saved);
     }

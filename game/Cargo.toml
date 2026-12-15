@@ -18,7 +18,7 @@ path = "src/main.rs"
 [dependencies]
 cadence = { path = "../cadence", package = "journey-sequencer" }
 engine = { path = "../engine", package = "journey-engine" }
-resonance = { path = "../resonance", package = "journey-sound" }
+resonance = { path = "../resonance", package = "journey-sound", features = ["instruments"] }
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

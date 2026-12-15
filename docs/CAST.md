@@ -31,7 +31,7 @@ No loot system. Each floor's new move comes with a piece of kit that shows on he
 | ----- | ---- | --- |
 | 1 | Grapple to staggered enemies | The chain hook on her belt |
 | 2 | Dash, on the ground and once in the air | Greaves |
-| 3 | To decide (was the air dash, which now comes with the greaves) | A longer cape |
+| 3 | Swing: hold the grapple to hang and swing | A longer cape |
 | 4 | Down strike off enemies | A bronze pauldron |
 | 5 | (none) | The rod's fork re-tuned: a brighter hum |
 

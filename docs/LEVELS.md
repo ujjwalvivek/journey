@@ -23,7 +23,7 @@ Rules:
 | ----- | ----- | ------- | ------- | -------- |
 | 1. Bell tower | Open arches, wind, the great bells hanging over the drop | Run, jump, strike, parry; grapple to bells | Ringers | Grapple to staggered enemies (midway) |
 | 2. Tuning hall | Rows of bells on lathes, galleries above | Deflecting drops; breaking a Bearer | Ringers, Casters, Bearers | Dash |
-| 3. Chain shafts | Deep vertical shafts, chains, drop hammers | Swinging anchors; falling while fighting | Riggers, Ringers | To decide |
+| 3. Chain shafts | Deep vertical shafts, chains, drop hammers | Swinging anchors; falling while fighting | Riggers, Ringers | Swing |
 | 4. Furnaces | Molten channels, steam vents, heat haze | Everything at once; two beats layered | All | Down strike off enemies |
 | 5. Casting floor | The great bell hanging over the pit | Everything, at the hardest | All, then the floor's Warden | The way down |
 | 6. The pit | Under the great bell | The founder | The founder | The end |

@@ -1,6 +1,6 @@
 # Cast
 
-Accepted 2026-12-15 (ADR D-010). The character and the enemies for the bell foundry (ADR D-009). Built so far: the tuner, Ringer, Caster, Bearer and Warden.
+Accepted 2026-12-15 (ADR D-010). The character and the enemies for the bell foundry (ADR D-009). Built so far: the tuner, Ringer, Caster, Bearer, Rigger and Warden.
 
 ## Rules every character follows
 
@@ -65,5 +65,7 @@ This replaces the one-beat tell and the rhythm patterns above. Waiting for the b
 - Warden: its bell rings as each phrase starts. Still three blows, but their spacing changes from phrase to phrase, and it rests for under half a second between phrases.
 - A stagger lasts a second and a half. A strike near a staggered enemy carries her to it.
 - A parry catches blows from both sides, and she turns to face the enemy she parried.
-- The parry holds for 8 ticks (133 ms) from the press, then 12 ticks of recovery. It was 6 and 14 until the 2026-12-16 playtest.
+- The parry holds for 7 ticks (117 ms) from the press, then recovers; 20 ticks in all. The move table says 8, but the tick of the press is spent starting it. Before the 2026-12-16 playtest it was two ticks shorter.
+- She can parry and strike on the rope: one hand holds on, the swing goes on.
+- A Rigger or the shafts' Warden hits with its whole body for the whole pass, in both directions.
 - The Warden takes three blows. Answering a whole phrase staggers it and opens it to one blow; that blow cracks its bell and it is back on guard. Outside a stagger its armour turns the blade. (Before, parrying alone cracked the bell and only the last blow was hers.)

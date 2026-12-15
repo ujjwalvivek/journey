@@ -30,7 +30,7 @@ Rules:
 
 The starting move set is smaller than today's; moves unlock as above.
 
-Wardens differ by floor: the tower's plays phrases of three blows, the hall's of four.
+Wardens differ by floor: the tower's plays phrases of three blows, the hall's of four, and the shafts' Warden swings on a chain, in runs that grow from three passes to five.
 
 ## Open: how levels are made
 

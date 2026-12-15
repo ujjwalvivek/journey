@@ -136,12 +136,14 @@ impl AudioAssets {
     pub fn dispatch(&self, event: AudioEvent, audio: &mut AudioManager) {
         match event {
             AudioEvent::Run => {
+                log::debug!("running sound on");
                 if let Some(ref data) = self.sfx_run {
                     audio.play_loop_sfx(data);
                 }
                 return;
             }
             AudioEvent::RunStop => {
+                log::debug!("running sound off");
                 audio.stop_loop_sfx(0.1);
                 return;
             }

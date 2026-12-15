@@ -1111,7 +1111,7 @@
 							"__identifier": "GreatBell",
 							"__grid": [
 								38,
-								92
+								94
 							],
 							"__pivot": [
 								0.5,
@@ -1126,11 +1126,11 @@
 							"defUid": 14,
 							"px": [
 								616,
-								1472
+								1504
 							],
 							"fieldInstances": [],
 							"__worldX": 616,
-							"__worldY": 1472
+							"__worldY": 1504
 						},
 						{
 							"__identifier": "Column",

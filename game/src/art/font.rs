@@ -110,6 +110,19 @@ impl Font {
         colour: Rgb,
         alpha: f32,
     ) {
+        self.draw_stretched(ctx, text, pos, Vec2::splat(scale), colour, alpha);
+    }
+
+    //? Like `draw`, with separate horizontal and vertical scales (letters on a curve).
+    pub fn draw_stretched(
+        &self,
+        ctx: &mut Context<JourneyAction>,
+        text: &str,
+        pos: Vec2,
+        scale: Vec2,
+        colour: Rgb,
+        alpha: f32,
+    ) {
         let tint = linear(colour, alpha);
         for (i, c) in text.chars().enumerate() {
             let Some(g) = glyph_index(c) else {
@@ -117,13 +130,13 @@ impl Font {
             };
             let (gx, gy) = ((g as i32 % PER_ROW) * CELL_W, (g as i32 / PER_ROW) * CELL_H);
             let at = Vec2::new(
-                (pos.x + (i as i32 * ADVANCE) as f32 * scale - scale).round(),
-                (pos.y - scale).round(),
+                (pos.x + (i as i32 * ADVANCE) as f32 * scale.x - scale.x).round(),
+                (pos.y - scale.y).round(),
             );
             ctx.draw_sprite_from_sheet_layer(
                 RenderLayer::Debug,
                 at,
-                Vec2::new(CELL_W as f32 * scale, CELL_H as f32 * scale),
+                Vec2::new(CELL_W as f32 * scale.x, CELL_H as f32 * scale.y),
                 tint,
                 Rect::new(gx as f32, gy as f32, CELL_W as f32, CELL_H as f32),
                 false,

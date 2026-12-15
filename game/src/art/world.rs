@@ -40,7 +40,7 @@ const SHAFT_LIGHT: Rgb = rgb(255, 178, 122);
 pub const TUNER_BLUE: [f32; 3] = [0.62, 0.80, 1.0];
 
 const FAR_PARALLAX: f32 = 0.3;
-const BACK_PARALLAX: f32 = 0.82;
+pub const BACK_PARALLAX: f32 = 0.82;
 
 struct Chunk {
     texture: usize,
@@ -111,6 +111,8 @@ pub struct DrawState<'a> {
     //* World y of the level's top row.
     pub top: f32,
     pub anchors: &'a [Vec2],
+    //? How far each anchor's bell has swung on its chain (radians, same order as anchors).
+    pub swing: &'a [f32],
     pub grapple_target: Option<Vec2>,
     //? Shrines rung this run (indices in level order): lit; the others dim.
     pub rung: &'a [usize],
@@ -180,6 +182,11 @@ impl WorldArt {
         }
     }
 
+    //? World y of the bolt an anchor's chain hangs from.
+    pub fn chain_top(&self, i: usize, top: f32) -> Option<f32> {
+        self.chain_tops.get(i).map(|(_, t)| top + t)
+    }
+
     pub fn level_size(&self) -> Vec2 {
         Vec2::new(self.level_w, self.level_h)
     }
@@ -242,7 +249,13 @@ impl WorldArt {
         );
     }
 
-    fn glow(&self, ctx: &mut Context<JourneyAction>, center: Vec2, radius: f32, color: [f32; 4]) {
+    pub fn glow(
+        &self,
+        ctx: &mut Context<JourneyAction>,
+        center: Vec2,
+        radius: f32,
+        color: [f32; 4],
+    ) {
         ctx.draw_sprite_from_sheet_additive_layer(
             RenderLayer::Effects,
             center - Vec2::splat(radius),
@@ -264,21 +277,29 @@ impl WorldArt {
                 .get(i)
                 .map(|(_, top)| s.top + top)
                 .unwrap_or(yoke_top - 64.0);
+            //? Swung on its chain: everything shifts sideways in proportion to how far
+            //? below the bolt it hangs (and rises a little at the ends of the swing).
+            let a = s.swing.get(i).copied().unwrap_or(0.0);
+            let shift = |y: f32| {
+                let d = y - chain_top;
+                Vec2::new(d * a.sin(), -d * (1.0 - a.cos()))
+            };
             let chain_x = (anchor.x - CHAIN.w * 0.5).round();
             let mut y = yoke_top - CHAIN.h;
             while y > chain_top - CHAIN.h {
-                self.sprite(ctx, Vec2::new(chain_x, y.round()), CHAIN, [1.0; 4]);
+                let at = Vec2::new(chain_x, y.round()) + shift(y + CHAIN.h * 0.5);
+                self.sprite(ctx, at.round(), CHAIN, [1.0; 4]);
                 y -= CHAIN.h;
             }
             self.sprite(
                 ctx,
-                Vec2::new((anchor.x - YOKE.w * 0.5).round(), yoke_top),
+                (Vec2::new(anchor.x - YOKE.w * 0.5, yoke_top) + shift(yoke_top)).round(),
                 YOKE,
                 [1.0; 4],
             );
             self.sprite(
                 ctx,
-                Vec2::new((anchor.x - BELL.w * 0.5).round(), bell_top),
+                (Vec2::new(anchor.x - BELL.w * 0.5, bell_top) + shift(bell_top)).round(),
                 BELL,
                 [1.0; 4],
             );
@@ -429,7 +450,7 @@ fn bayer(x: i32, y: i32) -> f32 {
 }
 
 //? Pick a colour from a ramp, dithering between neighbouring steps.
-fn ramp(colors: &[Rgb], t: f32, x: i32, y: i32) -> Rgb {
+pub(crate) fn ramp(colors: &[Rgb], t: f32, x: i32, y: i32) -> Rgb {
     let f = t.clamp(0.0, 1.0) * (colors.len() - 1) as f32;
     let i = f.floor() as usize;
     if i + 1 >= colors.len() {
@@ -594,6 +615,7 @@ fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
             c.set(x, y, col, 1.0);
         }
     }
+    paint_deep(&mut c, s.wrapping_add(40));
     //? Early stars, high up.
     for i in 0..50 {
         let x = (rand01(i, 0, s.wrapping_add(3)) * w as f32) as i32;
@@ -606,6 +628,141 @@ fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
         }
     }
     c
+}
+
+//? The air below the city, from the dusk mist at its feet to the glow of the foundry.
+const DEEP_AIR: [Rgb; 7] = [
+    rgb(168, 92, 90),
+    rgb(132, 72, 92),
+    rgb(98, 58, 90),
+    rgb(76, 48, 76),
+    rgb(84, 46, 58),
+    rgb(116, 54, 42),
+    rgb(166, 76, 38),
+];
+
+//? Below the city, what the lower windows see on the way down. The windows are narrow, so
+//? it is all big plain shapes: the city's feet lost in mist, wooded ridges one behind
+//? another, an aqueduct, then the foundry's chimneys and its runs of molten metal.
+fn paint_deep(c: &mut Canvas, s: u32) {
+    let (w, h) = (c.w as i32, c.h as i32);
+    let air = |x: i32, y: i32| {
+        let t = (y - HORIZON) as f32 / (h - HORIZON).max(1) as f32;
+        let mist = fbm(x as f32 * 0.008, y as f32 * 0.03, s, 3) - 0.5;
+        ramp(&DEEP_AIR, t + mist * 0.12, x, y)
+    };
+    for y in HORIZON..h {
+        for x in 0..w {
+            let t = ((y - HORIZON) as f32 / 42.0).min(1.0);
+            let city = c.get(x, y).map_or(CITY_BODY, |(col, _)| col);
+            c.set(x, y, mix(city, air(x, y), t * t * (3.0 - 2.0 * t)), 1.0);
+        }
+    }
+
+    //? A ridge: `near` is how dark it stands against the air; its foot goes into mist.
+    let ridge = |c: &mut Canvas, base: i32, rise: f32, near: f32, trees: bool, seed: u32| {
+        for x in 0..w {
+            let line = fbm(x as f32 * 0.011, 2.0, seed, 3);
+            let mut top = base - (line * rise) as i32;
+            if trees {
+                //? Firs: points of different heights along the crest.
+                let (tree, lx) = (x.div_euclid(6), x.rem_euclid(6));
+                let tall = 3.0 + 6.0 * rand01(tree, 1, seed);
+                top -= (tall * (1.0 - (lx as f32 - 2.5).abs() / 3.0)) as i32;
+            }
+            for y in top.max(0)..(base + 70).min(h) {
+                let d = (y - top) as f32 / (base + 70 - top) as f32;
+                let body = mix(air(x, y), rgb(24, 18, 30), near * (1.0 - d * d));
+                let col = if y == top {
+                    mix(body, DEEP_AIR[0], 0.18)
+                } else {
+                    body
+                };
+                c.set(x, y, col, 1.0);
+            }
+        }
+    };
+    ridge(c, 238, 52.0, 0.28, false, s + 10);
+    ridge(c, 272, 56.0, 0.48, false, s + 11);
+    ridge(c, 318, 60.0, 0.72, true, s + 12);
+
+    //? The aqueduct across the valley: small arches, so a window shows more than one.
+    let (deck, span, pier) = (350, 20, 4);
+    for y in deck..(deck + 58).min(h) {
+        for x in 0..w {
+            let (d, lx) = (y - deck, x.rem_euclid(span));
+            let half = (span - pier) as f32 / 2.0;
+            let off = (lx as f32 + 0.5 - pier as f32 - half) / half;
+            let crown = 7.0 + half * (1.0 - (1.0 - off * off).max(0.0).sqrt());
+            if lx >= pier && d as f32 > crown {
+                continue;
+            }
+            let stone = if d == 0 {
+                rgb(150, 96, 92)
+            } else {
+                rgb(50, 34, 48)
+            };
+            let fade = 0.08 + 0.92 * (d as f32 / 58.0).powi(2);
+            c.set(x, y, mix(stone, air(x, y), fade), 1.0);
+        }
+    }
+    ridge(c, 432, 54.0, 0.4, true, s + 13);
+
+    //? The foundry's chimneys: thin, tapering, a lit mouth, smoke leaning one way.
+    for i in 0..w / 24 + 1 {
+        let r = |k: i32| rand01(i, k, s + 20);
+        let x0 = i * 24 + (r(0) * 12.0) as i32;
+        let (base, tall) = (548, 46 + (r(1) * 52.0) as i32);
+        let top = base - tall;
+        for d in 0..64 {
+            let spread = 1.5 + d as f32 * 0.16;
+            let lean = d as f32 * 0.45 + (d as f32 * 0.1 + r(2) * 6.0).sin() * 2.0;
+            for dx in -(spread as i32)..=spread as i32 {
+                let (x, y) = (x0 + dx + lean as i32, top - 2 - d);
+                let edge = 1.0 - (dx as f32 / (spread + 1.0)).abs();
+                if edge * (1.0 - d as f32 / 64.0) > 0.15 + bayer(x, y) * 0.5 {
+                    c.blend(x, y, rgb(56, 36, 44), 0.6);
+                }
+            }
+        }
+        for y in top..base.min(h) {
+            let hw = 1 + (y - top) / 34;
+            for x in x0 - hw..=x0 + hw {
+                let col = mix(rgb(36, 22, 28), air(x, y), 0.2);
+                c.set(x, y, col, 1.0);
+            }
+        }
+        c.fill_rect(x0 - 1, top - 1, 3, 2, MOLTEN, 1.0);
+    }
+    ridge(c, 560, 40.0, 0.8, false, s + 14);
+
+    //? The runs: molten metal winding between banks of slag.
+    for (n, base) in [(0, 612), (1, 650), (2, 704)] {
+        let wide = 3.5 + n as f32 * 2.5;
+        for x in 0..w {
+            let xf = x as f32;
+            let mid = base as f32 + (xf * 0.018 + n as f32 * 2.1).sin() * 7.0;
+            for y in (base - 34).max(0)..(base + 60).min(h) {
+                let d = (y as f32 - mid).abs();
+                if d < wide {
+                    let crust = fbm(xf * 0.07, y as f32 * 0.3, s + 30 + n, 3);
+                    let hot = mix(rgb(255, 224, 140), rgb(236, 104, 34), d / wide);
+                    c.set(x, y, if crust > 0.62 { rgb(150, 52, 24) } else { hot }, 1.0);
+                } else {
+                    let near = 1.0 - (d - wide) / 30.0;
+                    if near > bayer(x, y) {
+                        let slag = fbm(xf * 0.1, y as f32 * 0.16, s + 35, 3);
+                        c.set(
+                            x,
+                            y,
+                            mix(rgb(28, 15, 15), rgb(150, 62, 28), near * slag),
+                            1.0,
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -622,8 +779,8 @@ struct Window {
     y: i32,
     w: i32,
     h: i32,
-    //* Walled up: the same arches as a dark recess, down where the tower has no view.
-    blind: bool,
+    //* Down the shaft, looking out below the city (paint_deep): no daylight comes in.
+    deep: bool,
 }
 
 const LIGHT_W: i32 = 30;
@@ -746,6 +903,109 @@ impl Window {
     }
 }
 
+//? A crack: a wandering line down the stone, dark with a lit edge, sometimes forking.
+fn crack(c: &mut Canvas, mut x: f32, mut y: f32, len: i32, seed: u32, depth: u32) {
+    let mut dir = (rand01(x as i32, y as i32, seed) - 0.5) * 1.2;
+    for i in 0..len {
+        let (xi, yi) = (x.round() as i32, y.round() as i32);
+        let Some((col, a)) = c.get(xi, yi) else {
+            return;
+        };
+        if a == 0.0 {
+            return;
+        }
+        c.set(xi, yi, scale(col, 0.55), 1.0);
+        if let Some((side, sa)) = c.get(xi + 1, yi)
+            && sa > 0.0
+        {
+            c.set(xi + 1, yi, scale(side, 1.1), 1.0);
+        }
+        dir += (rand01(i, seed as i32, seed + 3) - 0.5) * 0.5;
+        dir = dir.clamp(-0.9, 0.9);
+        x += dir.sin();
+        y += dir.cos().max(0.5);
+        if depth < 1 && rand01(i, seed as i32, seed + 9) < 0.03 {
+            crack(
+                c,
+                x,
+                y,
+                len / 3,
+                seed.wrapping_mul(31).wrapping_add(i as u32),
+                depth + 1,
+            );
+        }
+    }
+}
+
+//? Age on the back wall: soot over and under the windows, damp, chipped blocks and cracks.
+fn weather_back(c: &mut Canvas, windows: &[Window], s: u32) {
+    let (w, h) = (c.w as i32, c.h as i32);
+    for y in 0..h {
+        for x in 0..w {
+            let Some((col, a)) = c.get(x, y) else {
+                continue;
+            };
+            if a == 0.0 {
+                continue;
+            }
+            let mut col = col;
+            //? Damp: dark, slightly green patches, thicker low down.
+            let damp = fbm(x as f32 * 0.02, y as f32 * 0.03, s + 21, 4);
+            let low = y as f32 / h as f32;
+            if damp > 0.66 - 0.08 * low {
+                col = mix(
+                    col,
+                    scale(rgb(44, 52, 40), 0.6),
+                    ((damp - 0.6) * 3.0).min(0.45),
+                );
+            }
+            //? Chipped blocks: a block's face broken back, in shadow.
+            let row = y.div_euclid(16);
+            let off = if row % 2 == 0 { 0 } else { 16 };
+            let block = (x + off).div_euclid(32);
+            if rand01(block, row, s + 31) < 0.02 {
+                //? Its face spalled off: set back, shadowed under the block above.
+                let (ix, iy) = ((x + off).rem_euclid(32), y.rem_euclid(16));
+                if ix > 1 && iy > 0 {
+                    col = scale(col, if iy <= 3 { 0.55 } else { 0.8 });
+                }
+            }
+            c.set(x, y, col, 1.0);
+        }
+    }
+    //? Soot: streaks down from the sills, a stain over the arches.
+    for win in windows.iter().filter(|w| !w.deep) {
+        for x in win.x - 4..win.x + win.w + 4 {
+            let streak = 0.5 + 0.5 * value_noise(x as f32 * 0.4, 0.0, s + 41);
+            for d in 0..46 {
+                let y = win.y + win.h + 2 + d;
+                if let Some((col, a)) = c.get(x, y)
+                    && a > 0.0
+                {
+                    let k = 1.0 - 0.35 * streak * (1.0 - d as f32 / 46.0);
+                    c.set(x, y, scale(col, k), 1.0);
+                }
+            }
+            for d in 0..22 {
+                let y = win.y - 2 - d;
+                if let Some((col, a)) = c.get(x, y)
+                    && a > 0.0
+                {
+                    c.set(x, y, scale(col, 1.0 - 0.3 * (1.0 - d as f32 / 22.0)), 1.0);
+                }
+            }
+        }
+    }
+    //? Cracks, spread over the wall.
+    let n = (w * h / 40000).max(3);
+    for i in 0..n {
+        let x = rand01(i, 1, s + 51) * w as f32;
+        let y = rand01(i, 2, s + 51) * h as f32;
+        let len = 10 + (rand01(i, 3, s + 51) * 30.0) as i32;
+        crack(c, x, y, len, s.wrapping_add(i as u32 * 7), 0);
+    }
+}
+
 fn window_rects(w: u32, h: u32) -> Vec<Window> {
     let mut out = Vec::new();
     let mut bay = 0;
@@ -758,19 +1018,22 @@ fn window_rects(w: u32, h: u32) -> Vec<Window> {
             y: 46,
             w: width,
             h: 124,
-            blind: false,
+            deep: false,
         });
         bay += 1;
     }
-    //? Lower down, blind arches in the same bays, clear of the great bells' beams.
+    //? Lower down, the same windows look out below the city, clear of the great bells' beams.
     let open = out.len();
+    //? The last row clears the floor of the lowest hall.
     let mut rows = vec![400];
-    rows.extend((1000..h as i32 - 150).step_by(380));
+    if h > 1400 {
+        rows.extend([1000, h as i32 - 272]);
+    }
     for y in rows {
         for i in 0..open {
             out.push(Window {
                 y,
-                blind: true,
+                deep: true,
                 ..out[i]
             });
         }
@@ -784,23 +1047,10 @@ fn paint_back(w: u32, h: u32, windows: &[Window], seed: u32) -> (Canvas, Canvas)
     for y in 0..h as i32 {
         let depth = y as f32 / h as f32;
         for x in 0..w as i32 {
-            let window = windows
-                .iter()
-                .find_map(|win| win.pixel(x, y).map(|p| (p, win.blind)));
+            let window = windows.iter().find_map(|win| win.pixel(x, y));
             let window = match window {
-                Some((WindowPixel::Open, false)) => continue, //* open to the sky
-                //? A blind arch: a recess, darkest under the arch, a little warm light at its foot.
-                Some((WindowPixel::Open, true)) => {
-                    let win = windows
-                        .iter()
-                        .find(|w| w.blind && w.pixel(x, y).is_some())
-                        .unwrap();
-                    let t = ((y - win.y) as f32 / win.h as f32).clamp(0.0, 1.0);
-                    let recess = mix(scale(STONE, 0.07), scale(WARM_HAZE, 0.5), t * t * 0.6);
-                    Some(WindowPixel::Stone(recess))
-                }
-                Some((p, _)) => Some(p),
-                None => None,
+                Some(WindowPixel::Open) => continue, //* open to the outside
+                other => other,
             };
             //? Big blocks, staggered.
             let row = y.div_euclid(16);
@@ -848,19 +1098,8 @@ fn paint_back(w: u32, h: u32, windows: &[Window], seed: u32) -> (Canvas, Canvas)
         }
     }
 
-    //? Hanging chains from the top.
-    for i in 0..(w as i32 / 160) {
-        let x = (rand01(i, 0, s.wrapping_add(5)) * w as f32) as i32;
-        let len = 60 + (rand01(i, 1, s.wrapping_add(5)) * 260.0) as i32;
-        for y in 0..len {
-            let link = y.rem_euclid(5);
-            let lit = scale(IRON, if link < 2 { 0.95 } else { 0.6 });
-            c.set(x, y, lit, 1.0);
-            if link == 1 || link == 3 {
-                c.set(x + 1, y, scale(IRON, 0.45), 1.0);
-            }
-        }
-    }
+    weather_back(&mut c, windows, s);
+    //? Chains hanging from the top are not painted: they move (hangings.rs).
 
     //? Great bells on heavy beams across the shaft.
     for (beam_y, count) in [(232, 3), (820, 2)] {
@@ -888,7 +1127,7 @@ fn paint_back(w: u32, h: u32, windows: &[Window], seed: u32) -> (Canvas, Canvas)
 
     //? Light: shafts from each window falling down-right, and the glow from below.
     let mut light = Canvas::new(w, h);
-    for win in windows.iter().filter(|w| !w.blind) {
+    for win in windows.iter().filter(|w| !w.deep) {
         let len = 420.0;
         for dy in 0..len as i32 {
             let y = win.y + win.h + dy;
@@ -925,7 +1164,7 @@ fn paint_back(w: u32, h: u32, windows: &[Window], seed: u32) -> (Canvas, Canvas)
     (c, light)
 }
 
-const BRONZE_RAMP: [Rgb; 6] = [
+pub(crate) const BRONZE_RAMP: [Rgb; 6] = [
     rgb(30, 18, 12),
     rgb(70, 44, 24),
     rgb(122, 82, 42),
@@ -933,11 +1172,11 @@ const BRONZE_RAMP: [Rgb; 6] = [
     rgb(228, 176, 102),
     rgb(252, 228, 162),
 ];
-const BELL_OUTLINE: Rgb = rgb(22, 13, 9);
+pub(crate) const BELL_OUTLINE: Rgb = rgb(22, 13, 9);
 
 //? A bell in pixel art: canon loop, shoulder, waist, sound bow and lip, lit from the
 //? left with a warm bounce on the right, an inscription band, a dark outline.
-fn paint_bell(c: &mut Canvas, ox: i32, oy: i32, w: i32, h: i32, brightness: f32) {
+pub(crate) fn paint_bell(c: &mut Canvas, ox: i32, oy: i32, w: i32, h: i32, brightness: f32) {
     let cx = ox as f32 + w as f32 / 2.0;
     let crown_h = ((h as f32 * 0.14).round() as i32).max(3);
     let body_top = oy + crown_h;
@@ -1139,18 +1378,35 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
         }
     }
 
+    //? Age on the walls and floors: cracks wandering through the stone and brick.
+    let stone_cells: Vec<(i32, i32)> = (0..level.rows as i32)
+        .flat_map(|cy| (0..level.cols as i32).map(move |cx| (cx, cy)))
+        .filter(|&(cx, cy)| {
+            matches!(
+                material(level, cx, cy),
+                Some(Material::Stone | Material::Brick)
+            ) && opaque(level, cx, cy - 1) != opaque(level, cx, cy + 1)
+                || matches!(
+                    material(level, cx, cy),
+                    Some(Material::Stone | Material::Brick)
+                ) && rand01(cx, cy, s + 61) < 0.05
+        })
+        .collect();
+    for (i, &(cx, cy)) in stone_cells.iter().enumerate() {
+        if rand01(cx, cy, s + 62) > 0.12 {
+            continue;
+        }
+        let x = (cx * TILE) as f32 + rand01(i as i32, 1, s + 63) * TILE as f32;
+        let y = (cy * TILE) as f32 + rand01(i as i32, 2, s + 63) * 4.0;
+        let len = 8 + (rand01(i as i32, 3, s + 63) * 26.0) as i32;
+        crack(&mut c, x, y, len, s.wrapping_add(i as u32 * 13), 1);
+    }
+
     //? Columns (decor) first: they stand behind the bells.
     for e in level.entities.iter().filter(|e| e.identifier == "Column") {
         paint_column(&mut c, level, e.px[0] as i32, e.px[1] as i32, s);
     }
-    //? Great bells (decor), hanging on two chains from the ceiling above their crown.
-    for e in level
-        .entities
-        .iter()
-        .filter(|e| e.identifier == "GreatBell")
-    {
-        paint_great_bell(&mut c, level, e.px[0] as i32, e.px[1] as i32, s);
-    }
+    //? Great bells are not painted: they hang live, so they can be cut down (hanging_bell.rs).
 
     //? Contact shadows: air next to a surface darkens, so ledges stand off the wall behind.
     for y in 0..h as i32 {
@@ -1248,59 +1504,6 @@ fn paint_column(c: &mut Canvas, level: &LdtkLevel, x: i32, top: i32, s: u32) {
             c.set(x + dx, y, mix(col, BACK_FOG, 0.08), 1.0);
         }
     }
-}
-
-const GREAT_BELL_W: i32 = 64;
-const GREAT_BELL_H: i32 = 70;
-
-fn paint_great_bell(c: &mut Canvas, level: &LdtkLevel, x: i32, crown: i32, s: u32) {
-    //? Chains: from each side of the canon up to the first solid cell above.
-    for side in [-7, 6] {
-        let cx = x + side;
-        let mut top = crown;
-        while top > 0 && !opaque(level, cx.div_euclid(TILE), (top - 1).div_euclid(TILE)) {
-            top -= 1;
-        }
-        for y in top..crown + 4 {
-            let link = (y + side).rem_euclid(6);
-            let k = if link < 3 { 1.25 } else { 0.8 };
-            c.set(cx, y, scale(IRON, k), 1.0);
-            if link == 1 || link == 4 {
-                c.set(cx + 1, y, scale(IRON, 0.55), 1.0);
-                c.set(cx - 1, y, scale(IRON, 0.55), 1.0);
-            }
-        }
-        //? An iron plate where the chain is bolted into the vault.
-        c.fill_rect(cx - 3, top, 7, 3, scale(IRON, 0.9), 1.0);
-        c.set(cx, top + 1, scale(IRON, 1.6), 1.0);
-    }
-    //? A cross-beam yoke the chains lift by.
-    for dx in -11..=11 {
-        for dy in 0..4 {
-            let grain = value_noise((x + dx) as f32 * 0.5, dy as f32 * 2.0, s) * 0.2;
-            let k = if dy == 0 {
-                1.1
-            } else if dy == 3 {
-                0.55
-            } else {
-                0.8
-            };
-            c.set(
-                x + dx,
-                crown + 2 + dy,
-                scale(TIMBER, k * (0.85 + grain)),
-                1.0,
-            );
-        }
-    }
-    paint_bell(
-        c,
-        x - GREAT_BELL_W / 2,
-        crown + 5,
-        GREAT_BELL_W,
-        GREAT_BELL_H,
-        0.85,
-    );
 }
 
 fn paint_solid_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, m: Material, s: u32) {
@@ -1441,7 +1644,7 @@ fn paint_debris(c: &mut Canvas, cx: i32, cy: i32, s: u32) {
 }
 
 //? Level-pixel y of the ceiling above a grapple anchor (where its chain hangs from).
-fn chain_top(level: &LdtkLevel, anchor: Vec2) -> f32 {
+pub(crate) fn chain_top(level: &LdtkLevel, anchor: Vec2) -> f32 {
     let cx = (anchor.x / TILE as f32) as i32;
     let mut cy = (anchor.y / TILE as f32) as i32 - 1;
     while cy > 0 && !opaque(level, cx, cy) {
@@ -1455,7 +1658,7 @@ fn chain_top(level: &LdtkLevel, anchor: Vec2) -> f32 {
 // ---------------------------------------------------------------------------
 
 //? The cell-top y of the first solid cell below a point (level pixels).
-fn floor_below(level: &LdtkLevel, p: Vec2) -> f32 {
+pub(crate) fn floor_below(level: &LdtkLevel, p: Vec2) -> f32 {
     let cx = (p.x / TILE as f32) as i32;
     let mut cy = (p.y / TILE as f32) as i32;
     while cy < level.rows as i32 && !opaque(level, cx, cy) {
@@ -1743,13 +1946,6 @@ mod tests {
             let (_, a) = play.get(x, y).unwrap();
             assert_eq!(a, 1.0, "column at {x},{y}");
         }
-        let bell = level
-            .entities
-            .iter()
-            .find(|e| e.identifier == "GreatBell")
-            .unwrap();
-        let (_, a) = play.get(bell.px[0] as i32, bell.px[1] as i32 + 40).unwrap();
-        assert_eq!(a, 1.0, "great bell");
     }
 
     #[test]

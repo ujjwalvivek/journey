@@ -52,3 +52,15 @@ A fight on its own after floor 5, under the great bell. Sketch, to be designed i
 1. **The rim.** The founder fights with a bell on a chain, in long phrases on the foundry's beat. The drop hammers around the pit keep the beat.
 2. **The bell.** He climbs onto the great bell and it swings over the pit. The arena moves; you grapple to the bell and to him as it swings.
 3. **The rope.** Beaten, he holds on. You cut the rope. The bell falls and rings once (LORE.md).
+
+## The great bell (floor 1, the Warden's hall)
+
+The bell over the Warden's ground hangs from the vault on two chains, and the chains are grapple points. They can be reached from the floor below, glow when in reach like any anchor. No button prompt is shown: finding out that the bell can be cut down is left to the player. She catches hold of the chain and stands on the yoke until she strikes (cuts it), jumps or drops off. Cut one: the bell swings over and hangs from the other one. Cut that one too and it falls; anything under it when it lands is crushed, the Warden included. It is the second way to beat the Warden, next to three answered phrases. The bell and its chains are simulated: a rigid body on ropes, swinging under its remaining bolt, then landing on its lip, rocking and settling.
+
+## Hangings
+
+Chains hang in the depth of the tower behind the play space, each with something on its end (a hook, a pulley block, a small bell, a counterweight). They sway in the draught. The anchor bells swing on their chains when she grapples past them.
+
+## Outside the windows
+
+The view goes down with her: the city at dusk from the loft, then its feet lost in mist over wooded ridges, an aqueduct, the foundry's chimneys, and runs of molten metal outside the Warden's hall. The windows are narrow, so it is painted in big plain shapes; detailed buildings read as rubble through them.

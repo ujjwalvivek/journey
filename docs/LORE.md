@@ -5,7 +5,7 @@ Accepted 2026-12-15 (ADR D-012). Replaces draft 0 (the valley and the count), wh
 ## How the story is told
 
 - By what the player sees happen on each floor. No opening text, no codex, no dialogue.
-- The only words: floor names, move names, and the inscriptions cast into bells, which is a real custom. One inscription carries the story.
+- The only words: floor names, move names, and the inscriptions cast into bells (a real custom; one of them carries the story).
 - Every story fact has a reason in play, and every mechanic has a reason in the story.
 
 ## What happened

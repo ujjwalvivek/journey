@@ -34,6 +34,8 @@ pub enum PlayerState {
     WallSlide,
     GrapplePull,
     GrappleSlingshot,
+    //? Holding a great bell's chain: strike to cut it, jump to leave.
+    ChainHang,
     Death,
 }
 
@@ -125,7 +127,8 @@ pub struct Player {
     buffered_jump_usable: bool,
     ended_jump_early: bool,
     coyote_usable: bool,
-    tick_jump_was_pressed: u64,
+    //? None once spent, or if jump was never pressed.
+    tick_jump_was_pressed: Option<u64>,
     tick_left_grounded: u64,
     pub dash_cooldown_timer: u16,
     has_air_dashed: bool,
@@ -158,6 +161,8 @@ pub struct Player {
     grapple_slingshot_timer: u16,
     //? Set by lib.rs when the grapple target is a staggered enemy (not a static node).
     pub grapple_is_enemy_target: bool,
+    //? The target is a great bell's chain: which bell, which chain.
+    pub grapple_chain: Option<(usize, usize)>,
     //? The anchor she last slung off; skipped as a target until she lands, so chains go forward.
     pub last_anchor: Option<Vec2>,
     //? Play tick of the last attack press, for the grapple execute.
@@ -194,7 +199,7 @@ impl Player {
             buffered_jump_usable: false,
             ended_jump_early: false,
             coyote_usable: false,
-            tick_jump_was_pressed: 0,
+            tick_jump_was_pressed: None,
             tick_left_grounded: 0,
             dash_cooldown_timer: 0,
             has_air_dashed: false,
@@ -219,6 +224,7 @@ impl Player {
             grapple_launch_dir: Vec2::ZERO,
             grapple_slingshot_timer: 0,
             grapple_is_enemy_target: false,
+            grapple_chain: None,
             last_anchor: None,
             last_attack_press: None,
             abilities: Abilities::ALL,
@@ -286,13 +292,15 @@ impl Player {
 
         if ctx.input.is_action_just_pressed(JourneyAction::Jump) {
             self.jump_to_consume = true;
-            self.tick_jump_was_pressed = self.current_tick;
+            self.tick_jump_was_pressed = Some(self.current_tick);
         }
     }
 
     fn has_buffered_jump(&self) -> bool {
         self.buffered_jump_usable
-            && self.current_tick <= self.tick_jump_was_pressed + self.stats.jump_buffer_ticks as u64
+            && self
+                .tick_jump_was_pressed
+                .is_some_and(|t| self.current_tick <= t + self.stats.jump_buffer_ticks as u64)
     }
 
     fn can_use_coyote(&self) -> bool {
@@ -322,8 +330,9 @@ impl Player {
     }
 
     fn execute_jump(&mut self) {
+        log::debug!("jump at tick {}", self.current_tick);
         self.ended_jump_early = false;
-        self.tick_jump_was_pressed = 0;
+        self.tick_jump_was_pressed = None;
         self.buffered_jump_usable = false;
         self.coyote_usable = false;
         self.entity.velocity.y = -self.stats.jump_power;
@@ -464,6 +473,10 @@ impl Player {
         entity::despawn_hitbox(&mut self.entity);
         self.input_buffer.clear();
         self.combat_snapshot = CombatInputSnapshot::default();
+        self.jump_to_consume = false;
+        self.tick_jump_was_pressed = None;
+        self.buffered_jump_usable = false;
+        self.coyote_usable = false;
         self.state = PlayerState::Idle;
         self.dash_cooldown_timer = 0;
         self.has_air_dashed = false;
@@ -480,6 +493,7 @@ impl Player {
         self.grapple_launch_dir = Vec2::ZERO;
         self.grapple_slingshot_timer = 0;
         self.grapple_is_enemy_target = false;
+        self.grapple_chain = None;
         self.grapple_arrived_at_enemy = false;
         self.prev_position = pos;
         self.pending_audio.clear();
@@ -587,6 +601,7 @@ impl Player {
                 | PlayerState::WallGrab
                 | PlayerState::GrapplePull
                 | PlayerState::GrappleSlingshot
+                | PlayerState::ChainHang
         ) {
             self.try_consume_combat_input(tick);
         }
@@ -640,6 +655,17 @@ impl Player {
             PlayerState::GrappleSlingshot => {
                 self.handle_grapple_slingshot();
             }
+            PlayerState::ChainHang => {
+                //? The game keeps her on the chain (it moves); here she can only let go.
+                self.entity.velocity = Vec2::ZERO;
+                if self.jump_to_consume {
+                    self.jump_to_consume = false;
+                    self.leave_chain();
+                    self.execute_jump();
+                } else if self.frame_input.move_y > 0.5 {
+                    self.leave_chain();
+                }
+            }
             PlayerState::Death => {}
         }
 
@@ -666,7 +692,7 @@ impl Player {
         }
         if matches!(
             self.state,
-            PlayerState::GrapplePull | PlayerState::GrappleSlingshot
+            PlayerState::GrapplePull | PlayerState::GrappleSlingshot | PlayerState::ChainHang
         ) {
             entity::integrate_and_collide_with_one_way(&mut self.entity, solid_platforms, &[], dt);
         } else {
@@ -799,6 +825,7 @@ impl Player {
     //? Single source of truth for entering any combat move from a MoveId.
     //? Called from both the normal input path and the recovery-cancel path.
     fn start_combat_move(&mut self, move_id: MoveId) {
+        log::debug!("move {move_id:?} at {}", self.entity.position);
         match move_id {
             MoveId::Dash => self.enter_dash(),
             MoveId::Parry => {
@@ -979,6 +1006,12 @@ impl Player {
                     self.entity.velocity = Vec2::ZERO;
                     self.grapple_arrived_at_enemy = true;
                     //* Don't clear grapple_target yet   lib.rs needs it for the check
+                } else if self.grapple_chain.is_some() {
+                    //? A great bell's chain: she catches hold and stays.
+                    self.entity.velocity = Vec2::ZERO;
+                    self.entity.combat = crate::combat::CombatState::default();
+                    entity::despawn_hitbox(&mut self.entity);
+                    self.state = PlayerState::ChainHang;
                 } else {
                     //? Static node. The throw keeps the pull's direction, but held input
                     //? picks the side, so she can carry on to the next anchor.
@@ -1006,6 +1039,22 @@ impl Player {
             self.entity.combat.invincible = false;
             self.state = PlayerState::Fall;
         }
+    }
+
+    //? Let go of a great bell's chain.
+    pub fn leave_chain(&mut self) {
+        self.grapple_chain = None;
+        self.grapple_target = None;
+        self.state = PlayerState::Fall;
+    }
+
+    //? Her strike as a held chain parts: a small hop, so there is time to reach the other.
+    pub fn strike_from_chain(&mut self) {
+        self.leave_chain();
+        self.input_buffer.clear();
+        self.last_attack_press = None;
+        self.start_combat_move(MoveId::AttackHorizontal);
+        self.entity.velocity.y = -160.0;
     }
 
     //? Safely exit grapple state: reset target, combat FSM, and transition to Idle/Fall.
@@ -1243,5 +1292,23 @@ impl Player {
         if confirmed_right {
             self.entity.touching_wall_right = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    //? Starting a floor without touching jump: she lands and stays down.
+    #[test]
+    fn she_does_not_jump_by_herself_when_play_begins() {
+        let floor = AABB::new(Vec2::new(100.0, 208.0), Vec2::new(400.0, 16.0));
+        let mut p = Player::new(Vec2::new(100.0, 176.0));
+        let config = PhysicsConfig::default();
+        for tick in 1..60 {
+            p.fixed_update(1.0 / 60.0, tick, 60, &[floor], &[], &[], &config);
+            assert!(p.velocity().y >= 0.0, "jumped at tick {tick}");
+        }
+        assert!(p.is_grounded());
     }
 }

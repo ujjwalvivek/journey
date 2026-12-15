@@ -321,7 +321,11 @@ impl Level {
             //? as the ASCII loader does.
             let standing = Vec2::new(pivot.x, pivot.y - TILE_SIZE - half_tile);
             match entity.identifier.as_str() {
-                "PlayerStart" => self.player_spawn = standing,
+                //? Feet on the floor: she is seen standing there before play begins.
+                "PlayerStart" => {
+                    self.player_spawn =
+                        Vec2::new(pivot.x, pivot.y - crate::config::PLAYER_HEIGHT / 2.0)
+                }
                 "Enemy" => {
                     let kind = match LdtkLevel::field(entity, "kind").as_deref() {
                         Some("Ringer") => EnemyType::Ringer,

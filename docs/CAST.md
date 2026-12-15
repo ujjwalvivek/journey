@@ -48,3 +48,21 @@ No loot system. Each floor's new move comes with a piece of kit that shows on he
 Not enemies, but part of the fights: drop hammers that fall on the beat and can't be parried, and hanging bells that ring when you grapple, pass or strike them.
 
 The anchor column is the level design vocabulary: light enemies carry you forward, heavy ones launch you up, Riggers swing you across.
+
+## Playtest changes (2026-12-15)
+
+- Ringers and Wardens walk a short stretch of their platform until they notice her, pausing at each end. They see ahead of them and hear her close behind. Once they notice, they chase; if she gets away, they go back to walking.
+- At rest the Ringer's hammer hangs low. Only the tell raises it, so a raised hammer always means a blow is coming. The tell heats the outline orange, flashes on the hammer as it starts up, and glints at the top.
+- A parried enemy is thrown back a step and flashes white, and its armour rings.
+- The Warden is half again as big as a Ringer: dark iron plate with bronze trim, a helm cast like a small bell, a cloak, and a heavier bell on its chain.
+
+## Fight pacing (second playtest, 2026-12-15)
+
+This replaces the one-beat tell and the rhythm patterns above. Waiting for the beat made every fight a slow count to four.
+
+- No beat is heard in a fight, and nobody waits for one. Blows still land on 16th notes, so they can sit inside the floor's music, but an enemy in reach starts its attack at once.
+- Ringer: a tell of about half a second, stepping in while the hammer rises, then a fifth of a second before it comes again. Every third attack is two blows.
+- Warden: its bell rings as each phrase starts. Still three blows, but their spacing changes from phrase to phrase, and it rests for under half a second between phrases.
+- A stagger lasts a second and a half. A strike near a staggered enemy carries her to it.
+- A parry catches blows from both sides, and she turns to face the enemy she parried.
+- The Warden takes three blows. Answering a whole phrase staggers it and opens it to one blow; that blow cracks its bell and it is back on guard. Outside a stagger its armour turns the blade. (Before, parrying alone cracked the bell and only the last blow was hers.)

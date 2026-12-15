@@ -14,7 +14,7 @@ Accepted 2026-12-15; first pass built (steps/06-ui.md). Everything the player se
 
 | Screen | What it is |
 | ------ | ---------- |
-| Title | The top of the bell tower at dawn, live. The name is cast into the biggest bell. Start: the camera drops down to the tuner and play begins, with no cut. |
+| Title | A scene painted only for the title, not the live level. The great bell's rim at night, close up: the furnace below lights the lip and fades up the bronze, the moon catches a thin rim on the left, the top sits in shadow. STRIKE NOTE is cast into the waist; the menu is cast round the sound bow and the bell turns to the chosen word (up/down or left/right; with the mouse, click a word to turn to it, click again to choose). Embers rise from below. The earlier look down the shaft is kept behind JOURNEY_TITLE_STYLE=well. Start: the scene fades into play. Settings, floors and the Workshop still use the plate boards over the scene. |
 | Play | No health bar (one hit kills), no beat bar, no counters. A small ring on the anchor you would grapple to. A visual beat cue only if turned on in settings. |
 | Floor title | Entering a floor, its name appears stamped in bronze for a few seconds, then fades. |
 | Move unlock | The move's name stamped once, plus the button glyph. No tutorial popups after that. |
@@ -32,3 +32,11 @@ The rhythm is a sound. Players who can't hear it well still need to read it:
 - Screen shake and flash strength sliders.
 - A wider parry window option, off by default.
 - Remappable controls, hold or toggle where it matters.
+
+## Boss bar
+
+Only bosses get a bar; Ringers die to one strike and show none. Once a Warden starts fighting, its name and a bar of three plates sit at the bottom of the screen: one plate for each blow it can take. Spent plates go dark with a crack across them.
+
+## Moving in menus
+
+The stick, the d-pad and the keys all move and change values; the stick repeats while held. B, Esc or right-click goes back, so no screen has a BACK plate. A stick still held from running does nothing in a menu that opens over play until it is let go.

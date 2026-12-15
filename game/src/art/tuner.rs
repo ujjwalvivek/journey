@@ -208,7 +208,10 @@ impl Tuner {
     pub fn draw(&mut self, ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
         let dt = (time - self.last_time).clamp(0.0, 0.05);
         self.last_time = time;
-        self.step(look, dt);
+        //? No time passed (paused): the braid and coat hold still too.
+        if dt > 0.0 {
+            self.step(look, dt);
+        }
 
         let pose = self.pose(look, time);
         self.canvas = Canvas::new(CANVAS, CANVAS);
@@ -465,6 +468,17 @@ impl Tuner {
                 back_arm: (0.5, 1.0),
                 front_leg: (0.45, 0.5),
                 back_leg: (-0.4, 0.4),
+                rod: 0.0,
+                bob: 0.0,
+            },
+            //? One hand high on the chain, feet on the yoke.
+            S::ChainHang => Pose {
+                lean: 0.06,
+                crouch: 0.0,
+                front_arm: (2.8, 0.1),
+                back_arm: (-0.3, 0.5),
+                front_leg: (0.15, 0.2),
+                back_leg: (-0.2, 0.2),
                 rod: 0.0,
                 bob: 0.0,
             },
@@ -1038,6 +1052,7 @@ mod tests {
             S::WallSlide,
             S::GrapplePull,
             S::GrappleSlingshot,
+            S::ChainHang,
             S::Death,
         ] {
             let mut tuner = Tuner::new();

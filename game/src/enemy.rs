@@ -12,7 +12,6 @@ use crate::config::{self, *};
 use crate::entity::{self, Entity};
 use crate::input::JourneyAction;
 use crate::projectile;
-use cadence::EuclideanPattern;
 use engine::{AABB, SpatialGrid, Vec2};
 
 //? Returned by `fixed_update` when an enemy fires a projectile.
@@ -120,24 +119,51 @@ const SHOOT_COOLDOWN: u16 = 30;
 const RINGER_AGGRO: f32 = 96.0;
 const RINGER_REACH: f32 = 24.0;
 const RINGER_VERTICAL: f32 = 32.0;
-const RINGER_SPEED: f32 = 60.0;
+const RINGER_SPEED: f32 = 95.0;
+//? It keeps stepping in while the hammer goes up.
+const RINGER_TELL_SPEED: f32 = 30.0;
+//? Before it notices her: a slow walk up and down its stretch, a pause at each end.
+const PATROL_SPEED: f32 = 24.0;
+const PATROL_RANGE: f32 = 72.0;
+const PATROL_PAUSE: u16 = 50;
+//? Close behind it, it hears her even when it cannot see her.
+const HEAR_RANGE: f32 = 36.0;
+//? Parried, it is thrown back a step.
+const STAGGER_KNOCKBACK: f32 = 130.0;
 //? Last ticks of the tell when it no longer turns to follow the player.
 const RINGER_COMMIT_TICKS: u16 = 8;
-//? Strikes on 3 of every 8 beats (a tresillo: 3, 3, 2), offset per Ringer.
-const RINGER_PATTERN: EuclideanPattern<8> = EuclideanPattern::new(3, 8, 0);
-//? The note each pattern beat rings when parried: a falling phrase in the floor's scale.
-const RINGER_NOTES: [u8; 8] = [4, 0, 0, 3, 0, 0, 1, 0];
+//? Shortest tell: it commits as soon as she is in reach, and the blow lands on the next
+//? 16th note at least this far away. Nothing waits for a beat or a bar.
+const RINGER_TELL: u64 = 24;
+const RINGER_RECOVERY: u16 = 12;
+//? Every third attack is two blows; the second comes this many 16ths after the first.
+const RINGER_DOUBLE_GAP: u64 = 3;
+//? Notes its blows ring when parried, in turn: a falling phrase in the floor's scale.
+const RINGER_NOTES: [u8; 3] = [4, 3, 1];
 
 //? The Warden (CAST.md).
 const WARDEN_AGGRO: f32 = 150.0;
 const WARDEN_REACH: f32 = 34.0;
 const WARDEN_VERTICAL: f32 = 48.0;
-const WARDEN_SPEED: f32 = 45.0;
+const WARDEN_SPEED: f32 = 62.0;
 const WARDEN_PHRASE: u8 = 3;
-const WARDEN_CRACKS: u8 = 2;
+const WARDEN_TELL: u64 = 30;
+const WARDEN_RECOVERY: u16 = 27;
+//? Gaps between a phrase's three blows, in 16ths; the phrases take turns, so it is read
+//? from the flail and not counted.
+const WARDEN_GAPS: [[u64; 2]; 4] = [[3, 3], [5, 3], [3, 5], [4, 3]];
+//? Blows it takes to bring it down, one for each phrase answered.
+pub const WARDEN_BLOWS: u8 = 3;
 const WARDEN_STAGGER_TICKS: u16 = 90;
 //? Its phrase answered rings low: the floor's lowest notes, falling.
 const WARDEN_NOTES: [u8; 3] = [2, 1, 0];
+
+//? The first 16th note at least `lead` ticks from now. Blows stay in time with the floor's
+//? music without anyone waiting for it.
+fn next_hit_tick(beat: &Beat, lead: u64) -> u64 {
+    let step = beat.ticks_per_step() as u64;
+    (beat.tick() + lead).div_ceil(step) * step
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EnemyHandle {
@@ -177,7 +203,7 @@ pub struct Enemy {
     tick_rate: u32,
     //? The floor's beat this tick, set by the game before each update (Ringers strike on it).
     pub beat: Option<Beat>,
-    //? Ringer: offset into its rhythm pattern, in beats, so neighbours interleave.
+    //? Ringer: from where it stands, so neighbours' blows interleave.
     pub beat_offset: u64,
     //? Ringer: the note its current strike rings when parried (index into the floor's scale).
     pub strike_note: u8,
@@ -186,14 +212,21 @@ pub struct Enemy {
     //? Ringer: length of the current tell in ticks, for drawing its progress.
     pub windup_total: u16,
     //? Warden: strikes left in the current phrase, how many of them were parried,
-    //? its bell's cracks, whether it is broken, and the tick of the last strike.
+    //? the blows it has taken (cracks in its bell), and the tick of the last strike.
     pub phrase_left: u8,
     pub phrase_parried: u8,
     pub cracks: u8,
-    pub broken: bool,
     last_hit_tick: u64,
+    //? Attacks started so far, for varying them.
+    attacks: usize,
     //? Warden: its bell rang this tick (the tell before a phrase).
     pub rang_this_tick: bool,
+    //? Patrol: ticks left to stand at the end of a walk.
+    patrol_wait: u16,
+    //? Length of the current stagger, for drawing how far into it the enemy is.
+    pub stagger_total: u16,
+    //? Crushed under a falling bell (drawn flattened, no corpse animation).
+    pub crushed: bool,
 }
 
 //? What a parry did to an enemy, for sound and feel.
@@ -203,10 +236,8 @@ pub enum Parried {
     Staggered,
     //? A Warden's strike answered, the phrase goes on.
     InPhrase,
-    //? A Warden's whole phrase answered: its bell cracks and it staggers.
-    Cracked,
-    //? The second crack: the bell breaks; the Warden kneels until finished.
-    Broken,
+    //? A Warden's whole phrase answered: it staggers, open to one blow.
+    Opened,
 }
 
 //? Enemy struct encapsulates both the Entity (physics + combat data) and the Enemy-specific AI state.
@@ -232,9 +263,12 @@ impl Enemy {
             phrase_left: 0,
             phrase_parried: 0,
             cracks: 0,
-            broken: false,
             last_hit_tick: 0,
+            attacks: 0,
             rang_this_tick: false,
+            patrol_wait: 0,
+            stagger_total: 1,
+            crushed: false,
         }
     }
 
@@ -358,14 +392,22 @@ impl Enemy {
                         entity::despawn_hitbox(&mut self.entity);
                         self.entity.hit_landed = false;
                         if new_phase == CombatPhase::Idle {
-                            //? A Warden mid-phrase winds straight into its next strike, on the next beat.
-                            if self.enemy_type == EnemyType::Warden && self.phrase_left > 1 {
+                            //? More blows to come: straight into the next one.
+                            if matches!(self.enemy_type, EnemyType::Warden | EnemyType::Ringer)
+                                && self.phrase_left > 1
+                            {
                                 self.phrase_left -= 1;
                                 if let Some(beat) = self.beat {
-                                    let tpb = beat.ticks_per_beat() as u64;
                                     let startup =
                                         move_db.get(MoveId::AttackHorizontal).startup_frames as u64;
-                                    self.last_hit_tick += tpb;
+                                    let gap = if self.enemy_type == EnemyType::Warden {
+                                        let n = (WARDEN_PHRASE - 1 - self.phrase_left) as usize;
+                                        WARDEN_GAPS[self.attacks % WARDEN_GAPS.len()][n.min(1)]
+                                    } else {
+                                        RINGER_DOUBLE_GAP
+                                    };
+                                    self.last_hit_tick += gap * beat.ticks_per_step() as u64;
+                                    self.strike_note = self.note();
                                     let timer = (self.last_hit_tick + 1)
                                         .saturating_sub(startup)
                                         .saturating_sub(beat.tick())
@@ -377,16 +419,13 @@ impl Enemy {
                                 }
                                 return shoot_event;
                             }
-                            //? A Ringer recovers for half a beat, then comes again.
+                            //? A short breath, then it comes again.
                             let cooldown = if self.enemy_type == EnemyType::Ringer {
-                                self.beat
-                                    .map(|b| (b.ticks_per_beat() / 2) as u16)
-                                    .unwrap_or(18)
+                                self.phrase_left = 0;
+                                RINGER_RECOVERY
                             } else if self.enemy_type == EnemyType::Warden {
                                 self.phrase_left = 0;
-                                self.beat
-                                    .map(|b| (b.ticks_per_beat() * 2) as u16)
-                                    .unwrap_or(72)
+                                WARDEN_RECOVERY
                             } else {
                                 config::scale_ticks(SHOOT_COOLDOWN, self.tick_rate)
                             };
@@ -421,7 +460,6 @@ impl Enemy {
         let vertical = (player_pos.y - self.entity.position.y).abs();
         let startup = move_db.get(MoveId::AttackHorizontal).startup_frames as u64;
         let now = beat.tick();
-        let tpb = beat.ticks_per_beat() as u64;
 
         //? Turn to face the player, except when committed to a strike.
         let committed = match self.state {
@@ -429,18 +467,16 @@ impl Enemy {
             EnemyState::MeleeWindup { timer } => timer <= RINGER_COMMIT_TICKS,
             _ => false,
         };
-        if !committed
-            && distance < self.config.aggro_range * 1.5
-            && !matches!(self.state, EnemyState::Staggered { .. })
-        {
+        if !committed && self.fighting() {
             self.entity.facing_right = dx > 0.0;
         }
 
         match self.state {
             EnemyState::Idle | EnemyState::Patrol { .. } => {
-                self.entity.velocity.x = 0.0;
-                let sees = distance < self.config.aggro_range
-                    && vertical < RINGER_VERTICAL
+                self.patrol();
+                let ahead = (dx > 0.0) == self.entity.facing_right;
+                let sees = vertical < RINGER_VERTICAL
+                    && (distance < HEAR_RANGE || ahead && distance < self.config.aggro_range)
                     && match wall_grid {
                         Some(grid) => check_line_of_sight_broadphase(
                             self.entity.position,
@@ -451,20 +487,26 @@ impl Enemy {
                         None => check_line_of_sight(self.entity.position, player_pos, walls),
                     };
                 if sees {
+                    self.entity.facing_right = dx > 0.0;
                     self.state = EnemyState::Approach;
                 }
             }
             EnemyState::Approach => {
                 if distance > self.config.aggro_range * 1.6 || vertical > RINGER_VERTICAL * 1.5 {
+                    //? Lost her: back to walking its stretch.
                     self.entity.velocity.x = 0.0;
-                    self.state = EnemyState::Idle;
+                    self.patrol_wait = PATROL_PAUSE;
+                    self.state = EnemyState::Patrol {
+                        direction: if self.entity.facing_right { 1 } else { -1 },
+                    };
                 } else if distance > RINGER_REACH {
                     self.entity.velocity.x = dx.signum() * RINGER_SPEED;
                     self.keep_on_platform();
                 } else {
                     self.entity.velocity.x = 0.0;
                     self.state = EnemyState::Ready {
-                        hit_tick: self.next_hit_tick(now, tpb),
+                        //? Neighbours land a 16th apart, so two blows never fall together.
+                        hit_tick: next_hit_tick(&beat, RINGER_TELL + self.beat_offset % 2 * 9),
                     };
                 }
             }
@@ -472,15 +514,17 @@ impl Enemy {
                 self.entity.velocity.x = 0.0;
                 if distance > RINGER_REACH + 10.0 {
                     self.state = EnemyState::Approach;
-                } else if now + tpb >= hit_tick {
-                    //? The tell: one beat before the hit (less if hitstop ate some of it).
-                    //? Counted so the strike's active frames begin exactly on hit_tick.
+                } else {
+                    //? The tell starts at once, counted so the strike's active frames begin
+                    //? exactly on hit_tick.
                     let windup = (hit_tick + 1)
                         .saturating_sub(startup)
                         .saturating_sub(now)
                         .max(1);
-                    let pattern_beat = (hit_tick / tpb + self.beat_offset) % 8;
-                    self.strike_note = RINGER_NOTES[pattern_beat as usize];
+                    self.attacks += 1;
+                    self.phrase_left = if self.attacks.is_multiple_of(3) { 2 } else { 1 };
+                    self.last_hit_tick = hit_tick;
+                    self.strike_note = self.note();
                     log::debug!("ringer tell at tick {now}, hit at tick {hit_tick}");
                     let timer = windup.min(u16::MAX as u64) as u16;
                     self.windup_total = timer.max(1);
@@ -488,7 +532,13 @@ impl Enemy {
                 }
             }
             EnemyState::MeleeWindup { timer } => {
-                self.entity.velocity.x = 0.0;
+                self.entity.velocity.x = if distance > RINGER_REACH - 6.0 {
+                    let ahead = if self.entity.facing_right { 1.0 } else { -1.0 };
+                    ahead * RINGER_TELL_SPEED
+                } else {
+                    0.0
+                };
+                self.keep_on_platform();
                 if timer <= 1 {
                     fsm::begin_move(&mut self.entity.combat, MoveId::AttackHorizontal, move_db);
                     self.state = EnemyState::Attacking;
@@ -509,6 +559,7 @@ impl Enemy {
             }
             EnemyState::Staggered { timer } => {
                 self.entity.velocity.x *= 0.9;
+                self.keep_on_platform();
                 self.state = if timer <= 1 {
                     EnemyState::Approach
                 } else {
@@ -531,23 +582,20 @@ impl Enemy {
         let vertical = (player_pos.y - self.entity.position.y).abs();
         let startup = move_db.get(MoveId::AttackHorizontal).startup_frames as u64;
         let now = beat.tick();
-        let tpb = beat.ticks_per_beat() as u64;
 
         let committed = matches!(
             self.state,
             EnemyState::Attacking | EnemyState::MeleeWindup { .. }
         );
-        if !committed
-            && !matches!(self.state, EnemyState::Staggered { .. })
-            && distance < WARDEN_AGGRO
-        {
+        if !committed && self.fighting() {
             self.entity.facing_right = dx > 0.0;
         }
 
         match self.state {
             EnemyState::Idle | EnemyState::Patrol { .. } => {
-                self.entity.velocity.x = 0.0;
+                self.patrol();
                 if distance < WARDEN_AGGRO && vertical < WARDEN_VERTICAL {
+                    self.entity.facing_right = dx > 0.0;
                     self.state = EnemyState::Approach;
                 }
             }
@@ -557,26 +605,20 @@ impl Enemy {
                     self.keep_on_platform();
                 } else {
                     self.entity.velocity.x = 0.0;
-                    //? The next phrase: the first beat of a two-bar cycle, at least a beat away.
-                    let mut b = now.div_ceil(tpb) + 1;
-                    while b % 8 != 0 {
-                        b += 1;
-                    }
-                    self.state = EnemyState::Ready { hit_tick: b * tpb };
+                    self.state = EnemyState::Ready {
+                        hit_tick: next_hit_tick(&beat, WARDEN_TELL),
+                    };
                 }
             }
             EnemyState::Ready { hit_tick } => {
-                if distance > WARDEN_REACH + 8.0 {
-                    self.entity.velocity.x = dx.signum() * WARDEN_SPEED;
-                    self.keep_on_platform();
-                } else {
-                    self.entity.velocity.x = 0.0;
-                }
-                if now + tpb >= hit_tick {
+                self.entity.velocity.x = 0.0;
+                {
                     //? The bell rings: a phrase is coming.
                     self.rang_this_tick = true;
                     log::debug!("warden phrase: bell at tick {now}, strikes from tick {hit_tick}");
+                    self.attacks += 1;
                     self.phrase_left = WARDEN_PHRASE;
+                    self.strike_note = self.note();
                     self.phrase_parried = 0;
                     self.last_hit_tick = hit_tick;
                     let timer = (hit_tick + 1)
@@ -592,8 +634,6 @@ impl Enemy {
             EnemyState::MeleeWindup { timer } => {
                 self.entity.velocity.x = 0.0;
                 if timer <= 1 {
-                    let pattern_beat = (self.last_hit_tick / tpb) % 8;
-                    self.strike_note = WARDEN_NOTES[pattern_beat.min(2) as usize];
                     fsm::begin_move(&mut self.entity.combat, MoveId::AttackHorizontal, move_db);
                     self.state = EnemyState::Attacking;
                 } else {
@@ -611,16 +651,66 @@ impl Enemy {
             }
             EnemyState::Staggered { timer } => {
                 self.entity.velocity.x *= 0.9;
-                //? Broken, it kneels until it is finished.
-                if !self.broken {
-                    self.state = if timer <= 1 {
-                        EnemyState::Approach
-                    } else {
-                        EnemyState::Staggered { timer: timer - 1 }
-                    };
-                }
+                self.keep_on_platform();
+                self.state = if timer <= 1 {
+                    EnemyState::Approach
+                } else {
+                    EnemyState::Staggered { timer: timer - 1 }
+                };
             }
             EnemyState::Aim { .. } | EnemyState::Dead => {}
+        }
+    }
+
+    //? Noticed her and fighting (not walking its stretch, not down).
+    pub fn fighting(&self) -> bool {
+        !matches!(
+            self.state,
+            EnemyState::Idle
+                | EnemyState::Patrol { .. }
+                | EnemyState::Staggered { .. }
+                | EnemyState::Dead
+        )
+    }
+
+    //? Walk up and down its stretch: within PATROL_RANGE of where it started, never off its
+    //? platform or into a wall, standing a moment at each end.
+    fn patrol(&mut self) {
+        let direction = match self.state {
+            EnemyState::Patrol { direction } => direction,
+            _ => {
+                let d = if self.entity.facing_right { 1 } else { -1 };
+                self.state = EnemyState::Patrol { direction: d };
+                d
+            }
+        };
+        if self.patrol_wait > 0 {
+            self.patrol_wait -= 1;
+            self.entity.velocity.x = 0.0;
+            return;
+        }
+        let speed = if self.enemy_type == EnemyType::Warden {
+            PATROL_SPEED * 0.8
+        } else {
+            PATROL_SPEED
+        };
+        self.entity.facing_right = direction > 0;
+        self.entity.velocity.x = direction as f32 * speed;
+        let from_home = self.entity.position.x - self.spawn_position.x;
+        let at_edge = self.spawn_platform.is_some_and(|p| {
+            let half = ENEMY_WIDTH / 2.0;
+            let x = self.entity.position.x;
+            (direction < 0 && x - half <= p.min().x + 2.0)
+                || (direction > 0 && x + half >= p.max().x - 2.0)
+        });
+        let blocked = (direction > 0 && self.entity.touching_wall_right)
+            || (direction < 0 && self.entity.touching_wall_left);
+        if at_edge || blocked || from_home * direction as f32 > PATROL_RANGE {
+            self.entity.velocity.x = 0.0;
+            self.patrol_wait = PATROL_PAUSE;
+            self.state = EnemyState::Patrol {
+                direction: -direction,
+            };
         }
     }
 
@@ -636,28 +726,38 @@ impl Enemy {
         }
         //? A whole phrase answered.
         self.phrase_left = 0;
-        self.cracks += 1;
         self.enter_stagger();
-        if self.cracks >= WARDEN_CRACKS {
-            self.broken = true;
-            Parried::Broken
-        } else {
-            Parried::Cracked
-        }
+        Parried::Opened
     }
 
-    //? Whether a strike from the player can kill this enemy (a Warden only once broken).
+    //? Whether a strike from the player bites: always on a Ringer, on a Warden only while
+    //? it is staggered.
     pub fn can_be_struck(&self) -> bool {
-        self.enemy_type != EnemyType::Warden || self.broken
+        self.enemy_type != EnemyType::Warden || self.is_staggered()
     }
 
-    //? The tick of this Ringer's next strike: a beat of its pattern at least a beat away.
-    fn next_hit_tick(&self, now: u64, tpb: u64) -> u64 {
-        let mut b = now.div_ceil(tpb) + 1;
-        while !RINGER_PATTERN.is_active(((b + self.beat_offset) % 8) as usize) {
-            b += 1;
+    //? A strike that bites. A Ringer falls; a Warden takes a crack and is back on guard,
+    //? until the last one. Returns whether it died.
+    pub fn take_strike(&mut self) -> bool {
+        if self.enemy_type == EnemyType::Warden && self.cracks + 1 < WARDEN_BLOWS {
+            self.cracks += 1;
+            self.state = EnemyState::Cooldown {
+                timer: WARDEN_RECOVERY,
+            };
+            return false;
         }
-        b * tpb
+        self.cracks += 1;
+        self.kill();
+        true
+    }
+
+    //? The note the blow now starting rings if it is parried.
+    fn note(&self) -> u8 {
+        if self.enemy_type == EnemyType::Warden {
+            WARDEN_NOTES[(WARDEN_PHRASE.saturating_sub(self.phrase_left) as usize).min(2)]
+        } else {
+            RINGER_NOTES[self.attacks % RINGER_NOTES.len()]
+        }
     }
 
     //? Stop at the edges of the platform the enemy stands on.
@@ -794,6 +894,7 @@ impl Enemy {
 
             EnemyState::Staggered { timer } => {
                 self.entity.velocity.x *= 0.9;
+                self.keep_on_platform();
                 if timer <= 1 {
                     self.state = EnemyState::Idle;
                 } else {
@@ -838,11 +939,19 @@ impl Enemy {
         self.entity.combat.current_move = None;
         self.entity.combat.frame_timer = 0;
         entity::despawn_hitbox(&mut self.entity);
-        self.entity.velocity.x = 0.0;
-
-        self.state = EnemyState::Staggered {
-            timer: config::scale_ticks(self.config.stagger_ticks, self.tick_rate),
+        //? Thrown back, away from where it faces (the player).
+        let back = if self.entity.facing_right { -1.0 } else { 1.0 };
+        let knock = if self.enemy_type == EnemyType::Warden {
+            STAGGER_KNOCKBACK * 0.5
+        } else {
+            STAGGER_KNOCKBACK
         };
+        self.entity.velocity.x = back * knock;
+        self.phrase_left = 0;
+
+        let timer = config::scale_ticks(self.config.stagger_ticks, self.tick_rate);
+        self.stagger_total = timer.max(1);
+        self.state = EnemyState::Staggered { timer };
     }
 
     //? Kill this enemy (called on player execute attack).
@@ -1027,13 +1136,12 @@ pub fn render_debug_boxes(ctx: &mut engine::Context<JourneyAction>, entity: &Ent
         draw_outline(ctx, hit_pos, hitbox_aabb.size, [1.0, 0.0, 0.0, 1.0], t);
     }
 
-    //* Yellow: parry shield (3-sided, front-biased)
+    //* Yellow: parry shield (catches both sides)
     if entity.combat.current_move == Some(MoveId::Parry)
         && entity.combat.phase == CombatPhase::Active
     {
         let parry_size = Vec2::new(PARRY_BOX_WIDTH, PARRY_BOX_HEIGHT);
-        let flip = if entity.facing_right { 1.0 } else { -1.0 };
-        let parry_center = entity.position + Vec2::new(PARRY_BOX_FRONT_OFFSET * flip, 0.0);
+        let parry_center = entity.position;
         let parry_pos = parry_center - parry_size / 2.0;
         ctx.draw_rect_layer(
             engine::RenderLayer::Debug,
@@ -1129,78 +1237,91 @@ mod tests {
     }
 
     #[test]
-    fn stagger_halts_enemy() {
+    fn stagger_throws_the_enemy_back_from_where_it_faced() {
         let mut e = Enemy::new(Vec2::new(100.0, 180.0), EnemyType::Grunt);
+        e.entity.facing_right = true;
         e.entity.velocity.x = 100.0;
         e.enter_stagger();
         assert!(e.is_staggered());
-        assert_eq!(e.entity.velocity.x, 0.0);
+        assert!(
+            e.entity.velocity.x < 0.0,
+            "thrown back: {}",
+            e.entity.velocity.x
+        );
     }
 
-    //? CAST.md: every tell starts exactly one beat before the hit, and the hit lands on a beat.
-    #[test]
-    fn ringer_tells_one_beat_before_striking_on_the_beat() {
+    //? A fight beside a player who stands still: the ticks of each tell and each blow.
+    fn fight(kind: EnemyType, db: &MoveDatabase, gap: f32, ticks: u32) -> (Vec<u64>, Vec<u64>) {
         let mut beat = Beat::new(100);
-        let db = MoveDatabase::enemies();
         let floor = AABB::new(Vec2::new(100.0, 200.0), Vec2::new(400.0, 16.0));
-        let mut e = Enemy::new(Vec2::new(100.0, 176.0), EnemyType::Ringer);
+        let mut e = Enemy::new(Vec2::new(100.0, 176.0), kind);
         e.bind_to_platform(&[floor]);
-        let (mut tell, mut hit) = (None, None);
-        for _ in 0..600 {
+        let (mut tells, mut hits) = (Vec::new(), Vec::new());
+        let mut telling = false;
+        for _ in 0..ticks {
             beat.advance();
             e.beat = Some(beat);
-            let player = Vec2::new(e.entity.position.x + 20.0, e.entity.position.y);
-            e.fixed_update(1.0 / 60.0, player, &[floor], &[], 2000.0, 800.0, &db, 60);
-            if tell.is_none() && matches!(e.state, EnemyState::MeleeWindup { .. }) {
-                tell = Some(beat.tick());
+            let player = Vec2::new(e.entity.position.x + gap, e.entity.position.y);
+            e.fixed_update(1.0 / 60.0, player, &[floor], &[], 2000.0, 800.0, db, 60);
+            let now_telling = matches!(e.state, EnemyState::MeleeWindup { .. });
+            if now_telling && !telling {
+                tells.push(beat.tick());
             }
-            if e.struck_this_tick {
-                hit = Some(beat.tick());
-                break;
-            }
-        }
-        let (tell, hit) = (tell.expect("no tell"), hit.expect("no strike"));
-        let tpb = beat.ticks_per_beat() as u64;
-        assert_eq!(hit % tpb, 0, "hit at {hit} is not on a beat");
-        assert_eq!(hit - tell, tpb, "tell at {tell}, hit at {hit}");
-    }
-
-    //? CAST.md: the Warden's bell rings a beat before its phrase; three strikes follow on
-    //? consecutive beats, the first on the first beat of a two-bar cycle.
-    #[test]
-    fn warden_rings_then_strikes_three_beats_in_a_row() {
-        let mut beat = Beat::new(100);
-        let db = MoveDatabase::warden();
-        let floor = AABB::new(Vec2::new(100.0, 200.0), Vec2::new(400.0, 16.0));
-        let mut e = Enemy::new(Vec2::new(100.0, 176.0), EnemyType::Warden);
-        e.bind_to_platform(&[floor]);
-        let (mut bell, mut hits) = (None, Vec::new());
-        for _ in 0..900 {
-            beat.advance();
-            e.beat = Some(beat);
-            let player = Vec2::new(e.entity.position.x + 30.0, e.entity.position.y);
-            e.fixed_update(1.0 / 60.0, player, &[floor], &[], 2000.0, 800.0, &db, 60);
-            if e.rang_this_tick && bell.is_none() {
-                bell = Some(beat.tick());
-            }
+            telling = now_telling;
             if e.struck_this_tick {
                 hits.push(beat.tick());
-                if hits.len() == 3 {
-                    break;
-                }
             }
         }
-        let tpb = beat.ticks_per_beat() as u64;
-        let bell = bell.expect("no bell");
-        assert_eq!(hits.len(), 3, "strikes {hits:?}");
-        assert_eq!(hits[0] - bell, tpb);
-        assert_eq!(
-            hits[0] % (tpb * 8),
-            0,
-            "phrase starts on a two-bar boundary"
-        );
-        assert_eq!(hits[1] - hits[0], tpb);
-        assert_eq!(hits[2] - hits[1], tpb);
+        (tells, hits)
+    }
+
+    //? CAST.md: a Ringer in reach starts at once, its tell is long enough to read, its
+    //? blows land on 16ths, and it never stands waiting for a beat.
+    #[test]
+    fn ringer_presses_without_waiting_and_lands_on_sixteenths() {
+        let (tells, hits) = fight(EnemyType::Ringer, &MoveDatabase::enemies(), 20.0, 600);
+        assert!(tells[0] <= 6, "first tell at {}", tells[0]);
+        assert!(hits[0] - tells[0] >= RINGER_TELL - 1, "{tells:?} {hits:?}");
+        assert!(hits.iter().all(|h| h % 9 == 0), "{hits:?}");
+        assert!(hits.len() >= 9, "only {} blows in ten seconds", hits.len());
+        let gaps: Vec<u64> = hits.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(gaps.contains(&27), "no double: {gaps:?}");
+        assert!(gaps.iter().all(|&g| g <= 72), "stood waiting: {gaps:?}");
+    }
+
+    //? CAST.md: the Warden's bell rings, then three blows whose spacing changes by phrase.
+    #[test]
+    fn warden_phrases_start_at_once_and_vary() {
+        let (tells, hits) = fight(EnemyType::Warden, &MoveDatabase::warden(), 30.0, 900);
+        assert!(tells[0] <= 6, "first tell at {}", tells[0]);
+        assert!(hits[0] - tells[0] >= WARDEN_TELL - 1);
+        assert!(hits.len() >= 9, "{hits:?}");
+        let spacing = |n: usize| {
+            [
+                hits[n * 3 + 1] - hits[n * 3],
+                hits[n * 3 + 2] - hits[n * 3 + 1],
+            ]
+        };
+        assert_ne!(spacing(0), spacing(1));
+        assert_ne!(spacing(1), spacing(2));
+        assert!(hits[3] - hits[2] <= 100, "stood waiting: {hits:?}");
+    }
+
+    //? A Warden shrugs off blows until a phrase is answered; each opening takes one.
+    #[test]
+    fn warden_takes_one_blow_per_opening_and_falls_to_the_third() {
+        let mut e = Enemy::new(Vec2::new(100.0, 176.0), EnemyType::Warden);
+        for blow in 1..=WARDEN_BLOWS {
+            assert!(!e.can_be_struck());
+            for _ in 1..WARDEN_PHRASE {
+                assert_eq!(e.on_parried(), Parried::InPhrase);
+            }
+            assert_eq!(e.on_parried(), Parried::Opened);
+            assert!(e.can_be_struck());
+            assert_eq!(e.take_strike(), blow == WARDEN_BLOWS);
+            e.phrase_parried = 0;
+        }
+        assert!(!e.is_alive());
     }
 
     #[test]

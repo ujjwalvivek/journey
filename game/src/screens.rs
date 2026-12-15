@@ -9,11 +9,15 @@
  *?  higher, going back rings lower. The Workshop (dev mode) is the home of the
  *?  developer tools that still use egui: level editor, benchmark, engine options.
  *--------------------------------------------------------------------------------**/
-use crate::art::canvas::{Rgb, linear, rgb};
+use crate::art::canvas::{Rgb, linear, mix, rgb};
 use crate::art::font::Font;
+use crate::art::title::{
+    BELL_CX, BELL_MENU_Y, BELL_TITLE_Y, TitleStyle, bell_half_width, bell_lit, bell_ring_y,
+};
 use crate::audio::AudioEvent;
 use crate::input::JourneyAction;
 use engine::{Context, Key, MouseBinding, RenderLayer, Vec2};
+use std::cell::Cell;
 
 const TITLE: &str = "STRIKE NOTE";
 const PLATE_H: f32 = 15.0;
@@ -46,6 +50,21 @@ pub const FLOOR_NAMES: [&str; 6] = [
     "THE CASTING FLOOR",
     "THE PIT",
 ];
+
+//? The well title: the name low on the left, the menu as plain words under it.
+const WELL_TITLE_AT: Vec2 = Vec2::new(36.0, 192.0);
+const WELL_TITLE_SCALE: f32 = 4.0;
+const WELL_MENU_X: f32 = 40.0;
+const WELL_MENU_Y: f32 = 240.0;
+const WELL_MENU_STEP: f32 = 15.0;
+//? The bell title: the angle between words cast round the sound bow.
+const BELL_STEP: f32 = 0.62;
+const BELL_MENU_SCALE: f32 = 2.0;
+//? How far the stick is pushed to count, and how it repeats while held (seconds).
+const STICK_PUSH: f32 = 0.5;
+const STICK_FIRST_REPEAT: f32 = 0.4;
+const STICK_REPEAT: f32 = 0.13;
+const CAST_SHADOW: Rgb = rgb(34, 20, 10);
 
 const CREDITS: [&str; 2] = ["A GAME BY UJJWAL VIVEK", "BUILT ON THE JOURNEY ENGINE"];
 
@@ -82,7 +101,6 @@ enum Item {
     Fullscreen,
     Shake,
     BeatCue,
-    Back,
 }
 
 //? What the player chose; the game acts on it.
@@ -149,6 +167,13 @@ pub struct Menus {
     pub finished: u8,
     //? The last device used was a gamepad: prompts show its buttons.
     pub gamepad: bool,
+    pub title_style: TitleStyle,
+    //? The bell title turns toward the chosen word: where it is now, and when it was last drawn.
+    spin: Cell<f32>,
+    last_draw: Cell<f32>,
+    //? The stick as a menu control: the way it is pushed, and seconds until it repeats.
+    stick: (i32, i32),
+    stick_repeat: f32,
 }
 
 impl Menus {
@@ -160,6 +185,11 @@ impl Menus {
             debug_panels: dev,
             finished: 0,
             gamepad: false,
+            title_style: TitleStyle::Bell,
+            spin: Cell::new(0.0),
+            last_draw: Cell::new(0.0),
+            stick: (0, 0),
+            stick_repeat: 0.0,
         }
     }
 
@@ -180,9 +210,7 @@ impl Menus {
             }
             Screen::Pause => vec![Item::Resume, Item::Settings, Item::ToTitle],
             Screen::Floors => {
-                let mut v: Vec<Item> = (0..FLOOR_NAMES.len() as u8).map(Item::Floor).collect();
-                v.push(Item::Back);
-                return v;
+                return (0..FLOOR_NAMES.len() as u8).map(Item::Floor).collect();
             }
             Screen::End => return vec![Item::ToTitle],
             Screen::Workshop => {
@@ -190,7 +218,7 @@ impl Menus {
                 if !native {
                     v.push(Item::Synth);
                 }
-                v.extend([Item::DebugPanels, Item::Back]);
+                v.push(Item::DebugPanels);
                 return v;
             }
             Screen::Settings { .. } => {
@@ -198,7 +226,7 @@ impl Menus {
                 if native {
                     v.push(Item::Fullscreen);
                 }
-                v.extend([Item::Shake, Item::BeatCue, Item::Back]);
+                v.extend([Item::Shake, Item::BeatCue]);
                 return v;
             }
         };
@@ -233,7 +261,6 @@ impl Menus {
             Item::Fullscreen => ("FULLSCREEN", on(self.settings.fullscreen)),
             Item::Shake => ("SCREEN SHAKE", on(self.settings.shake)),
             Item::BeatCue => ("BEAT CUE", on(self.settings.beat_cue)),
-            Item::Back => ("BACK", None),
         }
     }
 
@@ -247,7 +274,69 @@ impl Menus {
         }
     }
 
+    //? Where a word on the bell's sound bow sits: angle `theta` from the front.
+    fn bell_glyphs(text: &str, theta: f32, scale: f32, band_y: f32) -> Vec<(char, Vec2, f32)> {
+        //? A little extra room, so letters turned away still do not touch.
+        let advance = 6.0 * scale + 2.0;
+        let r = bell_half_width(band_y);
+        let n = text.chars().count() as f32;
+        text.chars()
+            .enumerate()
+            .map(|(j, ch)| {
+                let phi = theta + (j as f32 - (n - 1.0) / 2.0) * advance / r;
+                let x = BELL_CX + r * phi.sin() - 2.5 * scale;
+                let y = bell_ring_y(band_y - Font::height(scale) / 2.0, phi.sin());
+                (ch, Vec2::new(x, y).round(), phi)
+            })
+            .collect()
+    }
+
+    //? The title's hit areas, one per word, for the mouse.
+    fn title_layout(&self, size: Vec2) -> Layout {
+        let items = self.items(Screen::Title);
+        let plates = items
+            .iter()
+            .enumerate()
+            .map(|(i, &item)| {
+                let label = self.label(item).0;
+                match self.title_style {
+                    TitleStyle::Well => (
+                        Vec2::new(
+                            WELL_MENU_X - 10.0,
+                            WELL_MENU_Y + i as f32 * WELL_MENU_STEP - 3.0,
+                        ),
+                        Vec2::new(Font::width(label, 1.0) + 16.0, WELL_MENU_STEP - 1.0),
+                    ),
+                    TitleStyle::Bell => {
+                        let theta = (i as f32 - self.index as f32) * BELL_STEP;
+                        let g = Self::bell_glyphs(label, theta, BELL_MENU_SCALE, BELL_MENU_Y);
+                        let visible = theta.cos() > 0.3;
+                        let (x0, x1) = (g[0].1.x, g.last().map_or(0.0, |l| l.1.x) + 10.0);
+                        let y = g[g.len() / 2].1.y;
+                        if visible {
+                            (Vec2::new(x0 - 4.0, y - 4.0), Vec2::new(x1 - x0 + 8.0, 22.0))
+                        } else {
+                            (Vec2::splat(-100.0), Vec2::ZERO)
+                        }
+                    }
+                }
+            })
+            .collect();
+        let _ = size;
+        Layout {
+            title_band: None,
+            board: (Vec2::ZERO, Vec2::ZERO),
+            header: None,
+            lines: Vec::new(),
+            plates,
+            plate_w: 0.0,
+        }
+    }
+
     fn layout(&self, screen: Screen, size: Vec2) -> Layout {
+        if screen == Screen::Title {
+            return self.title_layout(size);
+        }
         let items = self.items(screen);
         let lines: &[&'static str] = if screen == Screen::End { &CREDITS } else { &[] };
         let widest = items
@@ -275,7 +364,7 @@ impl Menus {
         let board_w = plate_w + BOARD_PAD * 2.0;
         let board_h = header_h + lines_h + plates_h + BOARD_PAD * 2.0;
 
-        let banded = matches!(screen, Screen::Title | Screen::End);
+        let banded = screen == Screen::End;
         let board_top = if banded {
             104.0
         } else {
@@ -317,6 +406,44 @@ impl Menus {
         }
     }
 
+    //? A menu opening over play: a stick still pushed from running does nothing until it
+    //? has been let go.
+    pub fn ignore_held_stick(&mut self) {
+        self.stick_repeat = f32::INFINITY;
+        self.stick = (2, 2);
+    }
+
+    //? The stick as presses of left/right (x) and up/down (y): one as it is pushed, then
+    //? repeating while it is held. The stronger axis wins, so a push is never diagonal.
+    fn stick_step(&mut self, x: f32, y: f32, dt: f32) -> (i32, i32) {
+        let now = if x.abs().max(y.abs()) < STICK_PUSH {
+            (0, 0)
+        } else if x.abs() > y.abs() {
+            (x.signum() as i32, 0)
+        } else {
+            (0, y.signum() as i32)
+        };
+        if now == (0, 0) {
+            self.stick = now;
+            return now;
+        }
+        //? Held since before the menu opened.
+        if self.stick == (2, 2) {
+            return (0, 0);
+        }
+        if now != self.stick {
+            self.stick = now;
+            self.stick_repeat = STICK_FIRST_REPEAT;
+            return now;
+        }
+        self.stick_repeat -= dt;
+        if self.stick_repeat > 0.0 {
+            return (0, 0);
+        }
+        self.stick_repeat += STICK_REPEAT;
+        now
+    }
+
     //? Read menu input for this frame. Sounds go to `audio`.
     pub fn input(
         &mut self,
@@ -330,7 +457,30 @@ impl Menus {
             self.index = 0;
         }
         let input = &ctx.input;
-        let pressed = |a: JourneyAction| input.is_action_just_pressed(a);
+        //? The d-pad and keys are presses already; only the stick needs turning into them.
+        let held = [
+            JourneyAction::MoveLeft,
+            JourneyAction::MoveRight,
+            JourneyAction::MoveUp,
+            JourneyAction::MoveDown,
+        ]
+        .iter()
+        .any(|&a| input.is_action_pressed(a));
+        let stick = if held {
+            (0, 0)
+        } else {
+            self.stick_step(input.get_move_x(), input.get_move_y(), ctx.delta_time)
+        };
+        let pressed = |a: JourneyAction| {
+            input.is_action_just_pressed(a)
+                || match a {
+                    JourneyAction::MoveLeft => stick.0 < 0,
+                    JourneyAction::MoveRight => stick.0 > 0,
+                    JourneyAction::MoveUp => stick.1 < 0,
+                    JourneyAction::MoveDown => stick.1 > 0,
+                    _ => false,
+                }
+        };
         let n = items.len();
 
         //? The mouse: hovering picks a plate, clicking chooses it.
@@ -340,14 +490,27 @@ impl Menus {
                 c.x >= at.x && c.x < at.x + sz.x && c.y >= at.y && c.y < at.y + sz.y
             })
         });
-        if input.cursor_moved()
+        //? On the bell the words move under the cursor, so there a click turns the bell
+        //? to a word and a second click chooses it; hovering does nothing.
+        let bell = screen == Screen::Title && self.title_style == TitleStyle::Bell;
+        if !bell
+            && input.cursor_moved()
             && let Some(h) = hovered
             && h != self.index
         {
             self.index = h;
             audio.push(AudioEvent::MenuNote(scale_step(self.index)));
         }
-        let clicked = hovered.is_some() && input.is_mouse_just_pressed(MouseBinding::Left);
+        let mut clicked = hovered.is_some() && input.is_mouse_just_pressed(MouseBinding::Left);
+        if bell
+            && clicked
+            && let Some(h) = hovered
+            && h != self.index
+        {
+            self.index = h;
+            audio.push(AudioEvent::MenuNote(scale_step(self.index)));
+            clicked = false;
+        }
 
         if pressed(JourneyAction::MoveUp) {
             self.index = (self.index + n - 1) % n;
@@ -367,6 +530,11 @@ impl Menus {
         } else {
             0
         };
+        if bell && delta != 0 {
+            self.index = (self.index as i32 + delta).rem_euclid(n as i32) as usize;
+            audio.push(AudioEvent::MenuNote(scale_step(self.index)));
+            return None;
+        }
         if clicked && matches!(item, Item::Master | Item::Effects) {
             let (at, sz) = layout.plates[self.index];
             let left = input.cursor().is_some_and(|c| c.x < at.x + sz.x / 2.0);
@@ -383,6 +551,7 @@ impl Menus {
         }
 
         let back = input.is_key_just_pressed(Key::Escape)
+            || pressed(JourneyAction::Back)
             || pressed(JourneyAction::Block)
             || input.is_gamepad_start_just_pressed() && screen == Screen::Pause;
         if back && !matches!(screen, Screen::Title | Screen::End) {
@@ -429,7 +598,6 @@ impl Menus {
             Item::EngineOptions => Choice::EngineOptions,
             Item::Synth => Choice::Synth,
             Item::DebugPanels => Choice::ToggleDebug,
-            Item::Back => Choice::Back,
             Item::Fullscreen | Item::Shake | Item::BeatCue => {
                 self.adjust(item, 1);
                 Choice::Changed
@@ -465,6 +633,13 @@ impl Menus {
         alpha: f32,
         time: f32,
     ) {
+        if screen == Screen::Title {
+            match self.title_style {
+                TitleStyle::Well => self.draw_title_well(ctx, font, camera, alpha, time),
+                TitleStyle::Bell => self.draw_title_bell(ctx, font, camera, alpha, time),
+            }
+            return;
+        }
         let dim = match screen {
             Screen::Title => 0.30,
             Screen::End => 0.55,
@@ -617,10 +792,231 @@ impl Menus {
         let total: f32 = widths.iter().sum::<f32>() + 14.0 * (prompts.len() as f32 - 1.0);
         let mut x = camera.x + ((size.x - total) / 2.0).round();
         let y = board_at.y + board_size.y + 8.0;
+        //? A dark strip under them, so they read over the bright bell too.
+        rect(
+            ctx,
+            Vec2::new(x - 6.0, y - 3.0),
+            Vec2::new(total + 12.0, 17.0),
+            BOARD,
+            alpha * 0.9,
+        );
         for ((b, t), w) in prompts.iter().zip(widths) {
             let bw = draw_button(ctx, font, Vec2::new(x, y), *b, self.gamepad, alpha);
             font.draw(ctx, t, Vec2::new(x + bw + 4.0, y + 2.0), 1.0, TEXT, alpha);
             x += w + 14.0;
+        }
+    }
+}
+
+impl Menus {
+    //? The prompt for choosing, at `at` (world pixels).
+    fn choose_prompt(&self, ctx: &mut Context<JourneyAction>, font: &Font, at: Vec2, alpha: f32) {
+        let bw = draw_button(ctx, font, at, Button::Confirm, self.gamepad, alpha);
+        font.draw(
+            ctx,
+            "CHOOSE",
+            at + Vec2::new(bw + 4.0, 2.0),
+            1.0,
+            TEXT,
+            alpha,
+        );
+    }
+
+    //? Text cast in bronze: a dark edge below and right, the face on top.
+    fn cast(
+        ctx: &mut Context<JourneyAction>,
+        font: &Font,
+        text: &str,
+        at: Vec2,
+        scale: f32,
+        colour: Rgb,
+        alpha: f32,
+    ) {
+        let edge = (scale / 2.0).max(1.0).round();
+        font.draw(ctx, text, at + Vec2::splat(edge), scale, CAST_SHADOW, alpha);
+        font.draw(ctx, text, at, scale, colour, alpha);
+    }
+
+    fn draw_title_well(
+        &self,
+        ctx: &mut Context<JourneyAction>,
+        font: &Font,
+        camera: Vec2,
+        alpha: f32,
+        time: f32,
+    ) {
+        Self::cast(
+            ctx,
+            font,
+            TITLE,
+            camera + WELL_TITLE_AT,
+            WELL_TITLE_SCALE,
+            TITLE_COLOUR,
+            alpha,
+        );
+        let items = self.items(Screen::Title);
+        for (i, &item) in items.iter().enumerate() {
+            let at = camera + Vec2::new(WELL_MENU_X, WELL_MENU_Y + i as f32 * WELL_MENU_STEP);
+            let selected = i == self.index;
+            let (colour, a) = if selected {
+                (TEXT_LIT, alpha)
+            } else {
+                (TEXT, alpha * 0.75)
+            };
+            font.draw(ctx, self.label(item).0, at, 1.0, colour, a);
+            if selected {
+                //? The tuner's hum marks the chosen word.
+                let hum = 0.6 + 0.4 * (time * 3.1).sin();
+                rect(
+                    ctx,
+                    at + Vec2::new(-8.0, 2.0),
+                    Vec2::new(3.0, 3.0),
+                    TUNER_BLUE,
+                    alpha * hum,
+                );
+            }
+        }
+        self.choose_prompt(
+            ctx,
+            font,
+            camera + Vec2::new(WELL_MENU_X - 2.0, 340.0),
+            alpha * 0.8,
+        );
+    }
+
+    fn draw_title_bell(
+        &self,
+        ctx: &mut Context<JourneyAction>,
+        font: &Font,
+        camera: Vec2,
+        alpha: f32,
+        time: f32,
+    ) {
+        //? Turn toward the chosen word.
+        let dt = (time - self.last_draw.get()).clamp(0.0, 0.1);
+        self.last_draw.set(time);
+        let mut spin = self.spin.get();
+        spin += (self.index as f32 - spin) * (1.0 - (-dt * 8.0).exp());
+        self.spin.set(spin);
+
+        //? A letter cast into the bell: lit like the bronze around it, fading round the side.
+        let letter = |ctx: &mut Context<JourneyAction>,
+                      ch: char,
+                      at: Vec2,
+                      phi: f32,
+                      scale: f32,
+                      bright: f32| {
+            let facing = phi.cos();
+            if facing < 0.15 {
+                return;
+            }
+            let a = alpha * ((facing - 0.15) / 0.35).min(1.0);
+            //? Lit like the bronze around it, but never so dark it cannot be read.
+            let l = (bell_lit(phi.sin(), at.y) * 1.6).max(0.42) * bright;
+            let face = mix(rgb(96, 62, 30), rgb(252, 228, 162), l.min(1.0));
+            let s = ch.to_string();
+            let edge = (scale / 2.0).max(1.0).round();
+            //? Letters narrow as the bell turns them away.
+            //? Whole-pixel widths keep the letters crisp.
+            let sx = (scale * facing).round().max(1.0);
+            let sc = Vec2::new(sx, scale);
+            let at = at + Vec2::new(2.5 * (scale - sx), 0.0);
+            font.draw_stretched(ctx, &s, camera + at + Vec2::splat(edge), sc, CAST_SHADOW, a);
+            font.draw_stretched(ctx, &s, camera + at, sc, face, a);
+        };
+
+        for (ch, at, phi) in Self::bell_glyphs(TITLE, 0.0, 3.0, BELL_TITLE_Y) {
+            letter(ctx, ch, at, phi, 3.0, 1.15);
+        }
+        let items = self.items(Screen::Title);
+        for (i, &item) in items.iter().enumerate() {
+            let theta = (i as f32 - spin) * BELL_STEP;
+            let selected = i == self.index;
+            let bright = if selected { 1.25 } else { 0.8 };
+            for (ch, at, phi) in
+                Self::bell_glyphs(self.label(item).0, theta, BELL_MENU_SCALE, BELL_MENU_Y)
+            {
+                letter(ctx, ch, at, phi, BELL_MENU_SCALE, bright);
+            }
+            //? A cast diamond between words.
+            for (ch, at, phi) in Self::bell_glyphs("-", theta + BELL_STEP / 2.0, 1.0, BELL_MENU_Y) {
+                letter(ctx, ch, at, phi, 1.0, 0.7);
+            }
+        }
+        //? The tuner's hum under the front of the bow.
+        let hum = 0.6 + 0.4 * (time * 3.1).sin();
+        let y = bell_ring_y(BELL_MENU_Y + 11.0, 0.0);
+        rect(
+            ctx,
+            camera + Vec2::new(BELL_CX - 1.0, y),
+            Vec2::new(3.0, 3.0),
+            TUNER_BLUE,
+            alpha * hum,
+        );
+        let w = button_width(Button::Confirm, self.gamepad) + 4.0 + Font::width("CHOOSE", 1.0);
+        self.choose_prompt(
+            ctx,
+            font,
+            camera + Vec2::new((BELL_CX - w / 2.0).round(), 338.0),
+            alpha * 0.8,
+        );
+    }
+}
+
+//? A boss's bar along the bottom of the screen: its name, then one plate for each blow it
+//? can still take (lit) and each it has taken (dark, cracked).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_boss_bar(
+    ctx: &mut Context<JourneyAction>,
+    font: &Font,
+    camera: Vec2,
+    size: Vec2,
+    name: &str,
+    left: u8,
+    total: u8,
+    alpha: f32,
+) {
+    let (w, h, gap) = (240.0, 7.0, 3.0);
+    let x0 = camera.x + ((size.x - w) / 2.0).round();
+    let y0 = camera.y + size.y - 22.0;
+    let nw = Font::width(name, 1.0);
+    font.draw(
+        ctx,
+        name,
+        Vec2::new(camera.x + ((size.x - nw) / 2.0).round(), y0 - 11.0),
+        1.0,
+        TITLE_COLOUR,
+        alpha,
+    );
+    rect(
+        ctx,
+        Vec2::new(x0 - 2.0, y0 - 2.0),
+        Vec2::new(w + 4.0, h + 4.0),
+        BOARD,
+        alpha * 0.85,
+    );
+    let seg = ((w - gap * (total as f32 - 1.0)) / total as f32).floor();
+    for i in 0..total {
+        let at = Vec2::new(x0 + i as f32 * (seg + gap), y0);
+        if i < left {
+            rect(ctx, at, Vec2::new(seg, h), PLATE_LIT, alpha);
+            rect(ctx, at, Vec2::new(seg, 1.0), PLATE_TOP, alpha);
+            rect(
+                ctx,
+                at + Vec2::new(0.0, h - 1.0),
+                Vec2::new(seg, 1.0),
+                PLATE_BOTTOM,
+                alpha,
+            );
+        } else {
+            rect(ctx, at, Vec2::new(seg, h), PLATE_BOTTOM, alpha);
+            //? A crack across the spent plate.
+            for k in 0..(h as i32) {
+                let x =
+                    (seg * 0.5 + (k as f32 - h / 2.0) * 1.5 + if k % 2 == 0 { 1.0 } else { -1.0 })
+                        .round();
+                rect(ctx, at + Vec2::new(x, k as f32), Vec2::ONE, FRAME, alpha);
+            }
         }
     }
 }
@@ -637,29 +1033,73 @@ pub enum Button {
 }
 
 impl Button {
-    //? (keyboard, gamepad)
-    fn labels(self) -> (&'static str, &'static str) {
+    //? Its key on the keyboard.
+    fn key(self) -> &'static str {
         match self {
-            Button::Confirm => ("ENTER", "A"),
-            Button::Back => ("ESC", "B"),
-            Button::Change => ("< >", "< >"),
-            Button::Grapple => ("ALT", "LT"),
-            Button::Dash => ("SHIFT", "RT"),
-            Button::DownStrike => ("S + CLICK", "DOWN + X"),
+            Button::Confirm => "ENTER",
+            Button::Back => "ESC",
+            Button::Change => "< >",
+            Button::Grapple => "ALT",
+            Button::Dash => "SHIFT",
+            Button::DownStrike => "S + CLICK",
         }
     }
 }
 
-pub fn button_width(b: Button, gamepad: bool) -> f32 {
-    let (key, pad) = b.labels();
-    if gamepad && pad.len() == 1 {
-        11.0
-    } else {
-        Font::width(if gamepad { pad } else { key }, 1.0) + 6.0
+//? One piece of a gamepad prompt.
+#[derive(Clone, Copy)]
+enum PadPart {
+    //? A, B, X or Y in its colour.
+    Face(&'static str),
+    Trigger(&'static str),
+    //? The d-pad with these arms lit: left, right, down.
+    Pad(bool, bool, bool),
+    Plus,
+}
+
+impl PadPart {
+    fn width(self) -> f32 {
+        match self {
+            Self::Face(_) | Self::Pad(..) => 13.0,
+            Self::Trigger(t) => Font::width(t, 1.0) + 6.0,
+            Self::Plus => 9.0,
+        }
     }
 }
 
-//? Draw a keycap (keyboard) or a round face button (gamepad). Returns its width.
+fn pad_parts(b: Button) -> &'static [PadPart] {
+    match b {
+        Button::Confirm => &[PadPart::Face("A")],
+        Button::Back => &[PadPart::Face("B")],
+        Button::Change => &[PadPart::Pad(true, true, false)],
+        Button::Grapple => &[PadPart::Trigger("RB")],
+        Button::Dash => &[PadPart::Trigger("RT")],
+        Button::DownStrike => &[
+            PadPart::Pad(false, false, true),
+            PadPart::Plus,
+            PadPart::Face("X"),
+        ],
+    }
+}
+
+pub fn button_width(b: Button, gamepad: bool) -> f32 {
+    if gamepad {
+        pad_parts(b).iter().map(|p| p.width()).sum()
+    } else {
+        Font::width(b.key(), 1.0) + 6.0
+    }
+}
+
+fn keycap(ctx: &mut Context<JourneyAction>, font: &Font, at: Vec2, label: &str, alpha: f32) {
+    let w = Font::width(label, 1.0) + 6.0;
+    rect(ctx, at, Vec2::new(w, 11.0), TEXT, alpha);
+    let inner = Vec2::new(w - 2.0, 9.0);
+    rect(ctx, at + Vec2::ONE, inner, BOARD, alpha);
+    font.draw(ctx, label, at + Vec2::new(3.0, 2.0), 1.0, TEXT_LIT, alpha);
+}
+
+//? Draw a keycap (keyboard) or the pad's own buttons (gamepad). Returns its width. Text
+//? beside it sits two pixels below `at`; round buttons stand a pixel proud above and below.
 pub fn draw_button(
     ctx: &mut Context<JourneyAction>,
     font: &Font,
@@ -668,41 +1108,84 @@ pub fn draw_button(
     gamepad: bool,
     alpha: f32,
 ) -> f32 {
-    let (key, pad) = b.labels();
-    let w = button_width(b, gamepad);
-    if gamepad && pad.len() == 1 {
-        //? A face button: a pale disc with a dark letter.
-        let c = at + Vec2::new(5.0, 5.0);
-        for y in -5..=5 {
-            for x in -5..=5 {
-                let d = ((x * x + y * y) as f32).sqrt();
-                if d <= 5.2 {
-                    let col = if d > 4.2 { FRAME } else { TEXT_LIT };
-                    rect(
-                        ctx,
-                        c + Vec2::new(x as f32, y as f32),
-                        Vec2::ONE,
-                        col,
-                        alpha,
-                    );
+    if !gamepad {
+        keycap(ctx, font, at, b.key(), alpha);
+        return button_width(b, false);
+    }
+    let mut x = at.x;
+    for part in pad_parts(b) {
+        let here = Vec2::new(x, at.y);
+        let mid = here + Vec2::new(6.0, 5.0);
+        match *part {
+            //? A dark button ringed in its colour, the letter pale on it: the font's dark
+            //? outline melts into the face, so the letter stays clean.
+            PadPart::Face(letter) => {
+                let colour = match letter {
+                    "A" => rgb(112, 196, 92),
+                    "B" => rgb(226, 88, 72),
+                    "X" => rgb(92, 152, 236),
+                    _ => rgb(236, 190, 72),
+                };
+                for y in -6..=6i32 {
+                    for x in -6..=6i32 {
+                        let d = ((x * x + y * y) as f32).sqrt();
+                        if d <= 6.4 {
+                            let col = if d > 5.2 { colour } else { rgb(16, 15, 20) };
+                            rect(
+                                ctx,
+                                mid + Vec2::new(x as f32, y as f32),
+                                Vec2::ONE,
+                                col,
+                                alpha,
+                            );
+                        }
+                    }
+                }
+                let pale = mix(colour, rgb(255, 255, 255), 0.65);
+                font.draw(ctx, letter, here + Vec2::new(4.0, 2.0), 1.0, pale, alpha);
+            }
+            PadPart::Trigger(t) => keycap(ctx, font, here, t, alpha),
+            PadPart::Pad(left, right, down) => {
+                //? A dark outline, the cross, then the arms to press.
+                for (grow, col) in [(1.0, rgb(16, 15, 20)), (0.0, rgb(122, 116, 122))] {
+                    let (long, wide) = (5.0 + grow, 1.0 + grow);
+                    for half in [Vec2::new(long, wide), Vec2::new(wide, long)] {
+                        rect(ctx, mid - half, half * 2.0 + Vec2::ONE, col, alpha);
+                    }
+                }
+                let arm = Vec2::new(4.0, 3.0);
+                if left {
+                    rect(ctx, mid + Vec2::new(-5.0, -1.0), arm, TEXT_LIT, alpha);
+                }
+                if right {
+                    rect(ctx, mid + Vec2::new(2.0, -1.0), arm, TEXT_LIT, alpha);
+                }
+                if down {
+                    let arm = Vec2::new(3.0, 4.0);
+                    rect(ctx, mid + Vec2::new(-1.0, 2.0), arm, TEXT_LIT, alpha);
                 }
             }
+            PadPart::Plus => {
+                let c = here + Vec2::new(4.0, 5.0);
+                rect(
+                    ctx,
+                    c - Vec2::new(2.0, 0.0),
+                    Vec2::new(5.0, 1.0),
+                    TEXT_LIT,
+                    alpha,
+                );
+                rect(
+                    ctx,
+                    c - Vec2::new(0.0, 2.0),
+                    Vec2::new(1.0, 5.0),
+                    TEXT_LIT,
+                    alpha,
+                );
+            }
         }
-        font.draw(ctx, pad, at + Vec2::new(3.0, 2.0), 1.0, BOARD, alpha);
-    } else {
-        //? A keycap: dark face, pale rim, its name inside.
-        let label = if gamepad { pad } else { key };
-        rect(ctx, at, Vec2::new(w, 11.0), TEXT, alpha);
-        rect(
-            ctx,
-            at + Vec2::new(1.0, 1.0),
-            Vec2::new(w - 2.0, 9.0),
-            BOARD,
-            alpha,
-        );
-        font.draw(ctx, label, at + Vec2::new(3.0, 2.0), 1.0, TEXT_LIT, alpha);
+        x += part.width();
     }
-    w
+    button_width(b, true)
 }
 
 //? Plates are bells: walking down the menu walks down the scale.
@@ -726,8 +1209,8 @@ fn band(ctx: &mut Context<JourneyAction>, camera: Vec2, size: Vec2, y: f32, h: f
     for ry in [y, y + h - 1.0] {
         rect(
             ctx,
-            camera + Vec2::new(24.0, ry),
-            Vec2::new(size.x - 48.0, 1.0),
+            camera + Vec2::new(0.0, ry),
+            Vec2::new(size.x, 1.0),
             FRAME,
             alpha,
         );
@@ -844,7 +1327,10 @@ mod tests {
                 .contains(&Item::Workshop)
         );
         assert_eq!(menus.items(Screen::Pause)[0], Item::Resume);
-        assert_eq!(*menus.items(Screen::Workshop).last().unwrap(), Item::Back);
+        assert_eq!(
+            *menus.items(Screen::Workshop).last().unwrap(),
+            Item::DebugPanels
+        );
         assert_eq!(menus.items(Screen::End), vec![Item::ToTitle]);
     }
 
@@ -861,8 +1347,15 @@ mod tests {
         let mut menus = Menus::new(true);
         menus.finished = 1;
         let size = Vec2::new(640.0, 360.0);
+        //? The title has no board: its words are checked to sit on the screen.
+        for (at, sz) in menus.layout(Screen::Title, size).plates {
+            if sz.x > 0.0 {
+                assert!(
+                    at.x >= 0.0 && at.y >= 0.0 && at.x + sz.x <= size.x && at.y + sz.y <= size.y
+                );
+            }
+        }
         for screen in [
-            Screen::Title,
             Screen::Pause,
             Screen::Settings { from_pause: true },
             Screen::Floors,
@@ -890,5 +1383,19 @@ mod tests {
         }
         assert_eq!(menus.settings.effects, 0);
         assert!(!menus.adjust(Item::Begin, 1));
+    }
+
+    #[test]
+    fn the_stick_steps_once_then_repeats_and_must_be_let_go_after_play() {
+        let mut m = Menus::new(false);
+        assert_eq!(m.stick_step(0.9, 0.3, 0.016), (1, 0));
+        assert_eq!(m.stick_step(0.9, 0.3, 0.016), (0, 0));
+        assert_eq!(m.stick_step(0.9, 0.3, STICK_FIRST_REPEAT), (1, 0));
+        assert_eq!(m.stick_step(0.2, 0.0, 0.016), (0, 0));
+        assert_eq!(m.stick_step(0.1, -0.8, 0.016), (0, -1));
+        m.ignore_held_stick();
+        assert_eq!(m.stick_step(1.0, 0.0, 5.0), (0, 0));
+        assert_eq!(m.stick_step(0.0, 0.0, 0.016), (0, 0));
+        assert_eq!(m.stick_step(1.0, 0.0, 0.016), (1, 0));
     }
 }

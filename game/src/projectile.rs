@@ -250,9 +250,10 @@ fn collide_projectile_with_wall(
 }
 
 pub fn parry_aabb(entity: &Entity) -> AABB {
-    let flip = if entity.facing_right { 1.0 } else { -1.0 };
-    let parry_center = entity.position + Vec2::new(PARRY_BOX_FRONT_OFFSET * flip, 0.0);
-    AABB::new(parry_center, Vec2::new(PARRY_BOX_WIDTH, PARRY_BOX_HEIGHT))
+    AABB::new(
+        entity.position,
+        Vec2::new(PARRY_BOX_WIDTH, PARRY_BOX_HEIGHT),
+    )
 }
 
 //? Render all alive projectiles as neon-colored squares.
@@ -436,7 +437,7 @@ mod tests {
         player.facing_right = true;
 
         //? Spawn projectile at the parry box position (slightly ahead of player)
-        let parry_pos = player.position + Vec2::new(PARRY_BOX_FRONT_OFFSET, 0.0);
+        let parry_pos = player.position;
         pool.spawn(
             parry_pos,
             Vec2::new(parry_pos.x + 10.0, parry_pos.y),

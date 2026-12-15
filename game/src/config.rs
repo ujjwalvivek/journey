@@ -48,6 +48,8 @@ pub const WALL_DETACH_GRACE_TICKS: u16 = 5;
 //* Grapple parameters.
 pub const GRAPPLE_PULL_SPEED: f32 = 25.0 * PIXELS_PER_UNIT;
 pub const GRAPPLE_DETECT_RANGE: f32 = 9.0 * PIXELS_PER_UNIT;
+//* A great bell's chain can be reached from the floor under it.
+pub const GRAPPLE_CHAIN_RANGE: f32 = 14.0 * PIXELS_PER_UNIT;
 pub const GRAPPLE_SLINGSHOT_FORCE: f32 = 37.5 * PIXELS_PER_UNIT;
 pub const GRAPPLE_SLINGSHOT_TICKS: u16 = 6;
 pub const GRAPPLE_BOUNCE_VELOCITY_X: f32 = 37.5 * PIXELS_PER_UNIT;
@@ -63,9 +65,9 @@ pub const PLAYER_WIDTH: f32 = 0.5 * PIXELS_PER_UNIT;
 pub const PLAYER_HEIGHT: f32 = 1.5 * PIXELS_PER_UNIT;
 
 //* Parrybox dimensions and offsets.
-pub const PARRY_BOX_WIDTH: f32 = 0.625 * PIXELS_PER_UNIT;
+//* Centred on her: a parry catches blows from either side.
+pub const PARRY_BOX_WIDTH: f32 = 1.125 * PIXELS_PER_UNIT;
 pub const PARRY_BOX_HEIGHT: f32 = 2.0 * PIXELS_PER_UNIT;
-pub const PARRY_BOX_FRONT_OFFSET: f32 = 4.0; //* Center shifted 4px toward face
 
 //* Enemy dimensions and behavior parameters.
 pub const ENEMY_WIDTH: f32 = 0.6 * PIXELS_PER_UNIT;
@@ -74,7 +76,7 @@ pub const ENEMY_PATROL_SPEED: f32 = 2.5 * PIXELS_PER_UNIT;
 pub const ENEMY_AGGRO_RANGE: f32 = 9.0 * PIXELS_PER_UNIT;
 pub const ENEMY_MELEE_RANGE: f32 = 1.5 * PIXELS_PER_UNIT; //* Proximity trigger for melee punish
 pub const KNOCKBACK_FORCE: f32 = 56.25 * PIXELS_PER_UNIT;
-pub const ENEMY_STAGGER_TICKS: u16 = 60;
+pub const ENEMY_STAGGER_TICKS: u16 = 90;
 pub const ENEMY_AIM_TICKS: u16 = 20; //* Delay before firing (Grunt default)
 pub const ENEMY_MELEE_WINDUP_TICKS: u16 = 10;
 pub const ENEMY_LEDGE_SENSOR_SIZE: f32 = 4.0; //* 4×4 pixel sensor ahead of feet

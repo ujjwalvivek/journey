@@ -2,10 +2,11 @@
  *!  The Ringer, drawn in code (step 5, CAST.md).
  *?  A stocky foundry worker: head wrapped against the noise, bare sooty arms, a
  *?  cast-bronze breastplate under a leather apron, a long-handled hammer. Its tell
- *?  is the hammer rising overhead over one beat; parried, it reels and its armour
- *?  rings. Drawn the same way as the tuner: a posed rig rasterised with an outline.
- *?  The Warden is the same rig a quarter larger, in heavier bronze, swinging a bell
- *?  on a chain; its bell shows each crack and is gone once broken.
+ *?  is the hammer rising overhead over one beat (at rest it hangs low); parried, it
+ *?  is thrown back, flashes and its armour rings. Drawn the same way as the tuner: a
+ *?  posed rig rasterised with an outline. The Warden is the same rig half again as
+ *?  big, in dark iron with a bell-shaped bronze helm and a cloak, swinging a bell on a
+ *?  chain; its bell shows a crack for each blow it has taken.
  *--------------------------------------------------------------------------------**/
 use super::canvas::{Canvas, Rgb, rgb, scale};
 use super::tuner::{OUTLINE, angle_vec, disc, ease, fill_polygon, line, linear, outline, rotate};
@@ -33,8 +34,16 @@ const IRON_HI: Rgb = rgb(150, 148, 156);
 const RING: [f32; 3] = [1.0, 0.78, 0.45];
 const TUNER_BLUE: [f32; 3] = [0.62, 0.80, 1.0];
 
-const CANVAS: u32 = 72;
-const ORIGIN: Vec2 = Vec2::new(36.0, 60.0);
+const CANVAS: u32 = 104;
+const ORIGIN: Vec2 = Vec2::new(52.0, 90.0);
+//? The Warden's colours.
+const PLATE: Rgb = rgb(70, 70, 82);
+const PLATE_HI: Rgb = rgb(132, 132, 148);
+const PLATE_DARK: Rgb = rgb(38, 38, 46);
+const CLOAK: Rgb = rgb(84, 30, 28);
+const CLOAK_DARK: Rgb = rgb(50, 18, 18);
+//? The tell heats its outline toward this.
+const TELL: Rgb = rgb(255, 150, 60);
 const HIP_Y: f32 = -13.0;
 const SHOULDER_Y: f32 = -24.0;
 const LEG: f32 = 6.5;
@@ -61,9 +70,11 @@ pub struct Look {
     pub walking: bool,
     pub targeted: bool,
     pub dead_fade: f32,
-    //? A Warden, and its bell's cracks (2 = broken).
+    //? A Warden, and the cracks in its bell.
     pub warden: bool,
     pub cracks: u8,
+    //? How far into its stagger it is, 0..1.
+    pub stagger_t: f32,
 }
 
 impl Look {
@@ -93,35 +104,52 @@ impl Look {
             dead_fade: 1.0 - (enemy.death_flash_timer as f32 / 6.0).clamp(0.0, 1.0),
             warden: enemy.enemy_type == EnemyType::Warden,
             cracks: enemy.cracks,
+            stagger_t: match enemy.state {
+                EnemyState::Staggered { timer } => {
+                    1.0 - timer as f32 / enemy.stagger_total.max(1) as f32
+                }
+                _ => 0.0,
+            },
         }
     }
 }
 
 fn pose(look: &Look, time: f32) -> Pose {
-    let shoulder_rest = Pose {
+    //? At rest the hammer hangs low and forward: only the tell ever raises it.
+    let rest = Pose {
         lean: 0.05,
         crouch: 0.0,
-        hammer: -2.5,
-        reach: 0.45,
+        hammer: 0.35,
+        reach: 0.55,
         front_leg: (0.2, 0.1),
         back_leg: (-0.2, 0.1),
     };
+    let stride = |phase: f32, lean: f32, hammer: f32| Pose {
+        lean,
+        crouch: phase.sin().abs() * 0.8,
+        hammer,
+        reach: 0.6,
+        front_leg: (0.5 * phase.sin(), 0.2 + 0.6 * (-phase.cos()).max(0.0)),
+        back_leg: (-0.5 * phase.sin(), 0.2 + 0.6 * phase.cos().max(0.0)),
+    };
+    let pace = if look.warden { 0.75 } else { 1.0 };
     match look.state {
-        EnemyState::Approach if look.walking => {
-            let phase = time * 7.0;
-            Pose {
-                lean: 0.12,
-                crouch: (phase.sin().abs()) * 0.8,
-                front_leg: (0.5 * phase.sin(), 0.2 + 0.6 * (-phase.cos()).max(0.0)),
-                back_leg: (-0.5 * phase.sin(), 0.2 + 0.6 * phase.cos().max(0.0)),
-                ..shoulder_rest
-            }
+        //? Walking its stretch: an easy stride, the hammer swinging at its side.
+        EnemyState::Patrol { .. } if look.walking => {
+            let phase = time * 5.0 * pace;
+            stride(phase, 0.06, 0.3 + 0.15 * phase.sin())
         }
+        //? Coming for her: a longer, leaning stride, the hammer carried low in front.
+        EnemyState::Approach if look.walking => {
+            let phase = time * 9.0 * pace;
+            stride(phase, 0.2, 0.9 + 0.08 * phase.sin())
+        }
+        //? In reach, waiting for its beat: a low guard, the hammer across the knees.
         EnemyState::Ready { .. } => Pose {
             lean: 0.12,
             crouch: 1.5,
-            hammer: 1.1,
-            reach: 0.85,
+            hammer: 0.7,
+            reach: 0.75,
             front_leg: (0.35, 0.4),
             back_leg: (-0.35, 0.4),
         },
@@ -136,27 +164,29 @@ fn pose(look: &Look, time: f32) -> Pose {
             Pose {
                 lean: 0.12 - 0.40 * t,
                 crouch: 1.5 - 1.0 * t,
-                hammer: 1.1 - 4.0 * t + tremble,
-                reach: 0.85 + 0.15 * t,
+                hammer: 0.7 - 3.6 * t + tremble,
+                reach: 0.75 + 0.25 * t,
                 front_leg: (0.45, 0.3),
                 back_leg: (-0.45, 0.25),
             }
         }
+        //? The blow: over the top and down in front (angles keep turning the same way).
         EnemyState::Attacking => {
             let t = ease((look.attack_t / 0.35).min(1.0));
             Pose {
                 lean: -0.28 + 0.7 * t,
                 crouch: 0.5 + 1.5 * t,
-                hammer: -2.9 + 5.2 * t,
+                hammer: -2.9 - 2.6 * t,
                 reach: 1.0,
                 front_leg: (0.6, 0.5),
                 back_leg: (-0.5, 0.2),
             }
         }
+        //? Follow-through: bent over, the hammer head down at the floor in front.
         EnemyState::Cooldown { .. } => Pose {
             lean: 0.42,
             crouch: 2.0,
-            hammer: 2.3,
+            hammer: 0.75,
             reach: 1.0,
             front_leg: (0.6, 0.6),
             back_leg: (-0.4, 0.3),
@@ -179,15 +209,15 @@ fn pose(look: &Look, time: f32) -> Pose {
         },
         _ => Pose {
             crouch: (time * 1.8).sin() * 0.4,
-            ..shoulder_rest
+            ..rest
         },
     }
 }
 
 //? Draw the Ringer (or Warden) back to front. Returns the weapon's head centre in canvas space.
 fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
-    //? The Warden: a quarter larger.
-    let k = if look.warden { 1.25 } else { 1.0 };
+    //? The Warden: half again as big.
+    let k = if look.warden { 1.5 } else { 1.0 };
     let hip = ORIGIN + Vec2::new(0.0, HIP_Y * k + p.crouch);
     let shoulder = hip + rotate(Vec2::new(0.0, (SHOULDER_Y - HIP_Y) * k), p.lean);
     let head = shoulder + rotate(Vec2::new(1.0, -4.0 * k), p.lean);
@@ -201,22 +231,40 @@ fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
     //? Weapon and hands: both hands on the handle, along the weapon's angle.
     let dir = angle_vec(p.hammer);
     let hands = shoulder + Vec2::new(0.5, 1.0) + dir * (arm_len * p.reach);
-    let handle_len = if look.warden { 7.0 } else { HANDLE_LEN };
+    let handle_len = if look.warden { 9.0 } else { HANDLE_LEN };
     let handle_end = hands + dir * (handle_len - 3.0);
     let handle_start = hands - dir * 3.0;
+
+    //? The Warden's cloak, behind everything: from the shoulders to the calves.
+    if look.warden {
+        let swing = (look.pos.x * 0.15).sin() * 1.5;
+        let cloak = [
+            shoulder - lean_dir * 4.5 * k,
+            shoulder + lean_dir * 1.0 * k,
+            hip + Vec2::new(-2.0 * k, 11.0 * k),
+            hip + Vec2::new(-9.0 * k + swing, 10.0 * k),
+        ];
+        fill_polygon(c, &cloak, CLOAK);
+        line(c, cloak[0], cloak[3], 1.4, CLOAK_DARK);
+    }
+    let (plate, plate_hi, plate_dark) = if look.warden {
+        (PLATE, PLATE_HI, PLATE_DARK)
+    } else {
+        (BRONZE, BRONZE_HI, BRONZE_DARK)
+    };
 
     //? Back leg and back arm.
     let back_hip = hip + Vec2::new(-1.5, 0.0);
     let (bk, bf) = leg(back_hip, p.back_leg);
-    line(c, back_hip, bk, 3.0, scale(TROUSERS, 0.75));
-    line(c, bk, bf, 2.6, scale(TROUSERS, 0.75));
+    line(c, back_hip, bk, 3.0 * k, scale(TROUSERS, 0.75));
+    line(c, bk, bf, 2.6 * k, scale(TROUSERS, 0.75));
     line(c, bf, bf + Vec2::new(2.0, 0.0), 2.0, BOOTS);
     line(
         c,
         shoulder - lean_dir * 2.0,
         hands - dir * 1.5,
-        2.4,
-        SKIN_DARK,
+        2.4 * k,
+        if look.warden { PLATE_DARK } else { SKIN_DARK },
     );
 
     //? Body: bronze breastplate, leather apron to the knees.
@@ -227,21 +275,32 @@ fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
         waist + lean_dir * 3.0 * k,
         waist - lean_dir * 3.2 * k,
     ];
-    fill_polygon(c, &torso, BRONZE);
+    fill_polygon(c, &torso, plate);
     //? Plate shading: lit front, dark back, a bright ridge.
-    line(c, torso[0], torso[3], 1.2, BRONZE_DARK);
+    line(c, torso[0], torso[3], 1.2, plate_dark);
     line(
         c,
         torso[1] - lean_dir * 1.0,
         torso[2] - lean_dir * 1.0,
         1.0,
-        BRONZE_HI,
+        plate_hi,
     );
+    if look.warden {
+        //? Bronze trim across the iron, and a belt.
+        line(
+            c,
+            torso[0] + Vec2::new(0.0, 4.0),
+            torso[1] + Vec2::new(0.0, 4.0),
+            1.0,
+            BRONZE,
+        );
+        line(c, torso[3], torso[2], 1.6, BRONZE_DARK);
+    }
     let apron = [
-        waist - lean_dir * 3.0,
-        waist + lean_dir * 3.4,
-        hip + Vec2::new(4.0, 8.0),
-        hip + Vec2::new(-3.0, 8.0),
+        waist - lean_dir * 3.0 * k,
+        waist + lean_dir * 3.4 * k,
+        hip + Vec2::new(4.0 * k, 8.0 * k),
+        hip + Vec2::new(-3.0 * k, 8.0 * k),
     ];
     fill_polygon(c, &apron, APRON);
     line(c, apron[3], apron[2], 1.0, APRON_DARK);
@@ -249,49 +308,79 @@ fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
     //? Front leg.
     let front_hip = hip + Vec2::new(1.5, 0.0);
     let (fk, ff) = leg(front_hip, p.front_leg);
-    line(c, front_hip, fk, 3.0, TROUSERS);
-    line(c, fk, ff, 2.6, TROUSERS);
-    line(c, ff, ff + Vec2::new(2.2, 0.0), 2.0, BOOTS);
+    line(c, front_hip, fk, 3.0 * k, TROUSERS);
+    line(c, fk, ff, 2.6 * k, TROUSERS);
+    line(c, ff, ff + Vec2::new(2.2 * k, 0.0), 2.0 * k, BOOTS);
+
+    if look.warden {
+        //? A helm cast like a small bell: round crown, flared rim, a dark slit.
+        disc(c, head, 3.4 * k, BRONZE);
+        let rim = [
+            head + Vec2::new(-4.6 * k, 2.6 * k),
+            head + Vec2::new(4.6 * k, 2.6 * k),
+            head + Vec2::new(3.4 * k, -0.5 * k),
+            head + Vec2::new(-3.4 * k, -0.5 * k),
+        ];
+        fill_polygon(c, &rim, BRONZE);
+        line(c, rim[0], rim[1], 1.2, BRONZE_DARK);
+        line(
+            c,
+            head + Vec2::new(-1.5 * k, -2.6 * k),
+            head + Vec2::new(-2.6 * k, 1.0 * k),
+            1.0,
+            BRONZE_HI,
+        );
+        line(
+            c,
+            head + Vec2::new(0.6 * k, 0.6 * k),
+            head + Vec2::new(3.8 * k, 0.6 * k),
+            1.2,
+            SLIT,
+        );
+        disc(c, head + Vec2::new(0.0, -3.8 * k), 1.0 * k, BRONZE_DARK);
+    }
 
     //? Head: wrapped in cloth against the noise; a shadowed slit where the eyes are.
-    disc(c, head, 3.6 * k, WRAP);
-    line(
-        c,
-        head + Vec2::new(-3.0, -1.5),
-        head + Vec2::new(-2.0, 2.5),
-        1.0,
-        WRAP_DARK,
-    );
-    line(
-        c,
-        head + Vec2::new(0.5, -0.2),
-        head + Vec2::new(3.2, -0.2),
-        1.0,
-        SLIT,
-    );
-    line(
-        c,
-        head + Vec2::new(-3.6, 0.5),
-        head + Vec2::new(-5.5, 2.5),
-        1.0,
-        WRAP_DARK,
-    );
+    if !look.warden {
+        disc(c, head, 3.6 * k, WRAP);
+        line(
+            c,
+            head + Vec2::new(-3.0, -1.5),
+            head + Vec2::new(-2.0, 2.5),
+            1.0,
+            WRAP_DARK,
+        );
+        line(
+            c,
+            head + Vec2::new(0.5, -0.2),
+            head + Vec2::new(3.2, -0.2),
+            1.0,
+            SLIT,
+        );
+        line(
+            c,
+            head + Vec2::new(-3.6, 0.5),
+            head + Vec2::new(-5.5, 2.5),
+            1.0,
+            WRAP_DARK,
+        );
+    }
 
     let side = Vec2::new(-dir.y, dir.x);
     let weapon_head = if look.warden {
-        //? A bronze band over the head wraps, and pauldrons on both shoulders.
+        //? Pauldrons on both shoulders.
+        disc(c, shoulder - lean_dir * 3.6 * k, 2.6 * k, PLATE_DARK);
+        disc(c, shoulder + lean_dir * 3.4 * k, 2.8 * k, PLATE);
         line(
             c,
-            head + Vec2::new(-4.2, -1.8),
-            head + Vec2::new(3.8, -1.8),
-            1.4,
-            BRONZE_HI,
+            shoulder + lean_dir * 2.0 * k - Vec2::new(0.0, 2.0 * k),
+            shoulder + lean_dir * 5.0 * k - Vec2::new(0.0, 1.0 * k),
+            1.0,
+            PLATE_HI,
         );
-        disc(c, shoulder - lean_dir * 3.6, 2.6, BRONZE_DARK);
-        disc(c, shoulder + lean_dir * 3.4, 2.8, BRONZE);
         //? The flail: a short haft, a chain, and a bell on its end (cracked, or gone).
-        line(c, handle_start, handle_end, 1.8, HANDLE);
-        let chain_end = handle_end + dir * 9.0;
+        line(c, handle_start, handle_end, 2.2, HANDLE);
+        let chain_end = handle_end + dir * 12.0;
         let links = 6;
         for i in 0..=links {
             let q = handle_end + (chain_end - handle_end) * (i as f32 / links as f32);
@@ -302,7 +391,7 @@ fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
                 1.0,
             );
         }
-        if look.cracks < 2 {
+        if look.cracks < 3 {
             //? The bell hangs along the chain: crown at the chain, mouth away from it.
             //? A bell's profile: round crown, narrow waist, then the flare to a thick lip.
             const PROFILE: [(f32, f32); 8] = [
@@ -315,7 +404,7 @@ fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
                 (9.6, 5.6),
                 (10.2, 5.2),
             ];
-            let at = |t: f32, w: f32| chain_end + dir * t + side * w;
+            let at = |t: f32, w: f32| chain_end + dir * t * 1.4 + side * w * 1.4;
             let mut body: Vec<Vec2> = PROFILE.iter().map(|&(t, w)| at(t, w)).collect();
             body.extend(PROFILE.iter().rev().map(|&(t, w)| at(t, -w)));
             fill_polygon(c, &body, BRONZE_DARK);
@@ -327,7 +416,7 @@ fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
             //? The lip band and the dark mouth.
             line(c, at(9.4, 5.2), at(9.4, -5.2), 1.0, BRONZE_DARK);
             line(c, at(10.4, 4.6), at(10.4, -4.6), 0.9, SLIT);
-            let mouth = chain_end + dir * 10.2;
+            let mouth = chain_end + dir * 14.3;
             //? Cracks: dark lines down from the crown.
             for n in 0..look.cracks {
                 let off = if n == 0 { 0.8 } else { -1.6 };
@@ -339,7 +428,7 @@ fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
                     SLIT,
                 );
             }
-            chain_end + dir * 5.0
+            chain_end + dir * 7.0
         } else {
             chain_end
         }
@@ -358,8 +447,14 @@ fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
     };
 
     //? Front arm over the handle.
-    line(c, shoulder + lean_dir * 2.0, hands, 2.6 * k, SKIN);
-    disc(c, hands, 1.3 * k, SKIN);
+    let arm = if look.warden { PLATE } else { SKIN };
+    line(c, shoulder + lean_dir * 2.0, hands, 2.6 * k, arm);
+    disc(
+        c,
+        hands,
+        1.3 * k,
+        if look.warden { PLATE_DARK } else { SKIN },
+    );
     weapon_head
 }
 
@@ -387,6 +482,14 @@ pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
         return;
     }
 
+    let heat = match look.state {
+        EnemyState::MeleeWindup { .. } => 0.35 + 0.65 * look.windup_t,
+        _ => 0.0,
+    };
+    let flash = match look.state {
+        EnemyState::Staggered { .. } if look.stagger_t < 0.1 => 1.0 - look.stagger_t / 0.1,
+        _ => 0.0,
+    };
     //? Rows of equal pixels become one rect each.
     for y in 0..CANVAS as i32 {
         let mut x = 0;
@@ -408,9 +511,14 @@ pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
             } else {
                 ORIGIN.x - end as f32
             };
-            //? Her grapple target: its outline turns the tuner's blue.
-            let colour = if look.targeted && col == OUTLINE {
+            //? Her grapple target: its outline turns the tuner's blue. During the tell the
+            //? outline heats up; just parried, the whole body flashes white.
+            let colour = if flash > 0.0 {
+                linear(super::canvas::mix(col, rgb(255, 250, 235), flash), alpha)
+            } else if look.targeted && col == OUTLINE {
                 [TUNER_BLUE[0], TUNER_BLUE[1], TUNER_BLUE[2], alpha]
+            } else if heat > 0.0 && col == OUTLINE {
+                linear(super::canvas::mix(OUTLINE, TELL, heat), alpha)
             } else {
                 linear(col, alpha)
             };
@@ -425,23 +533,41 @@ pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
     }
 
     let chest = to_world(ORIGIN + Vec2::new(0.0, (HIP_Y + SHOULDER_Y) * 0.5 + p.crouch));
-    //? The tell's last moment: a glint on the hammer head.
-    if matches!(look.state, EnemyState::MeleeWindup { .. }) && look.windup_t > 0.78 {
-        let g = to_world(hammer_head);
-        ctx.draw_rect_additive_layer(
-            RenderLayer::Effects,
-            g - Vec2::splat(1.0),
-            Vec2::splat(3.0),
-            [1.0, 0.9, 0.7, 0.8],
-        );
+    //? The tell: a flash on the weapon as it starts to rise, a growing glint at the top.
+    if matches!(look.state, EnemyState::MeleeWindup { .. }) {
+        let g = to_world(hammer_head).round();
+        let (size, a) = if look.windup_t < 0.15 {
+            (3.0 + 6.0 * (1.0 - look.windup_t / 0.15), 0.9)
+        } else if look.windup_t > 0.6 {
+            (2.0 + 5.0 * (look.windup_t - 0.6) / 0.4, 0.85)
+        } else {
+            (0.0, 0.0)
+        };
+        if size > 0.0 {
+            let arm = size.round();
+            for (o, s) in [
+                (Vec2::new(-arm, 0.0), Vec2::new(arm * 2.0 + 1.0, 1.0)),
+                (Vec2::new(0.0, -arm), Vec2::new(1.0, arm * 2.0 + 1.0)),
+            ] {
+                ctx.draw_rect_additive_layer(RenderLayer::Effects, g + o, s, [1.0, 0.85, 0.55, a]);
+            }
+            ctx.draw_rect_additive_layer(
+                RenderLayer::Effects,
+                g - Vec2::ONE,
+                Vec2::splat(3.0),
+                [1.0, 0.95, 0.8, a],
+            );
+        }
     }
     //? Parried: the armour rings, bronze circles spreading from the chest.
     if matches!(look.state, EnemyState::Staggered { .. }) {
+        //? A burst as it is parried, then rings for as long as it reels.
         let t = (time * 2.5).fract();
-        for (k, r0) in [(0.0f32, 4.0f32), (0.5, 8.0)] {
+        let burst = (1.0 - look.stagger_t / 0.2).max(0.0);
+        for (k, r0) in [(0.0f32, 4.0f32), (0.33, 8.0), (0.66, 12.0)] {
             let phase = (t + k).fract();
-            let r = r0 + phase * 10.0;
-            let a = 0.45 * (1.0 - phase);
+            let r = r0 + phase * 12.0 + burst * 10.0;
+            let a = (0.5 * (1.0 - phase) + 0.5 * burst).min(1.0);
             let n = (r * 5.0) as i32;
             for i in 0..n {
                 let ang = i as f32 / n as f32 * std::f32::consts::TAU;
@@ -474,6 +600,7 @@ mod tests {
             dead_fade: 0.0,
             warden: false,
             cracks: 0,
+            stagger_t: 0.0,
         };
         let mut c = Canvas::new(CANVAS, CANVAS);
         let (l0, l1) = (

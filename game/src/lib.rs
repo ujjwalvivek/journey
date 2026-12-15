@@ -319,6 +319,9 @@ pub struct JourneyGame {
     //? She has come to a floor with another drone: one gives way to the other.
     new_drone: bool,
     frame_log: FrameLog,
+    tally: save::Tally,
+    //? This death is in the tally.
+    death_counted: bool,
     audio_music_state: AudioMusicState,
     audio_options_ducked: bool,
     pending_game_audio: Vec<AudioEvent>,
@@ -536,6 +539,7 @@ impl JourneyGame {
         }
         self.reset_run();
         self.met = run.met;
+        self.tally = run.tally;
         self.enemies = Self::build_enemies(&self.level, &self.met);
         if self.level.floor.is_some() {
             for i in run.taken {
@@ -762,6 +766,7 @@ impl JourneyGame {
                 rung: self.rung.clone(),
                 taken: self.collected.clone(),
                 met: self.met.clone(),
+                tally: self.tally,
             });
             self.menus.can_continue = true;
             self.save();
@@ -835,6 +840,7 @@ impl JourneyGame {
 
     fn reset_run(&mut self) {
         self.met = met::Met::default();
+        self.tally = save::Tally::default();
         self.tower = None;
         self.player
             .respawn(self.test_start.unwrap_or(self.level.player_spawn));
@@ -1246,6 +1252,8 @@ impl GameApp for JourneyGame {
             drone_level: -1.0,
             new_drone: false,
             frame_log: FrameLog::default(),
+            tally: save::Tally::default(),
+            death_counted: false,
             audio_music_state: AudioMusicState::None,
             audio_options_ducked: false,
             pending_game_audio: Vec::new(),
@@ -1520,10 +1528,19 @@ impl GameApp for JourneyGame {
         //? Respawn player and reset all enemies + projectiles
         if self.player.is_dead {
             self.molten.cool();
+            if !self.death_counted {
+                self.death_counted = true;
+                self.tally.deaths += 1;
+                //* Not before a new descent's first shrine: it must not replace the saved one yet.
+                if self.level.floor.is_some_and(|f| f > 0) || !self.rung.is_empty() {
+                    self.record_run();
+                }
+            }
             if self.death_respawn_timer > 0 {
                 self.death_respawn_timer -= 1;
             } else {
                 self.player.respawn(self.respawn_point());
+                self.death_counted = false;
                 self.enemies = Self::build_enemies(&self.level, &self.met);
                 self.returning.clear();
                 self.great_bells = Self::build_great_bells(&self.level);
@@ -1894,6 +1911,7 @@ impl GameApp for JourneyGame {
                 if enemy.is_alive() && entity::swing_meets_parry(&enemy.entity, &parry_box) {
                     enemy.entity.hit_landed = true;
                     let result = enemy.on_parried();
+                    self.tally.parries += 1;
                     //? She turns to meet a blow from behind, ready to answer it.
                     self.player.entity.facing_right =
                         enemy.entity.position.x >= self.player.entity.position.x;
@@ -1966,6 +1984,7 @@ impl GameApp for JourneyGame {
                 .parried(&projectile::parry_aabb(&self.player.entity))
         {
             self.player.entity.facing_right = from.x >= 0.0;
+            self.tally.parries += 1;
             log::debug!("PLAY {} parried drop", self.clock.beat.tick());
             self.clock.hitstop(5);
             if self.menus.settings.shake {
@@ -2539,6 +2558,14 @@ impl GameApp for JourneyGame {
                 );
                 x += screens::draw_move_icon(ctx, at, mv, &charges) + 4.0;
             }
+        }
+
+        if self.state == GameState::InGame && self.menus.settings.counter {
+            let corner = engine::Vec2::new(
+                ctx.camera_offset_x + ctx.screen_width - 10.0,
+                ctx.camera_offset_y + ctx.screen_height - 12.0,
+            );
+            screens::draw_tally(ctx, &self.font, corner, &self.tally);
         }
 
         //? The Warden's bar, once it is fighting: a plate for each blow it can still take.

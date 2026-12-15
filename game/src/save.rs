@@ -19,6 +19,14 @@ pub struct Run {
     pub taken: Vec<usize>,
     //? The workers met so far, on every floor of this descent.
     pub met: Met,
+    pub tally: Tally,
+}
+
+//? Blows answered and deaths on this descent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Tally {
+    pub parries: u32,
+    pub deaths: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -33,18 +41,27 @@ impl Saved {
     pub fn to_text(&self) -> String {
         let s = &self.settings;
         let mut text = format!(
-            "master={}\nmusic={}\neffects={}\nfullscreen={}\nshake={}\nbeat_cue={}\nfinished={}\n",
-            s.master, s.music, s.effects, s.fullscreen, s.shake, s.beat_cue, self.finished
+            "master={}\nmusic={}\neffects={}\nfullscreen={}\nshake={}\nbeat_cue={}\ncounter={}\nfinished={}\n",
+            s.master,
+            s.music,
+            s.effects,
+            s.fullscreen,
+            s.shake,
+            s.beat_cue,
+            s.counter,
+            self.finished
         );
         if let Some(run) = &self.run {
             let list = |v: &[usize]| v.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
             text += &format!(
-                "floor={}\nrung={}\ntaken={}\nspared={}\nkilled={}\n",
+                "floor={}\nrung={}\ntaken={}\nspared={}\nkilled={}\nparries={}\ndeaths={}\n",
                 run.floor,
                 list(&run.rung),
                 list(&run.taken),
                 run.met.to_text(true),
-                run.met.to_text(false)
+                run.met.to_text(false),
+                run.tally.parries,
+                run.tally.deaths
             );
         }
         text
@@ -55,6 +72,7 @@ impl Saved {
         let mut saved = Self::default();
         let (mut floor, mut rung, mut taken) = (None, Vec::new(), Vec::new());
         let mut met = Met::default();
+        let mut tally = Tally::default();
         for line in text.lines() {
             let Some((key, value)) = line.split_once('=') else {
                 continue;
@@ -76,6 +94,9 @@ impl Saved {
                 "fullscreen" => s.fullscreen = flag().unwrap_or(s.fullscreen),
                 "shake" => s.shake = flag().unwrap_or(s.shake),
                 "beat_cue" => s.beat_cue = flag().unwrap_or(s.beat_cue),
+                "counter" => s.counter = flag().unwrap_or(s.counter),
+                "parries" => tally.parries = value.parse().unwrap_or(0),
+                "deaths" => tally.deaths = value.parse().unwrap_or(0),
                 "finished" => saved.finished = num().unwrap_or(0).min(6),
                 "floor" => floor = value.parse::<usize>().ok(),
                 "rung" => rung = list(),
@@ -90,6 +111,7 @@ impl Saved {
             rung,
             taken,
             met,
+            tally,
         });
         saved
     }
@@ -162,6 +184,7 @@ mod tests {
         let mut saved = Saved::default();
         saved.settings.master = 3;
         saved.settings.beat_cue = true;
+        saved.settings.counter = false;
         saved.settings.music = 4;
         saved.finished = 1;
         assert_eq!(Saved::from_text(&saved.to_text()), saved);
@@ -169,6 +192,10 @@ mod tests {
             floor: 1,
             rung: vec![0, 2],
             taken: Vec::new(),
+            tally: Tally {
+                parries: 328,
+                deaths: 277,
+            },
             met: {
                 let mut met = Met::default();
                 met.set(0, 3, true);

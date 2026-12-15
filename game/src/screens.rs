@@ -103,6 +103,7 @@ enum Item {
     Fullscreen,
     Shake,
     BeatCue,
+    Counter,
 }
 
 //? What the player chose; the game acts on it.
@@ -137,6 +138,8 @@ pub struct Settings {
     pub shake: bool,
     //* Accessibility: a visual pulse on every beat during a fight.
     pub beat_cue: bool,
+    //* Parries and deaths, bottom right in play.
+    pub counter: bool,
 }
 
 impl Default for Settings {
@@ -148,6 +151,7 @@ impl Default for Settings {
             fullscreen: true,
             shake: true,
             beat_cue: false,
+            counter: true,
         }
     }
 }
@@ -255,7 +259,7 @@ impl Menus {
                 if native {
                     v.push(Item::Fullscreen);
                 }
-                v.extend([Item::Shake, Item::BeatCue]);
+                v.extend([Item::Shake, Item::BeatCue, Item::Counter]);
                 return v;
             }
         };
@@ -292,6 +296,7 @@ impl Menus {
             Item::Fullscreen => ("FULLSCREEN", on(self.settings.fullscreen)),
             Item::Shake => ("SCREEN SHAKE", on(self.settings.shake)),
             Item::BeatCue => ("BEAT CUE", on(self.settings.beat_cue)),
+            Item::Counter => ("COUNTER", on(self.settings.counter)),
         }
     }
 
@@ -632,7 +637,7 @@ impl Menus {
             Item::EngineOptions => Choice::EngineOptions,
             Item::Synth => Choice::Synth,
             Item::DebugPanels => Choice::ToggleDebug,
-            Item::Fullscreen | Item::Shake | Item::BeatCue => {
+            Item::Fullscreen | Item::Shake | Item::BeatCue | Item::Counter => {
                 self.adjust(item, 1);
                 Choice::Changed
             }
@@ -651,6 +656,7 @@ impl Menus {
             Item::Fullscreen => s.fullscreen = !s.fullscreen,
             Item::Shake => s.shake = !s.shake,
             Item::BeatCue => s.beat_cue = !s.beat_cue,
+            Item::Counter => s.counter = !s.counter,
             _ => return false,
         }
         true
@@ -1152,6 +1158,41 @@ pub fn draw_move_icon(
         }
     }
     SIDE
+}
+
+//? Blows answered and deaths on this descent, ending at `at` (bottom right): her fork
+//? and a skull, each with its number. Quiet: it is there to look at, not to read in a fight.
+pub fn draw_tally(
+    ctx: &mut Context<JourneyAction>,
+    font: &Font,
+    at: Vec2,
+    tally: &crate::save::Tally,
+) {
+    const FORK: [&[u8]; 7] = [
+        b"#...#", b"#...#", b"#...#", b".###.", b"..#..", b"..#..", b"..#..",
+    ];
+    const SKULL: [&[u8]; 7] = [
+        b".#####.", b"#######", b"#..#..#", b"#..#..#", b"###.###", b".#####.", b".#.#.#.",
+    ];
+    let mut x = at.x;
+    for (icon, n, colour) in [
+        (&SKULL, tally.deaths, TITLE_COLOUR),
+        (&FORK, tally.parries, TUNER_BLUE),
+    ] {
+        let text = n.to_string();
+        x -= Font::width(&text, 1.0);
+        font.draw(ctx, &text, Vec2::new(x, at.y - 7.0), 1.0, colour, 0.75);
+        x -= icon[0].len() as f32 + 4.0;
+        for (dy, row) in icon.iter().enumerate() {
+            for (dx, cell) in row.iter().enumerate() {
+                if *cell == b'#' {
+                    let p = Vec2::new(x + dx as f32, at.y - 7.0 + dy as f32);
+                    rect(ctx, p, Vec2::ONE, colour, 0.75);
+                }
+            }
+        }
+        x -= 10.0;
+    }
 }
 
 //? A control, shown as a keycap or a gamepad button depending on the last device.

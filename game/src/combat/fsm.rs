@@ -83,13 +83,6 @@ pub fn advance_combat_fsm(state: &mut CombatState, move_db: &MoveDatabase) -> Op
                 state.phase = CombatPhase::Recovery;
                 state.invincible = false;
             }
-            //? Dash i-frames end at half the active phase
-            if move_id == MoveId::Dash {
-                let iframe_end = data.active_frames / 2;
-                if state.frame_timer >= iframe_end {
-                    state.invincible = false;
-                }
-            }
         }
         CombatPhase::Recovery => {
             if state.frame_timer >= data.total_frames() {
@@ -219,22 +212,16 @@ mod tests {
     }
 
     #[test]
-    fn dash_has_iframes_then_loses_them() {
+    fn dash_has_iframes_to_its_end() {
         let mut state = CombatState::default();
         let db = db();
         begin_move(&mut state, MoveId::Dash, &db);
         assert_eq!(state.phase, CombatPhase::Active);
-        assert!(state.invincible);
-
-        //? Advance to half active (8/2 = 4)
-        for _ in 0..3 {
+        for _ in 0..4 {
+            assert!(state.invincible);
             advance_combat_fsm(&mut state, &db);
         }
         assert!(state.invincible);
-
-        //? Frame 4 → i-frames end
-        advance_combat_fsm(&mut state, &db);
-        assert!(!state.invincible);
 
         //? Advance to end (0 recovery → Idle)
         for _ in 0..3 {

@@ -37,6 +37,8 @@ impl Material {
 #[derive(Debug, Clone)]
 pub struct LdtkLevel {
     pub identifier: String,
+    //* Where the level lies in the LDtk world, in pixels: the floors sit one under the other.
+    pub world_y: f32,
     pub cols: usize,
     pub rows: usize,
     pub grid_size: usize,
@@ -79,6 +81,8 @@ struct ProjectJson {
 #[derive(Deserialize)]
 struct LevelJson {
     identifier: String,
+    #[serde(rename = "worldY", default)]
+    world_y: f32,
     #[serde(rename = "layerInstances")]
     layer_instances: Option<Vec<LayerJson>>,
 }
@@ -170,6 +174,7 @@ pub fn read_level(project_json: &str, level: Option<&str>) -> Result<LdtkLevel, 
 
     Ok(LdtkLevel {
         identifier: found.identifier,
+        world_y: found.world_y,
         cols: materials.c_wid,
         rows: materials.c_hei,
         grid_size: materials.grid_size,

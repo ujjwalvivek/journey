@@ -52,7 +52,7 @@ Floor 1 proves the fight and the look. The rest of the game is three kinds of wo
 | Step | What | Done when |
 | ---- | ---- | --------- |
 | 8 | The score. First pass done: [steps/08](steps/08-score.md). Each floor's music is built on the beat clock from cadence (patterns) and resonance (synthesis): hammers, bells and a drone in the floor's key, in layers that come in as a fight starts and thin out as workers fall. Parry notes land in the same key and on the grid. The synth gets what the score needs (bell partials it already has; a better drum, a bowed drone, reverb). | You play floor 1 with sound on and the fight sounds like a piece of music, not a click track |
-| 9 | Floor to floor. The way down leads into the next floor without a cut; checkpoints and floors reached are saved; CONTINUE on the title. Floors live in one LDtk world. | Finish floor 1, land in floor 2's blockout, quit, continue where you were |
+| 9 | Floor to floor. First pass done: [steps/09](steps/09-floors.md). The way down leads into the next floor without a cut; checkpoints and floors reached are saved; CONTINUE on the title. Floors live in one LDtk world. | Finish floor 1, land in floor 2's blockout, quit, continue where you were |
 | 10 | Kept and killed. The game counts the workers spared and killed per floor (nothing on screen); the score and the ending read it. | A test run that spares everyone and one that kills everyone end differently |
 
 ### The floors, one per step
@@ -62,7 +62,7 @@ Each floor adds one enemy, one move with its gear, and one material set for the 
 | Step | Floor | New |
 | ---- | ----- | --- |
 | 11 | 2. Tuning hall | Caster (molten drops to deflect), Bearer (three parries in a phrase), Dash and the greaves; lathes, rails, galleries |
-| 12 | 3. Chain shafts | Rigger (a moving anchor), drop hammers on the beat, Air dash and the longer cape; chains, shafts |
+| 12 | 3. Chain shafts | Rigger (a moving anchor), drop hammers on the beat, a new move (to decide; the air dash now comes with the greaves) and the longer cape; chains, shafts |
 | 13 | 4. Furnaces | Molten channels and steam vents, two beats layered, Down strike and the pauldron |
 | 14 | 5. Casting floor | Everything together, the floor's Warden, the great bell over the pit |
 | 15 | 6. The pit | The founder, three parts (LEVELS.md) |

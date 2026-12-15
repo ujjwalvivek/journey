@@ -41,7 +41,7 @@ const TUNER_BLUE: Rgb = rgb(158, 204, 255);
 const BOARD: Rgb = rgb(20, 18, 22);
 const FRAME: Rgb = rgb(110, 76, 42);
 
-//? The floors in order (LEVELS.md). Only finished floors can be chosen.
+//? The floors in order (LEVELS.md).
 pub const FLOOR_NAMES: [&str; 6] = [
     "THE BELL TOWER",
     "THE TUNING HALL",
@@ -73,7 +73,7 @@ pub enum Screen {
     Title,
     Pause,
     Settings { from_pause: bool },
-    //? Finished floors, to play again.
+    //? Floors reached so far, to play again.
     Floors,
     //? After the last floor there is: credits over the tower.
     End,
@@ -83,6 +83,7 @@ pub enum Screen {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Item {
+    Continue,
     Begin,
     Floors,
     Floor(u8),
@@ -107,6 +108,7 @@ enum Item {
 //? What the player chose; the game acts on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Choice {
+    Continue,
     Begin,
     OpenFloors,
     StartFloor(u8),
@@ -168,6 +170,8 @@ pub struct Menus {
     pub debug_panels: bool,
     //? How many floors are finished (saved); unlocks the floors list.
     pub finished: u8,
+    //? A descent is under way: the title offers CONTINUE first.
+    pub can_continue: bool,
     //? The last device used was a gamepad: prompts show its buttons.
     pub gamepad: bool,
     pub title_style: TitleStyle,
@@ -187,6 +191,7 @@ impl Menus {
             dev,
             debug_panels: dev,
             finished: 0,
+            can_continue: false,
             gamepad: false,
             title_style: TitleStyle::Bell,
             spin: Cell::new(0.0),
@@ -200,11 +205,32 @@ impl Menus {
         self.dev = dev;
     }
 
+    //? Floors she has finished, and the one after them, can be started from the list.
+    fn reached(&self, floor: u8) -> bool {
+        floor <= self.finished && usize::from(floor) < crate::level::FLOORS.len()
+    }
+
+    //? Back on the title from another screen: the word that opened it is chosen.
+    pub fn back_to_title_from(&mut self, screen: Screen) {
+        let word = match screen {
+            Screen::Settings { .. } => Item::Settings,
+            Screen::Floors => Item::Floors,
+            Screen::Workshop => Item::Workshop,
+            _ => Item::Begin,
+        };
+        let items = self.items(Screen::Title);
+        self.index = items.iter().position(|i| *i == word).unwrap_or(0);
+    }
+
     fn items(&self, screen: Screen) -> Vec<Item> {
         let native = cfg!(not(target_arch = "wasm32"));
         let mut items = match screen {
             Screen::Title => {
-                let mut v = vec![Item::Begin];
+                let mut v = Vec::new();
+                if self.can_continue {
+                    v.push(Item::Continue);
+                }
+                v.push(Item::Begin);
                 if self.finished > 0 {
                     v.push(Item::Floors);
                 }
@@ -245,9 +271,10 @@ impl Menus {
     fn label(&self, item: Item) -> (&'static str, Option<String>) {
         let on = |b: bool| Some(if b { "ON" } else { "OFF" }.to_string());
         match item {
+            Item::Continue => ("CONTINUE", None),
             Item::Begin => ("BEGIN", None),
             Item::Floors => ("FLOORS", None),
-            Item::Floor(n) if n < self.finished => (FLOOR_NAMES[n as usize], None),
+            Item::Floor(n) if self.reached(n) => (FLOOR_NAMES[n as usize], None),
             Item::Floor(_) => ("- - - - -", None),
             Item::Resume => ("RESUME", None),
             Item::Settings => ("SETTINGS", None),
@@ -570,7 +597,7 @@ impl Menus {
             return None;
         }
         if let Item::Floor(n) = item
-            && n >= self.finished
+            && !self.reached(n)
         {
             //? A floor not reached yet: a dull low note, nothing else.
             audio.push(AudioEvent::MenuNote(0));
@@ -578,6 +605,7 @@ impl Menus {
         }
         audio.push(AudioEvent::MenuNote(7));
         Some(match item {
+            Item::Continue => Choice::Continue,
             Item::Begin => Choice::Begin,
             Item::Floors => {
                 self.index = 0;
@@ -738,7 +766,7 @@ impl Menus {
             plate(ctx, at, *sz, selected, alpha);
             let (label, value) = self.label(*item);
             let text_y = at.y + ((PLATE_H - Font::height(1.0)) / 2.0).round();
-            let locked = matches!(item, Item::Floor(n) if *n >= self.finished);
+            let locked = matches!(item, Item::Floor(n) if !self.reached(*n));
             let colour = if locked {
                 TEXT_DIM
             } else if selected {
@@ -1026,6 +1054,111 @@ pub fn draw_boss_bar(
             }
         }
     }
+}
+
+const GREAVE_ICON: [&[u8; 14]; 14] = [
+    b"....BHH.......",
+    b"...BBBHH......",
+    b"...BBBBB......",
+    b"....bbb.......",
+    b"...SSSWW......",
+    b"...SSSWW......",
+    b"...SSSWW......",
+    b"...SSSWW......",
+    b"....SSWW......",
+    b"....SSW.......",
+    b"....BBH.......",
+    b"....SSWW......",
+    b"...SSSSSWW....",
+    b"...SSSSSSSSS..",
+];
+const HOOK_ICON: [&[u8; 14]; 14] = [
+    b".....WWW......",
+    b"....S...W.....",
+    b"....S...W.....",
+    b".....SSW......",
+    b"......SW......",
+    b"......SW......",
+    b"......SW......",
+    b"......SW......",
+    b"..W...SW......",
+    b"..WW..SW......",
+    b"..SW..SW......",
+    b"..SSW.SW......",
+    b"...SSSSW......",
+    b"....SSS.......",
+];
+
+//? A move on the HUD: its kit on a plate, `at` its bottom left corner. Out of uses, the kit
+//? goes dark and fills with colour from the bottom as it comes back; a flash when it is.
+//? A move with several uses shows a pip for each under the kit. Returns its width.
+pub fn draw_move_icon(
+    ctx: &mut Context<JourneyAction>,
+    at: Vec2,
+    mv: crate::player::Move,
+    charges: &crate::player::Charges,
+) -> f32 {
+    const SIDE: f32 = 20.0;
+    let art = match mv {
+        crate::player::Move::Hook => &HOOK_ICON,
+        _ => &GREAVE_ICON,
+    };
+    let pips = charges.max > 1;
+    let top = at - Vec2::new(0.0, SIDE + 5.0);
+    let usable = charges.ready > 0;
+    let edge = if usable { PLATE_TOP } else { FRAME };
+    rect(
+        ctx,
+        top,
+        Vec2::splat(SIDE),
+        edge,
+        if usable { 1.0 } else { 0.6 },
+    );
+    rect(ctx, top + Vec2::ONE, Vec2::splat(SIDE - 2.0), BOARD, 1.0);
+
+    let flash = (1.0 - charges.since_ready as f32 / 14.0).max(0.0);
+    let filled = if usable { 1.0 } else { charges.progress() };
+    for (y, row) in art.iter().enumerate() {
+        let lit = (art.len() - y) as f32 <= filled * art.len() as f32;
+        for (x, cell) in row.iter().enumerate() {
+            let col = match cell {
+                b'H' => TEXT_LIT,
+                b'B' => TITLE_COLOUR,
+                b'b' => FRAME,
+                b'W' => rgb(204, 216, 236),
+                b'S' => rgb(120, 130, 156),
+                _ => continue,
+            };
+            let col = if usable {
+                crate::art::canvas::mix(col, rgb(255, 255, 255), flash * 0.8)
+            } else {
+                crate::art::canvas::scale(col, if lit { 0.6 } else { 0.22 })
+            };
+            rect(
+                ctx,
+                top + Vec2::new(3.0 + x as f32, 3.0 + y as f32),
+                Vec2::ONE,
+                col,
+                1.0,
+            );
+        }
+    }
+    if pips {
+        let n = charges.max as f32;
+        let w = ((SIDE - (n - 1.0) * 2.0) / n).floor();
+        for i in 0..charges.max {
+            let p = top + Vec2::new(i as f32 * (w + 2.0) + 0.0, SIDE + 2.0);
+            rect(ctx, p, Vec2::new(w, 3.0), BOARD, 1.0);
+            let fill = match i.cmp(&charges.ready) {
+                std::cmp::Ordering::Less => 1.0,
+                std::cmp::Ordering::Equal => charges.progress(),
+                std::cmp::Ordering::Greater => 0.0,
+            };
+            let col = if i < charges.ready { TUNER_BLUE } else { CHAIN };
+            rect(ctx, p, Vec2::new((w * fill).floor(), 3.0), col, 1.0);
+        }
+    }
+    SIDE
 }
 
 //? A control, shown as a keycap or a gamepad button depending on the last device.
@@ -1346,7 +1479,10 @@ mod tests {
         let mut menus = Menus::new(false);
         menus.finished = 1;
         assert_eq!(menus.label(Item::Floor(0)).0, "THE BELL TOWER");
-        assert_eq!(menus.label(Item::Floor(1)).0, "- - - - -");
+        assert_eq!(menus.label(Item::Floor(1)).0, "THE TUNING HALL");
+        //* Not built yet.
+        menus.finished = 2;
+        assert_eq!(menus.label(Item::Floor(2)).0, "- - - - -");
     }
 
     #[test]

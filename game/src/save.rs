@@ -7,9 +7,21 @@
  *--------------------------------------------------------------------------------**/
 use crate::screens::Settings;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+//? A descent under way: where CONTINUE picks it up.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Run {
+    //* Which floor, 0 for the first.
+    pub floor: usize,
+    //? Shrines rung on it, in the order she rang them; she stands at the last.
+    pub rung: Vec<usize>,
+    //? Moves picked up on it. Those of the floors above come with the floor.
+    pub taken: Vec<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Saved {
     pub settings: Settings,
+    pub run: Option<Run>,
     //? Floors finished, in order (0 = none yet).
     pub finished: u8,
 }
@@ -17,15 +29,26 @@ pub struct Saved {
 impl Saved {
     pub fn to_text(&self) -> String {
         let s = &self.settings;
-        format!(
+        let mut text = format!(
             "master={}\nmusic={}\neffects={}\nfullscreen={}\nshake={}\nbeat_cue={}\nfinished={}\n",
             s.master, s.music, s.effects, s.fullscreen, s.shake, s.beat_cue, self.finished
-        )
+        );
+        if let Some(run) = &self.run {
+            let list = |v: &[usize]| v.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
+            text += &format!(
+                "floor={}\nrung={}\ntaken={}\n",
+                run.floor,
+                list(&run.rung),
+                list(&run.taken)
+            );
+        }
+        text
     }
 
     //? Unknown keys and bad values are skipped; what is missing keeps its default.
     pub fn from_text(text: &str) -> Self {
         let mut saved = Self::default();
+        let (mut floor, mut rung, mut taken) = (None, Vec::new(), Vec::new());
         for line in text.lines() {
             let Some((key, value)) = line.split_once('=') else {
                 continue;
@@ -33,6 +56,12 @@ impl Saved {
             let (key, value) = (key.trim(), value.trim());
             let num = || value.parse::<u8>().ok();
             let flag = || value.parse::<bool>().ok();
+            let list = || {
+                value
+                    .split(',')
+                    .filter_map(|v| v.trim().parse().ok())
+                    .collect()
+            };
             let s = &mut saved.settings;
             match key {
                 "master" => s.master = num().map_or(s.master, |v| v.min(10)),
@@ -42,9 +71,13 @@ impl Saved {
                 "shake" => s.shake = flag().unwrap_or(s.shake),
                 "beat_cue" => s.beat_cue = flag().unwrap_or(s.beat_cue),
                 "finished" => saved.finished = num().unwrap_or(0).min(6),
+                "floor" => floor = value.parse::<usize>().ok(),
+                "rung" => rung = list(),
+                "taken" => taken = list(),
                 _ => {}
             }
         }
+        saved.run = floor.map(|floor| Run { floor, rung, taken });
         saved
     }
 }
@@ -118,6 +151,12 @@ mod tests {
         saved.settings.beat_cue = true;
         saved.settings.music = 4;
         saved.finished = 1;
+        assert_eq!(Saved::from_text(&saved.to_text()), saved);
+        saved.run = Some(Run {
+            floor: 1,
+            rung: vec![0, 2],
+            taken: Vec::new(),
+        });
         assert_eq!(Saved::from_text(&saved.to_text()), saved);
     }
 

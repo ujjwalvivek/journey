@@ -13,7 +13,7 @@ A floor is one continuous place, about 10 to 15 minutes, made of three kinds of 
 Rules:
 - No doors, walls or fades between stretches. They overlap; the camera widens, narrows and leans with the space.
 - The game goes down. The camera often looks below you, so the next fight is visible early.
-- Floors connect by a fall down a shaft. The next floor loads during the fall; no loading screen.
+- Floors connect by a fall down a shaft. The next floor is painted while you play the one above and takes its place in the dark of the shaft; no loading screen (steps/09).
 - Each floor ends with its Warden.
 - Each floor has its own tempo and key.
 
@@ -23,7 +23,7 @@ Rules:
 | ----- | ----- | ------- | ------- | -------- |
 | 1. Bell tower | Open arches, wind, the great bells hanging over the drop | Run, jump, strike, parry; grapple to bells | Ringers | Grapple to staggered enemies (midway) |
 | 2. Tuning hall | Rows of bells on lathes, galleries above | Deflecting drops; breaking a Bearer | Ringers, Casters, Bearers | Dash |
-| 3. Chain shafts | Deep vertical shafts, chains, drop hammers | Swinging anchors; falling while fighting | Riggers, Ringers | Air dash |
+| 3. Chain shafts | Deep vertical shafts, chains, drop hammers | Swinging anchors; falling while fighting | Riggers, Ringers | To decide |
 | 4. Furnaces | Molten channels, steam vents, heat haze | Everything at once; two beats layered | All | Down strike off enemies |
 | 5. Casting floor | The great bell hanging over the pit | Everything, at the hardest | All, then the floor's Warden | The way down |
 | 6. The pit | Under the great bell | The founder | The founder | The end |
@@ -64,3 +64,7 @@ Chains hang in the depth of the tower behind the play space, each with something
 ## Outside the windows
 
 The view goes down with her: the city at dusk from the loft, then its feet lost in mist over wooded ridges, an aqueduct, the foundry's chimneys, and runs of molten metal outside the Warden's hall. The windows are narrow, so it is painted in big plain shapes; detailed buildings read as rubble through them.
+
+## Grapple crossings
+
+The hook holds three throws, so no crossing asks for more than three bells between two places to stand. Floor 1's three-bell crossing uses all of them.

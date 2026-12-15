@@ -35,7 +35,7 @@ use level::{Level, PlatformType};
 use level_editor::LevelEditor;
 use player::Player;
 use projectile::ProjectilePool;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 mod scene;
 mod start_sequence;
 use scene::GameScene;
@@ -57,7 +57,6 @@ fn unlock_words(m: player::Move) -> (&'static str, screens::Button, &'static str
     match m {
         Move::Hook => ("THE HOOK", Button::Grapple, "GRAPPLE"),
         Move::Dash => ("GREAVES", Button::Dash, "DASH"),
-        Move::AirDash => ("A LONGER CAPE", Button::Dash, "DASH IN THE AIR"),
         Move::DownStrike => ("THE PAULDRON", Button::DownStrike, "STRIKE DOWN"),
     }
 }
@@ -66,6 +65,7 @@ fn unlock_words(m: player::Move) -> (&'static str, screens::Button, &'static str
 fn floor_name(level_id: &str) -> Option<&'static str> {
     match level_id {
         "Floor1_BellTower" => Some("THE BELL TOWER"),
+        "Floor2_TuningHall" => Some("THE TUNING HALL"),
         _ => None,
     }
 }
@@ -242,6 +242,18 @@ pub struct JourneyGame {
     clock: beat::GameClock,
     //? The floor drawn in code (step 3); None for ASCII levels.
     world_art: Option<art::world::WorldArt>,
+    //? Other floors already painted, by floor, and the one being painted.
+    stored_art: HashMap<usize, art::world::WorldArt>,
+    #[cfg(not(target_arch = "wasm32"))]
+    painting: Option<(usize, std::thread::JoinHandle<art::world::Painted>)>,
+    //? The descent CONTINUE picks up (saved).
+    run: Option<save::Run>,
+    //? Seconds since the hatch fell open.
+    hatch_t: f32,
+    //? Between floors: from leaving one until her feet touch the next.
+    falling_in: bool,
+    //? How thick the embers are, 0 to 1; it follows her depth slowly.
+    ember_depth: f32,
     tuner: art::tuner::Tuner,
     //? Seconds of play shown, for animated art.
     art_time: f32,
@@ -330,18 +342,13 @@ impl JourneyGame {
         ctx: &mut Context<JourneyAction>,
     ) -> Option<art::world::WorldArt> {
         let source = level.materials.as_ref()?;
-        let anchors: Vec<engine::Vec2> = level
-            .grapple_nodes
-            .iter()
-            .map(|n| engine::Vec2::new(n.position.x, n.position.y - level.top))
-            .collect();
+        let painted = art::world::Painted::paint(source, Self::view());
+        Some(art::world::WorldArt::upload(painted, ctx))
+    }
+
+    fn view() -> engine::Vec2 {
         let (w, h) = Self::internal_resolution();
-        Some(art::world::WorldArt::build(
-            source,
-            &anchors,
-            engine::Vec2::new(w as f32, h as f32),
-            ctx,
-        ))
+        engine::Vec2::new(w as f32, h as f32)
     }
 
     fn dev_requested() -> bool {
@@ -376,12 +383,21 @@ impl JourneyGame {
     ) {
         use screens::{Choice, Screen};
         match choice {
-            Choice::Begin => self.state = GameState::Title { leave: Some(0.0) },
+            Choice::Begin => self.start_run(save::Run::default(), ctx),
+            Choice::Continue => {
+                let run = self.run.clone().unwrap_or_default();
+                self.start_run(run, ctx);
+            }
             Choice::OpenFloors => self.state = GameState::Floors,
-            //? Only floor 1 exists so far; every finished floor starts it.
-            Choice::StartFloor(_) => {
-                self.reset_run();
-                self.state = GameState::Title { leave: Some(0.0) };
+            Choice::StartFloor(n) => {
+                let floor = usize::from(n);
+                self.start_run(
+                    save::Run {
+                        floor,
+                        ..Default::default()
+                    },
+                    ctx,
+                );
             }
             Choice::Resume => self.state = GameState::InGame,
             Choice::OpenSettings => {
@@ -391,6 +407,7 @@ impl JourneyGame {
             }
             Choice::ToTitle => {
                 self.reset_run();
+                self.menus.index = 0;
                 self.state = GameState::Title { leave: None };
             }
             Choice::Quit => ctx.request_exit = true,
@@ -418,15 +435,15 @@ impl JourneyGame {
                         GameState::Paused
                     }
                     Screen::Settings { from_pause: false } => {
-                        self.menus.index = 1;
+                        self.menus.back_to_title_from(screen);
                         GameState::Title { leave: None }
                     }
                     Screen::Workshop => {
-                        self.menus.index = 0;
+                        self.menus.back_to_title_from(screen);
                         GameState::Title { leave: None }
                     }
                     Screen::Floors => {
-                        self.menus.index = 1;
+                        self.menus.back_to_title_from(screen);
                         GameState::Title { leave: None }
                     }
                     _ => GameState::InGame,
@@ -449,11 +466,12 @@ impl JourneyGame {
     fn save(&self) {
         save::store(&save::Saved {
             settings: self.menus.settings,
+            run: self.run.clone(),
             finished: self.menus.finished,
         });
     }
 
-    //? The moves she starts a floor with: none on floor 1 (LEVELS.md); everything in dev
+    //? The moves she starts a floor with: those of the floors above (LEVELS.md); everything in dev
     //? mode and on old ASCII levels.
     fn start_abilities(level: &Level, dev: bool) -> player::Abilities {
         let test_stretch = level
@@ -463,7 +481,227 @@ impl JourneyGame {
         if dev || level.materials.is_none() || test_stretch {
             player::Abilities::ALL
         } else {
-            player::Abilities::NONE
+            let mut moves = player::Abilities::NONE;
+            for above in (0..level.floor.unwrap_or(0)).filter_map(Level::read_floor) {
+                for e in above.entities.iter().filter(|e| e.identifier == "Unlock") {
+                    let gained = ldtk::LdtkLevel::field(e, "move");
+                    if let Some(m) = gained.as_deref().and_then(player::Move::from_name) {
+                        moves.grant(m);
+                    }
+                }
+            }
+            moves
+        }
+    }
+
+    fn build_hangings(level: &Level) -> Option<art::hangings::Hangings> {
+        let m = level.materials.as_ref()?;
+        let view = Self::view();
+        let f = art::world::BACK_PARALLAX;
+        Some(art::hangings::Hangings::new(
+            f * m.cols as f32 * 16.0 + (1.0 - f) * view.x,
+            f * m.rows as f32 * 16.0 + (1.0 - f) * view.y,
+            f,
+            7 + level.floor.unwrap_or(0) as u32,
+        ))
+    }
+
+    //? Start or pick up a descent: her floor, shrines and moves as they were, then the
+    //? title fades into play.
+    fn start_run(&mut self, run: save::Run, ctx: &mut Context<JourneyAction>) {
+        let floor = run.floor.min(level::FLOORS.len() - 1);
+        //* A test stretch or an edited level has no floor: BEGIN starts it as it is.
+        if self.level.floor.is_some_and(|f| f != floor) {
+            self.load_floor(floor, ctx);
+        }
+        self.reset_run();
+        if self.level.floor.is_some() {
+            for i in run.taken {
+                if let Some((_, mv)) = self.level.unlocks.get(i) {
+                    self.player.abilities.grant(*mv);
+                    self.collected.push(i);
+                }
+            }
+            self.rung = run.rung;
+            self.rung.retain(|i| *i < self.level.bells.len());
+            self.checkpoint = self.rung.last().copied();
+            if self.checkpoint.is_some() {
+                let at = self.respawn_point();
+                self.player.respawn(at);
+                self.look_at(at, ctx);
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        self.paint_next(ctx);
+        self.state = GameState::Title { leave: Some(0.0) };
+    }
+
+    fn look_at(&mut self, at: engine::Vec2, ctx: &Context<JourneyAction>) {
+        let x = at.x - ctx.screen_width / 2.0;
+        let y = at.y - ctx.screen_height / 2.0;
+        self.camera_x = self.level.clamp_camera_x(x, ctx.screen_width);
+        self.camera_y = self.level.clamp_camera_y(y, ctx.screen_height);
+        self.prev_camera_x = self.camera_x;
+        self.prev_camera_y = self.camera_y;
+    }
+
+    //? Put another floor in place of this one, where it lies in the LDtk world: nothing
+    //? else has to move. Her position and the camera are left alone.
+    fn load_floor(&mut self, floor: usize, ctx: &mut Context<JourneyAction>) {
+        let Some(source) = Level::read_floor(floor) else {
+            return;
+        };
+        let old_y = self.level.materials.as_ref().map_or(0.0, |m| m.world_y);
+        let top = self.level.top + source.world_y - old_y;
+        let art = self.take_art(floor, &source, ctx);
+        if let (Some(old), Some(f)) = (self.world_art.replace(art), self.level.floor) {
+            self.stored_art.insert(f, old);
+        }
+        self.level.reload_from_ldtk(source, ctx.screen_height);
+        self.level.shift(top - self.level.top);
+        self.enemies = Self::build_enemies(&self.level);
+        self.great_bells = Self::build_great_bells(&self.level);
+        self.hangings = Self::build_hangings(&self.level);
+        self.anchor_swing = vec![(0.0, 0.0); self.level.grapple_nodes.len()];
+        self.projectiles = ProjectilePool::new();
+        self.player.grapple_target = None;
+        self.player.grapple_chain = None;
+        self.player.last_anchor = None;
+        self.collected.clear();
+        self.rung.clear();
+        self.checkpoint = None;
+        self.test_start = None;
+        log::debug!("floor {} in place, top at {top}", floor + 1);
+    }
+
+    //? A floor's art: painted before, being painted, or painted now.
+    fn take_art(
+        &mut self,
+        floor: usize,
+        source: &ldtk::LdtkLevel,
+        ctx: &mut Context<JourneyAction>,
+    ) -> art::world::WorldArt {
+        if let Some(art) = self.stored_art.remove(&floor) {
+            return art;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some((_, job)) = self.painting.take_if(|(f, _)| *f == floor)
+            && let Ok(painted) = job.join()
+        {
+            return art::world::WorldArt::upload(painted, ctx);
+        }
+        log::debug!("floor {} painted on the spot", floor + 1);
+        art::world::WorldArt::upload(art::world::Painted::paint(source, Self::view()), ctx)
+    }
+
+    //? Have the next floor painted before she gets there: on a thread of its own, or on the
+    //? web, which has none, all at once when a run starts.
+    fn paint_next(&mut self, ctx: &mut Context<JourneyAction>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self
+            .painting
+            .as_ref()
+            .is_some_and(|(_, job)| job.is_finished())
+            && let Some((floor, job)) = self.painting.take()
+            && let Ok(painted) = job.join()
+        {
+            let started = instant::Instant::now();
+            let art = art::world::WorldArt::upload(painted, ctx);
+            self.stored_art.insert(floor, art);
+            log::debug!(
+                "floor {} painted ahead, handed over in {:?}",
+                floor + 1,
+                started.elapsed()
+            );
+        }
+        let Some(next) = self.level.floor.map(|f| f + 1) else {
+            return;
+        };
+        if self.stored_art.contains_key(&next) {
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.painting.is_none()
+            && let Some(source) = Level::read_floor(next)
+        {
+            let view = Self::view();
+            let job = std::thread::spawn(move || art::world::Painted::paint(&source, view));
+            self.painting = Some((next, job));
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(source) = Level::read_floor(next) {
+            let painted = art::world::Painted::paint(&source, Self::view());
+            let art = art::world::WorldArt::upload(painted, ctx);
+            self.stored_art.insert(next, art);
+        }
+    }
+
+    fn build_enemies(level: &Level) -> Vec<Enemy> {
+        //? JOURNEY_EMPTY=1: nobody home, to look at a floor or test the way down.
+        #[cfg(not(target_arch = "wasm32"))]
+        if std::env::var_os("JOURNEY_EMPTY").is_some() {
+            return Vec::new();
+        }
+        let spawn = |&(pos, kind): &(engine::Vec2, enemy::EnemyType)| {
+            let mut enemy = Enemy::new(pos, kind);
+            enemy.bind_to_platform(level.all_aabbs());
+            enemy
+        };
+        level.enemy_spawns.iter().map(spawn).collect()
+    }
+
+    //? Remember where she has got to. Test stretches are not part of a descent.
+    fn record_run(&mut self) {
+        if let Some(floor) = self.level.floor {
+            self.run = Some(save::Run {
+                floor,
+                rung: self.rung.clone(),
+                taken: self.collected.clone(),
+            });
+            self.menus.can_continue = true;
+            self.save();
+        }
+    }
+
+    //? The hatch, and the fall to the next floor. The floors change over once the whole
+    //? view is in the dark between them.
+    fn descend(&mut self, warden_standing: bool, ctx: &mut Context<JourneyAction>) {
+        let next = self.level.floor.map(|f| f + 1);
+        let next = next.filter(|n| *n < level::FLOORS.len());
+        if let (Some(hatch), Some(_)) = (self.level.hatch, next)
+            && hatch.open == warden_standing
+        {
+            self.level.set_hatch(!warden_standing);
+            if !warden_standing {
+                self.hatch_t = 0.0;
+                self.pending_game_audio.push(AudioEvent::Strike);
+                self.pending_game_audio.push(AudioEvent::ParryNote(0));
+            }
+        }
+
+        let her = self.player.position();
+        if let Some((left, right)) = self.level.shaft_at(her.y) {
+            //* Further from the walls than a tick's dash takes her, or she would end up standing
+            //* on the lip where the next roof begins.
+            let half = config::PLAYER_WIDTH / 2.0 + config::DASH_SPEED / 60.0 + 1.0;
+            self.player.entity.position.x = her.x.clamp(left + half, right - half);
+        }
+        if let Some(next) = next
+            && her.y > self.level.bottom()
+            && self.camera_y > self.level.bottom()
+        {
+            self.menus.finished = self.menus.finished.max(next as u8);
+            self.load_floor(next, ctx);
+            self.falling_in = true;
+            self.record_run();
+        }
+        if self.falling_in && self.player.entity.is_grounded {
+            self.falling_in = false;
+            self.floor_title_t = Some(0.0);
+            self.pending_game_audio.push(AudioEvent::Strike);
+            if self.menus.settings.shake {
+                ctx.trigger_shake(6.0, 0.3);
+            }
         }
     }
 
@@ -534,16 +772,7 @@ impl JourneyGame {
         );
         self.prev_camera_x = self.camera_x;
         self.prev_camera_y = self.camera_y;
-        let mut enemies: Vec<Enemy> = self
-            .level
-            .enemy_spawns
-            .iter()
-            .map(|&(pos, etype)| Enemy::new(pos, etype))
-            .collect();
-        for enemy in &mut enemies {
-            enemy.bind_to_platform(self.level.all_aabbs());
-        }
-        self.enemies = enemies;
+        self.enemies = Self::build_enemies(&self.level);
         self.great_bells = Self::build_great_bells(&self.level);
     }
 
@@ -728,23 +957,19 @@ impl GameApp for JourneyGame {
         input::setup_default_bindings(&mut ctx.input);
 
         //? Create level with infinite generation
-        let level = Level::new(ctx.screen_width, ctx.screen_height);
+        //? The floor a saved descent is on, so CONTINUE is there at once. Scripts start at the top.
+        let saved = save::load();
+        let floor = saved.run.as_ref().map_or(0, |r| r.floor);
+        let floor = if Self::autoplay_requested() && std::env::var_os("JOURNEY_TITLE").is_none() {
+            0
+        } else {
+            floor
+        };
+        let level = Level::load(ctx.screen_width, ctx.screen_height, floor);
         let world_art = Self::build_world_art(&level, ctx);
         let great_bells = Self::build_great_bells(&level);
-        let hangings = level.materials.as_ref().map(|m| {
-            let (w, h) = Self::internal_resolution();
-            let f = art::world::BACK_PARALLAX;
-            let lw = m.cols as f32 * 16.0;
-            let lh = m.rows as f32 * 16.0;
-            art::hangings::Hangings::new(
-                f * lw + (1.0 - f) * w as f32,
-                f * lh + (1.0 - f) * h as f32,
-                f,
-                7,
-            )
-        });
+        let hangings = Self::build_hangings(&level);
         let anchor_swing = vec![(0.0, 0.0); level.grapple_nodes.len()];
-        let saved = save::load();
         Self::apply_settings(&saved.settings, ctx);
 
         //? Initialize player with animations
@@ -755,14 +980,7 @@ impl GameApp for JourneyGame {
         player.abilities = Self::start_abilities(&level, Self::dev_requested());
 
         //? Spawn enemies from level data and bind each to its platform.
-        let mut enemies: Vec<Enemy> = level
-            .enemy_spawns
-            .iter()
-            .map(|&(pos, etype)| Enemy::new(pos, etype))
-            .collect();
-        for enemy in &mut enemies {
-            enemy.bind_to_platform(level.all_aabbs());
-        }
+        let enemies = Self::build_enemies(&level);
 
         //? Derive initial camera position directly from spawn so there is no lerp on frame 1.
         let init_camera_x = (start_pos.x - ctx.screen_width / 2.0).max(0.0);
@@ -793,6 +1011,13 @@ impl GameApp for JourneyGame {
             cached_frame_time_ms: 0.0,
             clock: beat::GameClock::new(config::DEFAULT_BPM),
             world_art,
+            stored_art: HashMap::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            painting: None,
+            run: saved.run.clone(),
+            hatch_t: art::shaft::HATCH_SECONDS,
+            falling_in: false,
+            ember_depth: 0.0,
             tuner: art::tuner::Tuner::new(),
             art_time: 0.0,
             menu_time: 0.0,
@@ -804,6 +1029,7 @@ impl GameApp for JourneyGame {
                 let mut m = screens::Menus::new(Self::dev_requested());
                 m.settings = saved.settings;
                 m.finished = saved.finished;
+                m.can_continue = saved.run.is_some();
                 m.title_style = art::title::TitleStyle::from_env();
                 m
             },
@@ -931,21 +1157,23 @@ impl GameApp for JourneyGame {
             return;
         }
 
-        //? Without the hook there is nothing to grapple.
-        if !self.player.abilities.hook {
+        //? Without the hook, or with no throw left, there is nothing to grapple.
+        let can_throw = self.player.abilities.hook && self.player.grapple_charges.ready > 0;
+        let on_the_hook = matches!(
+            self.player.state,
+            crate::player::PlayerState::GrapplePull
+                | crate::player::PlayerState::GrappleSlingshot
+                | crate::player::PlayerState::ChainHang
+        );
+        if !can_throw && !on_the_hook {
             self.player.grapple_target = None;
+            self.player.grapple_chain = None;
+            self.player.grapple_is_enemy_target = false;
         }
         //? Update grapple target: nearest node OR staggered enemy.
         //? Staggered enemies in reach take priority over static nodes.
         //? Skip during GrapplePull/Slingshot, the target is locked when the pull begins.
-        if self.player.abilities.hook
-            && !matches!(
-                self.player.state,
-                crate::player::PlayerState::GrapplePull
-                    | crate::player::PlayerState::GrappleSlingshot
-                    | crate::player::PlayerState::ChainHang
-            )
-        {
+        if can_throw && !on_the_hook {
             let player_pos = self.player.position();
             let range = config::GRAPPLE_DETECT_RANGE;
 
@@ -1006,7 +1234,7 @@ impl GameApp for JourneyGame {
         }
 
         //? Workers' bodies block her, except while staggered (so the grapple can pass her
-        //? through one) and while the grapple is carrying her.
+        //? through one) and while the grapple is carrying her. A dash goes through them.
         if !self.player.is_dead
             && !matches!(
                 self.player.state,
@@ -1014,6 +1242,12 @@ impl GameApp for JourneyGame {
             )
         {
             let prev_x = self.player.prev_position().x;
+            let dashing = matches!(
+                self.player.state,
+                player::PlayerState::Dash | player::PlayerState::AirDash
+            );
+            let phasing = self.player.phase_timer > 0;
+            let mut inside = false;
             for enemy in self.enemies.iter().filter(|e| {
                 e.in_fight()
                     && e.is_alive()
@@ -1025,12 +1259,29 @@ impl GameApp for JourneyGame {
                 } else {
                     20.0
                 };
-                entity::push_out_of_body(
-                    &mut self.player.entity,
-                    prev_x,
-                    enemy.entity.position,
-                    engine::Vec2::new(width, enemy.entity.pushbox_size.y),
-                );
+                let body = enemy.entity.position;
+                let size = engine::Vec2::new(width, enemy.entity.pushbox_size.y);
+                if dashing {
+                    continue;
+                } else if phasing {
+                    inside |= entity::slide_out_of_body(
+                        &mut self.player.entity,
+                        body,
+                        size,
+                        self.player.dash_direction,
+                        config::PHASE_SLIDE,
+                        self.level.solid_aabbs(),
+                    );
+                } else {
+                    entity::push_out_of_body(&mut self.player.entity, prev_x, body, size);
+                }
+            }
+            if !dashing {
+                self.player.phase_timer = if inside {
+                    self.player.phase_timer.saturating_sub(1)
+                } else {
+                    0
+                };
             }
         }
 
@@ -1079,7 +1330,10 @@ impl GameApp for JourneyGame {
         }
 
         //? An enter_death() here starts the normal death -> respawn timer pipeline.
-        if !self.player.is_dead && self.player.position().y > self.level.death_y_threshold {
+        if !self.player.is_dead
+            && self.level.hatch.is_none()
+            && self.player.position().y > self.level.death_y_threshold
+        {
             self.player.enter_death();
             self.death_respawn_timer = config::scale_ticks(60, fixed_time.tick_rate()) as u32;
         }
@@ -1090,15 +1344,7 @@ impl GameApp for JourneyGame {
                 self.death_respawn_timer -= 1;
             } else {
                 self.player.respawn(self.respawn_point());
-                self.enemies = self
-                    .level
-                    .enemy_spawns
-                    .iter()
-                    .map(|&(pos, etype)| Enemy::new(pos, etype))
-                    .collect();
-                for enemy in &mut self.enemies {
-                    enemy.bind_to_platform(self.level.all_aabbs());
-                }
+                self.enemies = Self::build_enemies(&self.level);
                 self.great_bells = Self::build_great_bells(&self.level);
                 self.projectiles = ProjectilePool::new();
             }
@@ -1471,7 +1717,8 @@ impl GameApp for JourneyGame {
         }
 
         //? Hit detection: enemies → player (1-hit kill, respects i-frames)
-        if !self.player.entity.combat.invincible {
+        let untouchable = self.player.entity.combat.invincible || self.player.phase_timer > 0;
+        if !untouchable {
             for enemy in &mut self.enemies {
                 if !enemy.is_alive() {
                     continue;
@@ -1516,9 +1763,7 @@ impl GameApp for JourneyGame {
             self.pending_game_audio.push(AudioEvent::Stagger);
         }
 
-        if self.projectiles.check_player_hit(&self.player.entity)
-            && !self.player.entity.combat.invincible
-        {
+        if self.projectiles.check_player_hit(&self.player.entity) && !untouchable {
             self.player.enter_death();
             self.death_respawn_timer = config::scale_ticks(60, fixed_time.tick_rate()) as u32;
         }
@@ -1534,6 +1779,7 @@ impl GameApp for JourneyGame {
             self.pending_game_audio.push(ev);
         }
 
+        let mut progress = false;
         //? Shrines: walking past one rings it; it is where she comes back from now on.
         for (i, (bell, floor)) in self
             .level
@@ -1550,6 +1796,7 @@ impl GameApp for JourneyGame {
             {
                 self.rung.push(i);
                 self.checkpoint = Some(i);
+                progress = true;
                 self.pending_game_audio.push(AudioEvent::ParryNote(5));
                 self.pending_game_audio.push(AudioEvent::MenuNote(2));
             }
@@ -1560,6 +1807,7 @@ impl GameApp for JourneyGame {
         for (i, (at, mv)) in self.level.unlocks.iter().enumerate() {
             if !self.collected.contains(&i) && (*at - feet).length() < 14.0 {
                 self.collected.push(i);
+                progress = true;
                 self.player.abilities.grant(*mv);
                 self.unlock_stamp = Some((*mv, 0.0));
                 self.pending_game_audio.push(AudioEvent::MenuNote(4));
@@ -1567,18 +1815,27 @@ impl GameApp for JourneyGame {
             }
         }
 
-        //? The way down: reaching the exit finishes the floor. Floor 1 is the last one built.
+        if progress {
+            self.record_run();
+        }
+
         //? The way down opens once the floor's Warden is beaten.
         let warden_standing = self
             .enemies
             .iter()
             .any(|e| e.enemy_type == enemy::EnemyType::Warden && e.is_alive());
+        self.descend(warden_standing, ctx);
+        //? The last floor built has no shaft yet: reaching its exit ends the descent.
         if self.level.materials.is_some()
+            && self.level.hatch.is_none()
             && !self.player.is_dead
             && !warden_standing
             && (self.player.position() - self.level.exit_spawn).length() < 16.0
         {
-            self.menus.finished = self.menus.finished.max(1);
+            let done = self.level.floor.map_or(0, |f| f as u8 + 1);
+            self.menus.finished = self.menus.finished.max(done);
+            self.run = None;
+            self.menus.can_continue = false;
             self.save();
             self.menus.index = 0;
             self.menus.ignore_held_stick();
@@ -1634,7 +1891,15 @@ impl GameApp for JourneyGame {
         }
 
         self.camera_x = self.level.clamp_camera_x(self.camera_x, ctx.screen_width);
-        self.camera_y = self.level.clamp_camera_y(self.camera_y, ctx.screen_height);
+        //? In a shaft the view follows her past the floor's last row, and in from above.
+        let below = self
+            .level
+            .hatch
+            .is_some_and(|h| player_pos.y > h.aabb.max().y);
+        let above = self.level.mouth.is_some() && self.camera_y < self.level.top;
+        if !below && !above {
+            self.camera_y = self.level.clamp_camera_y(self.camera_y, ctx.screen_height);
+        }
     }
 
     fn update(&mut self, ctx: &mut Context<JourneyAction>) {
@@ -1652,6 +1917,12 @@ impl GameApp for JourneyGame {
         self.menus.gamepad = self.using_gamepad;
         if self.state == GameState::InGame {
             self.art_time += ctx.delta_time;
+            self.hatch_t = (self.hatch_t + ctx.delta_time).min(art::shaft::HATCH_SECONDS);
+            let rows = (self.level.bottom() - self.level.top).max(1.0);
+            let depth = ((self.camera_y - self.level.top) / rows).clamp(0.0, 1.0);
+            self.ember_depth += (depth - self.ember_depth) * (ctx.delta_time * 0.8).min(1.0);
+            #[cfg(not(target_arch = "wasm32"))]
+            self.paint_next(ctx);
             if let Some(t) = &mut self.floor_title_t {
                 *t += ctx.delta_time;
                 if *t > FLOOR_TITLE_SECONDS {
@@ -1880,7 +2151,10 @@ impl GameApp for JourneyGame {
         //? Update player (input gathering, visual state, animation, no physics)
         self.player.update(ctx);
 
-        if !self.player.is_dead && self.player.position().y > self.level.death_y_threshold {
+        if !self.player.is_dead
+            && self.level.hatch.is_none()
+            && self.player.position().y > self.level.death_y_threshold
+        {
             self.player.respawn(self.respawn_point());
         }
 
@@ -1963,6 +2237,23 @@ impl GameApp for JourneyGame {
             art.glow(ctx, at, 22.0, [r, g, b, pulse]);
         }
 
+        //? Her moves with a recharge, bottom left: only the ones she has.
+        if self.state == GameState::InGame && !self.player.is_dead {
+            let has = self.player.abilities;
+            let held = [
+                (has.dash, player::Move::Dash, self.player.dash_charge),
+                (has.hook, player::Move::Hook, self.player.grapple_charges),
+            ];
+            let mut x = 10.0;
+            for (_, mv, charges) in held.into_iter().filter(|h| h.0) {
+                let at = engine::Vec2::new(
+                    ctx.camera_offset_x + x,
+                    ctx.camera_offset_y + ctx.screen_height - 10.0,
+                );
+                x += screens::draw_move_icon(ctx, at, mv, &charges) + 4.0;
+            }
+        }
+
         //? The Warden's bar, once it is fighting: a plate for each blow it can still take.
         if self.state == GameState::InGame
             && let Some(w) = self.enemies.iter().find(|e| {
@@ -1979,7 +2270,11 @@ impl GameApp for JourneyGame {
                 &self.font,
                 engine::Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y),
                 engine::Vec2::new(ctx.screen_width, ctx.screen_height),
-                "THE TOWER WARDEN",
+                if self.level.floor == Some(1) {
+                    "THE HALL WARDEN"
+                } else {
+                    "THE TOWER WARDEN"
+                },
                 enemy::WARDEN_BLOWS.saturating_sub(w.cracks),
                 enemy::WARDEN_BLOWS,
                 1.0,
@@ -2107,10 +2402,28 @@ impl GameApp for JourneyGame {
                         .collect::<Vec<_>>(),
                     grapple_target: self.player.grapple_target,
                     rung: &self.rung,
-                    exit: self.level.exit_spawn,
+                    //* Down in the shaft, if there is one.
+                    exit: self.level.hatch.map_or(self.level.exit_spawn, |h| {
+                        h.aabb.center + engine::Vec2::new(0.0, 22.0)
+                    }),
                     time: self.art_time,
+                    embers: self.ember_depth,
                 },
             );
+            art::shaft::draw(
+                ctx,
+                &self.level,
+                engine::Vec2::new(cam_left, cam_top),
+                engine::Vec2::new(ctx.screen_width, ctx.screen_height),
+            );
+            if let Some(hatch) = &self.level.hatch {
+                let open = if hatch.open {
+                    self.hatch_t / art::shaft::HATCH_SECONDS
+                } else {
+                    0.0
+                };
+                art::shaft::draw_hatch(ctx, hatch, open);
+            }
         } else {
             for platform in &self.level.platforms {
                 let pos = platform.aabb.top_left();
@@ -2187,7 +2500,9 @@ impl GameApp for JourneyGame {
             let top = self.level.top;
             let solid = |p: engine::Vec2| {
                 let (cx, cy) = ((p.x / 16.0).floor(), ((p.y - top) / 16.0).floor());
-                cx >= 0.0 && cy >= 0.0 && m.material_at(cx as usize, cy as usize).is_some()
+                let wall =
+                    cx >= 0.0 && cy >= 0.0 && m.material_at(cx as usize, cy as usize).is_some();
+                wall || self.level.dark(p.y) > 0.3
             };
             h.draw(
                 ctx,
@@ -2335,7 +2650,7 @@ impl GameApp for JourneyGame {
                     player_state: self.player.state,
                     wall_left: self.player.entity.touching_wall_left,
                     wall_right: self.player.entity.touching_wall_right,
-                    dash_cooldown: self.player.dash_cooldown_timer,
+                    dash_cooldown: self.player.dash_charge,
                     has_air_dashed: self.player.has_air_dashed(),
                     wall_grab_timer: self.player.wall_grab_timer(),
                     grapple_target: self.player.grapple_target,

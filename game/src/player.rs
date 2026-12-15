@@ -60,9 +60,61 @@ struct CombatInputSnapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Abilities {
     pub hook: bool,
+    //? On the ground, and once in the air before she lands or touches a wall.
     pub dash: bool,
-    pub air_dash: bool,
     pub down_strike: bool,
+}
+
+//? The uses of a move she holds, coming back one at a time.
+#[derive(Debug, Clone, Copy)]
+pub struct Charges {
+    pub ready: u8,
+    pub max: u8,
+    recharge: u16,
+    left: u16,
+    //? Ticks since the last one came back, for the HUD's flash.
+    pub since_ready: u16,
+}
+
+impl Charges {
+    pub fn new(max: u8, recharge: u16) -> Self {
+        Self {
+            ready: max,
+            max,
+            recharge,
+            left: 0,
+            since_ready: u16::MAX,
+        }
+    }
+
+    pub fn spend(&mut self) {
+        if self.ready == self.max {
+            self.left = self.recharge;
+        }
+        self.ready = self.ready.saturating_sub(1);
+    }
+
+    pub fn tick(&mut self) {
+        self.since_ready = self.since_ready.saturating_add(1);
+        if self.ready == self.max {
+            return;
+        }
+        self.left = self.left.saturating_sub(1);
+        if self.left == 0 {
+            self.ready += 1;
+            self.since_ready = 0;
+            self.left = self.recharge;
+        }
+    }
+
+    //? How far the next one has come back, 0 to 1.
+    pub fn progress(&self) -> f32 {
+        if self.ready == self.max {
+            1.0
+        } else {
+            1.0 - self.left as f32 / self.recharge.max(1) as f32
+        }
+    }
 }
 
 //? A move gained from an Unlock in a level.
@@ -70,7 +122,6 @@ pub struct Abilities {
 pub enum Move {
     Hook,
     Dash,
-    AirDash,
     DownStrike,
 }
 
@@ -79,7 +130,6 @@ impl Move {
         match name {
             "Hook" => Some(Self::Hook),
             "Dash" => Some(Self::Dash),
-            "AirDash" => Some(Self::AirDash),
             "DownStrike" => Some(Self::DownStrike),
             _ => None,
         }
@@ -91,7 +141,6 @@ impl Abilities {
         match m {
             Move::Hook => self.hook = true,
             Move::Dash => self.dash = true,
-            Move::AirDash => self.air_dash = true,
             Move::DownStrike => self.down_strike = true,
         }
     }
@@ -99,13 +148,11 @@ impl Abilities {
     pub const ALL: Self = Self {
         hook: true,
         dash: true,
-        air_dash: true,
         down_strike: true,
     };
     pub const NONE: Self = Self {
         hook: false,
         dash: false,
-        air_dash: false,
         down_strike: false,
     };
 }
@@ -130,9 +177,13 @@ pub struct Player {
     //? None once spent, or if jump was never pressed.
     tick_jump_was_pressed: Option<u64>,
     tick_left_grounded: u64,
-    pub dash_cooldown_timer: u16,
+    pub dash_charge: Charges,
+    pub grapple_charges: Charges,
     has_air_dashed: bool,
-    dash_direction: f32,
+    //? Workers' bodies and blows pass through her while this runs: held up by a dash, then
+    //? counting down while she slides clear of a body she ended in.
+    pub phase_timer: u16,
+    pub dash_direction: f32,
     wall_grab_timer: u16,
     wall_direction: f32,
     wall_jump_lock_timer: u16,
@@ -201,8 +252,10 @@ impl Player {
             coyote_usable: false,
             tick_jump_was_pressed: None,
             tick_left_grounded: 0,
-            dash_cooldown_timer: 0,
+            dash_charge: Charges::new(1, DASH_COOLDOWN_TICKS),
+            grapple_charges: Charges::new(GRAPPLE_CHARGES, GRAPPLE_RECHARGE_TICKS),
             has_air_dashed: false,
+            phase_timer: 0,
             dash_direction: 0.0,
             wall_grab_timer: 0,
             wall_direction: 0.0,
@@ -380,7 +433,7 @@ impl Player {
     }
 
     fn can_dash(&self) -> bool {
-        if self.dash_cooldown_timer > 0 {
+        if self.dash_charge.ready == 0 {
             return false;
         }
         if !self.entity.is_grounded && self.has_air_dashed {
@@ -394,7 +447,8 @@ impl Player {
 
     fn enter_dash(&mut self) {
         self.dash_direction = if self.entity.facing_right { 1.0 } else { -1.0 };
-        self.dash_cooldown_timer = config::scale_ticks(DASH_COOLDOWN_TICKS, self.tick_rate);
+        self.dash_charge.spend();
+        self.phase_timer = config::scale_ticks(PHASE_TICKS, self.tick_rate);
 
         let is_air = !self.entity.is_grounded;
         if is_air {
@@ -478,8 +532,10 @@ impl Player {
         self.buffered_jump_usable = false;
         self.coyote_usable = false;
         self.state = PlayerState::Idle;
-        self.dash_cooldown_timer = 0;
+        self.dash_charge = Charges::new(1, DASH_COOLDOWN_TICKS);
+        self.grapple_charges = Charges::new(GRAPPLE_CHARGES, GRAPPLE_RECHARGE_TICKS);
         self.has_air_dashed = false;
+        self.phase_timer = 0;
         self.wall_jump_lock_timer = 0;
         self.wall_grab_timer = 0;
         self.wall_detach_timer = 0;
@@ -562,7 +618,8 @@ impl Player {
         //? Save position for render interpolation (before any physics this step)
         self.prev_position = self.entity.position;
 
-        self.dash_cooldown_timer = self.dash_cooldown_timer.saturating_sub(1);
+        self.dash_charge.tick();
+        self.grapple_charges.tick();
         self.wall_jump_lock_timer = self.wall_jump_lock_timer.saturating_sub(1);
         self.drop_through_timer = self.drop_through_timer.saturating_sub(1);
         self.wall_detach_cooldown = self.wall_detach_cooldown.saturating_sub(1);
@@ -788,12 +845,7 @@ impl Player {
             self.input_buffer.push(move_id, tick);
             self.last_attack_press = Some(tick);
         }
-        let dash_allowed = if self.entity.is_grounded {
-            self.abilities.dash
-        } else {
-            self.abilities.air_dash
-        };
-        if self.combat_snapshot.dash_pressed && dash_allowed && self.can_dash() {
+        if self.combat_snapshot.dash_pressed && self.abilities.dash && self.can_dash() {
             self.input_buffer.push(MoveId::Dash, tick);
         }
         if self.combat_snapshot.block_pressed {
@@ -853,7 +905,10 @@ impl Player {
             }
             MoveId::Grapple => {
                 //?Requires a valid target (populated in lib.rs each tick)
-                if let Some(target) = self.grapple_target {
+                if let Some(target) = self.grapple_target
+                    && self.grapple_charges.ready > 0
+                {
+                    self.grapple_charges.spend();
                     let diff = target - self.entity.position;
                     let dist = diff.length();
                     self.grapple_launch_dir = if dist > 0.001 {
@@ -884,6 +939,10 @@ impl Player {
                 CombatPhase::Idle => {
                     entity::despawn_hitbox(&mut self.entity);
                     self.entity.hit_landed = false;
+                    //? Dashed off an edge: the time to jump starts when the dash ends.
+                    if self.state == PlayerState::Dash && !self.entity.is_grounded {
+                        self.tick_left_grounded = tick;
+                    }
                     self.state = if self.entity.is_grounded {
                         PlayerState::Idle
                     } else {
@@ -1099,6 +1158,8 @@ impl Player {
             && self.entity.velocity.y >= 0.0
             && (self.entity.touching_wall_left || self.entity.touching_wall_right)
             && self.wall_detach_cooldown == 0
+            //? Not the side of the ledge she just ran off: that would eat her late jump.
+            && !self.can_use_coyote()
             && matches!(self.state, PlayerState::Jump | PlayerState::Fall)
         {
             self.enter_wall_grab();
@@ -1309,5 +1370,95 @@ mod tests {
             assert!(p.velocity().y >= 0.0, "jumped at tick {tick}");
         }
         assert!(p.is_grounded());
+    }
+
+    //? Goes right off a ledge whose side is a wall, from `start_x` with the stick at `stick`,
+    //? and presses jump `late` ticks after leaving it. True if she jumps.
+    fn late_jump(start_x: f32, stick: f32, late: u64, dash: bool) -> bool {
+        let ledge = AABB::new(Vec2::new(100.0, 300.0), Vec2::new(200.0, 200.0));
+        let config = PhysicsConfig::default();
+        let mut p = Player::new(Vec2::new(start_x, 188.0));
+        let mut left = None;
+        for tick in 1..200 {
+            //* Settle first, then run.
+            p.frame_input.move_x = if tick > 10 { stick } else { 0.0 };
+            p.combat_snapshot.dash_pressed = dash && p.position().x > 185.0 && left.is_none();
+            if left.is_some_and(|t| tick == t + late) {
+                p.frame_input.jump_held = true;
+                p.jump_to_consume = true;
+                p.tick_jump_was_pressed = Some(tick - 1);
+            }
+            p.fixed_update(1.0 / 60.0, tick, 60, &[ledge], &[], &[ledge], &config);
+            //* A full jump: one off the wall's side is weaker (448).
+            if p.velocity().y < -500.0 {
+                return true;
+            }
+            if left.is_none() && tick > 10 && !p.is_grounded() && p.state != PlayerState::Dash {
+                left = Some(tick);
+            }
+        }
+        false
+    }
+
+    //? At a run she clears an edge by 0 to 5 px, depending on where she set off from.
+    #[test]
+    fn a_jump_just_after_the_edge_still_counts() {
+        for step in 0..10 {
+            let x = 120.0 + step as f32 * 0.5;
+            for late in 1..=COYOTE_TICKS as u64 {
+                for stick in [0.2, 0.4, 1.0] {
+                    assert!(
+                        late_jump(x, stick, late, false),
+                        "{x}, {stick}, {late} late"
+                    );
+                }
+                assert!(
+                    late_jump(x, 1.0, late, true),
+                    "dashing from {x}, {late} late"
+                );
+            }
+            assert!(!late_jump(x, 1.0, COYOTE_TICKS as u64 + 2, false));
+        }
+    }
+
+    #[test]
+    fn throws_come_back_one_at_a_time() {
+        let mut c = Charges::new(3, 10);
+        for _ in 0..3 {
+            c.spend();
+            c.tick();
+        }
+        assert_eq!(c.ready, 0);
+        let mut back = Vec::new();
+        for tick in 4..60 {
+            let before = c.ready;
+            c.tick();
+            if c.ready > before {
+                back.push(tick);
+            }
+        }
+        //* Spending more while one is coming back does not set it back.
+        assert_eq!(back, [10, 20, 30]);
+        assert_eq!(c.progress(), 1.0);
+    }
+
+    #[test]
+    fn one_dash_in_the_air_until_she_lands() {
+        let floor = AABB::new(Vec2::new(500.0, 208.0), Vec2::new(1000.0, 16.0));
+        let config = PhysicsConfig::default();
+        let mut p = Player::new(Vec2::new(100.0, 188.0));
+        let mut dashes = 0;
+        for tick in 1..60 {
+            p.frame_input.jump_held = true;
+            p.jump_to_consume = tick == 10;
+            p.combat_snapshot.dash_pressed = tick > 14;
+            let before = p.state;
+            p.fixed_update(1.0 / 60.0, tick, 60, &[floor], &[], &[], &config);
+            if tick > 14 && p.is_grounded() {
+                break;
+            }
+            dashes += (p.state == PlayerState::AirDash && before != p.state) as u32;
+        }
+        assert_eq!(dashes, 1);
     }
 }

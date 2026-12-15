@@ -164,6 +164,19 @@ pub struct Level {
     pub materials: Option<LdtkLevel>,
     //* World y of an LDtk level's top row; follows resize shifts.
     pub top: f32,
+    //? Which of the FLOORS this is; None for test stretches and ASCII levels.
+    pub floor: Option<usize>,
+    //? The way down, if the floor under the exit is open: the cover over the shaft.
+    pub hatch: Option<Hatch>,
+    //? The shaft this floor is entered by: the opening's left and right, in world x.
+    pub mouth: Option<(f32, f32)>,
+}
+
+//? A cover over the shaft down. Shut it is part of the floor; open there is only the hole.
+#[derive(Debug, Clone, Copy)]
+pub struct Hatch {
+    pub aabb: AABB,
+    pub open: bool,
 }
 
 //? Where a level comes from: an LDtk project (the floors) or ASCII text (old levels, the in-game editor).
@@ -173,7 +186,11 @@ pub enum LevelSource {
 }
 
 pub const FOUNDRY_PATH: &str = "game/assets/levels/foundry.ldtk";
-pub const FIRST_FLOOR: &str = "Floor1_BellTower";
+//? The floors built so far, top to bottom (LEVELS.md).
+pub const FLOORS: [&str; 2] = ["Floor1_BellTower", "Floor2_TuningHall"];
+
+//? Cells over which a shaft's light gives out, from the opening into the dark.
+const DARK_CELLS: f32 = 6.0;
 
 //? A static level to test core mechanics.
 impl Level {
@@ -198,8 +215,8 @@ impl Level {
     }
 
     //? The level to play. Natively, JOURNEY_LEVEL can point at an .ldtk project (with
-    //? JOURNEY_LEVEL_ID naming the level) or an ASCII .txt file. Default: floor 1.
-    pub fn load_source() -> LevelSource {
+    //? JOURNEY_LEVEL_ID naming the level) or an ASCII .txt file. Otherwise `floor`.
+    pub fn load_source(floor: usize) -> LevelSource {
         #[cfg(not(target_arch = "wasm32"))]
         let (json, level_id) = {
             let path = std::env::var("JOURNEY_LEVEL").ok();
@@ -214,14 +231,14 @@ impl Level {
             }
             let json = std::fs::read_to_string(path.as_deref().unwrap_or(FOUNDRY_PATH))
                 .unwrap_or_else(|_| include_str!("../assets/levels/foundry.ldtk").to_string());
-            let level_id =
-                std::env::var("JOURNEY_LEVEL_ID").unwrap_or_else(|_| FIRST_FLOOR.to_string());
+            let level_id = std::env::var("JOURNEY_LEVEL_ID")
+                .unwrap_or_else(|_| FLOORS[floor.min(FLOORS.len() - 1)].to_string());
             (json, level_id)
         };
         #[cfg(target_arch = "wasm32")]
         let (json, level_id) = (
             include_str!("../assets/levels/foundry.ldtk").to_string(),
-            FIRST_FLOOR.to_string(),
+            FLOORS[floor.min(FLOORS.len() - 1)].to_string(),
         );
 
         match ldtk::read_level(&json, Some(&level_id)) {
@@ -233,8 +250,25 @@ impl Level {
         }
     }
 
-    pub fn new(_screen_width: f32, screen_height: f32) -> Self {
-        let source = Self::load_source();
+    //? One of the FLOORS, read from the project.
+    pub fn read_floor(floor: usize) -> Option<LdtkLevel> {
+        let id = *FLOORS.get(floor)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let json = std::fs::read_to_string(FOUNDRY_PATH)
+            .unwrap_or_else(|_| include_str!("../assets/levels/foundry.ldtk").to_string());
+        #[cfg(target_arch = "wasm32")]
+        let json = include_str!("../assets/levels/foundry.ldtk");
+        ldtk::read_level(&json, Some(id))
+            .inspect_err(|e| log::error!("{id}: {e}"))
+            .ok()
+    }
+
+    pub fn new(screen_width: f32, screen_height: f32) -> Self {
+        Self::load(screen_width, screen_height, 0)
+    }
+
+    pub fn load(_screen_width: f32, screen_height: f32, floor: usize) -> Self {
+        let source = Self::load_source(floor);
 
         let mut level = Self {
             platforms: Vec::new(),
@@ -256,6 +290,9 @@ impl Level {
             unlocks: Vec::new(),
             materials: None,
             top: 0.0,
+            floor: None,
+            hatch: None,
+            mouth: None,
         };
 
         match source {
@@ -370,6 +407,45 @@ impl Level {
         }
 
         self.top = top;
+        self.floor = FLOORS.iter().position(|f| *f == source.identifier);
+        let open_cell = |col: usize, row: usize| {
+            row < source.rows
+                && col > 0
+                && col + 1 < source.cols
+                && source.material_at(col, row).is_none()
+        };
+        //? An opening in a row of cells, around `col`: its left and right in world x.
+        let opening = |col: usize, row: usize| {
+            open_cell(col, row).then(|| {
+                let left = (1..=col).rev().take_while(|&c| open_cell(c, row)).last();
+                let right = (col..source.cols).take_while(|&c| open_cell(c, row)).last();
+                (
+                    left.unwrap_or(col) as f32 * TILE_SIZE,
+                    (right.unwrap_or(col) + 1) as f32 * TILE_SIZE,
+                )
+            })
+        };
+        let exit = source.entities.iter().find(|e| e.identifier == "Exit");
+        self.hatch = exit.and_then(|e| {
+            let row = (e.px[1] / TILE_SIZE) as usize;
+            let (left, right) = opening((e.px[0] / TILE_SIZE) as usize, row)?;
+            Some(Hatch {
+                aabb: AABB::from_top_left(
+                    Vec2::new(left, top + row as f32 * TILE_SIZE),
+                    Vec2::new(right - left, TILE_SIZE),
+                ),
+                open: false,
+            })
+        });
+        if let Some(h) = self.hatch {
+            self.platforms.push(Platform {
+                aabb: h.aabb,
+                platform_type: PlatformType::Floor,
+            });
+        }
+        self.mouth = (1..source.cols)
+            .find(|&c| open_cell(c, 0))
+            .and_then(|c| opening(c, 0));
         self.materials = Some(source);
         self.finish_load(screen_height);
     }
@@ -426,6 +502,9 @@ impl Level {
         }
 
         self.materials = None;
+        self.floor = None;
+        self.hatch = None;
+        self.mouth = None;
         self.finish_load(screen_height);
     }
 
@@ -504,6 +583,72 @@ impl Level {
     pub fn update(&mut self, _player_x: f32, _screen_width: f32, screen_height: f32) -> f32 {
         if (self.screen_height - screen_height).abs() > 1.0 {
             let dy = (screen_height - 13.0) - (self.screen_height - 13.0);
+            self.shift(dy);
+            self.screen_height = screen_height;
+            dy
+        } else {
+            0.0
+        }
+    }
+
+    //? Open the way down, or cover it again.
+    pub fn set_hatch(&mut self, open: bool) {
+        let Some(h) = self.hatch.as_mut().filter(|h| h.open != open) else {
+            return;
+        };
+        h.open = open;
+        let aabb = h.aabb;
+        if open {
+            self.platforms
+                .retain(|p| (p.aabb.center - aabb.center).length() > 0.5);
+        } else {
+            self.platforms.push(Platform {
+                aabb,
+                platform_type: PlatformType::Floor,
+            });
+        }
+        self.rebuild_caches();
+    }
+
+    //? World y just past the level's last row.
+    pub fn bottom(&self) -> f32 {
+        self.top + self.materials.as_ref().map_or(0, |m| m.rows) as f32 * TILE_SIZE
+    }
+
+    //? How dark it is at a height: 0 in the halls, 1 inside the shafts between them. It is
+    //? fixed in the world, so the dark is a place she falls through, not a fade.
+    pub fn dark(&self, y: f32) -> f32 {
+        let ramp = |t: f32| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let span = DARK_CELLS * TILE_SIZE;
+        let below = self
+            .hatch
+            .map_or(0.0, |h| ramp((y - h.aabb.max().y - TILE_SIZE / 2.0) / span));
+        let above = self
+            .mouth
+            .map_or(0.0, |_| 1.0 - ramp((y - self.top - 4.0 * TILE_SIZE) / span));
+        below.max(above)
+    }
+
+    //? Outside the level's rows there is only the shaft: how far left and right it goes.
+    pub fn shaft_at(&self, y: f32) -> Option<(f32, f32)> {
+        if y < self.top {
+            self.mouth
+        } else if y > self.bottom() {
+            self.hatch.map(|h| (h.aabb.min().x, h.aabb.max().x))
+        } else {
+            None
+        }
+    }
+
+    //? Move the whole level up or down.
+    pub fn shift(&mut self, dy: f32) {
+        if dy != 0.0 {
+            if let Some(h) = &mut self.hatch {
+                h.aabb.center.y += dy;
+            }
             for platform in &mut self.platforms {
                 platform.aabb.center.y += dy;
             }
@@ -524,11 +669,10 @@ impl Level {
             for floor in &mut self.bell_floors {
                 *floor += dy;
             }
-            self.screen_height = screen_height;
+            for unlock in &mut self.unlocks {
+                unlock.0.y += dy;
+            }
             self.rebuild_caches();
-            dy
-        } else {
-            0.0
         }
     }
 
@@ -687,5 +831,76 @@ mod tests {
         assert_eq!(stats.merged_solid, 2);
         assert_eq!(stats.merged_one_way, 1);
         assert_eq!(stats.merged_wall, 1);
+    }
+
+    //? Every floor's way down comes out in the roof of the next, and the dark between them
+    //? is taller than the view, so the floors can change over unseen.
+    #[test]
+    fn the_shafts_line_up_and_hide_the_change() {
+        const VIEW: f32 = 360.0;
+        for n in 0..FLOORS.len() - 1 {
+            let upper = Level::load(640.0, VIEW, n);
+            let mut lower = Level::load(640.0, VIEW, n + 1);
+            let world = |l: &Level| l.materials.as_ref().unwrap().world_y;
+            lower.shift(upper.top + world(&lower) - world(&upper) - lower.top);
+
+            let hatch = upper.hatch.expect("a floor with one below needs a shaft");
+            assert_eq!(
+                lower.mouth,
+                Some((hatch.aabb.min().x, hatch.aabb.max().x)),
+                "{} does not lead into {}",
+                FLOORS[n],
+                FLOORS[n + 1]
+            );
+            //* A tick's fall of room on top, at full speed.
+            let mut y = upper.bottom();
+            while y <= upper.bottom() + VIEW + 24.0 {
+                assert!(upper.dark(y) > 0.99, "{} is lit at {y}", FLOORS[n]);
+                assert!(lower.dark(y) > 0.99, "{} is lit at {y}", FLOORS[n + 1]);
+                y += 4.0;
+            }
+            assert!(lower.dark(lower.player_spawn.y) < 0.01);
+        }
+    }
+
+    //? A pickup left behind when its floor moves can be neither seen nor reached.
+    #[test]
+    fn everything_placed_moves_with_its_floor() {
+        for (n, name) in FLOORS.iter().enumerate() {
+            let placed = |l: &Level| {
+                let mut at = vec![l.player_spawn.y, l.exit_spawn.y, l.top];
+                at.extend(l.unlocks.iter().map(|u| u.0.y));
+                at.extend(l.bells.iter().map(|b| b.y));
+                at.extend(&l.bell_floors);
+                at.extend(l.enemy_spawns.iter().map(|e| e.0.y));
+                at.extend(l.grapple_nodes.iter().map(|g| g.position.y));
+                at.extend(l.platforms.iter().map(|p| p.aabb.center.y));
+                at.extend(l.hatch.iter().map(|h| h.aabb.center.y));
+                at
+            };
+            let mut level = Level::load(640.0, 360.0, n);
+            assert!(!level.unlocks.is_empty());
+            let before = placed(&level);
+            level.shift(448.0);
+            for (a, b) in before.iter().zip(placed(&level)) {
+                assert_eq!(a + 448.0, b, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_hatch_holds_until_it_opens() {
+        let mut level = Level::load(640.0, 360.0, 0);
+        let at = level.hatch.unwrap().aabb.center;
+        let held = |l: &Level| {
+            l.solid_aabbs().iter().any(|a| {
+                a.min().x < at.x && a.max().x > at.x && a.min().y < at.y && a.max().y > at.y
+            })
+        };
+        assert!(held(&level));
+        level.set_hatch(true);
+        assert!(!held(&level));
+        level.set_hatch(false);
+        assert!(held(&level));
     }
 }

@@ -94,7 +94,7 @@ pub struct DebugUiParams<'a> {
     pub player_state: PlayerState,
     pub wall_left: bool,
     pub wall_right: bool,
-    pub dash_cooldown: u16,
+    pub dash_cooldown: crate::player::Charges,
     pub has_air_dashed: bool,
     pub wall_grab_timer: u16,
     pub grapple_target: Option<engine::Vec2>,
@@ -382,8 +382,8 @@ pub fn show_ui(p: DebugUiParams<'_>) {
             if combat.invincible {
                 ui.colored_label(theme.accent, "I-FRAMES");
             }
-            if dash_cooldown > 0 {
-                ui.label(format!("Dash CD: {}", dash_cooldown));
+            if dash_cooldown.ready == 0 {
+                ui.label(format!("Dash: {:.0}%", dash_cooldown.progress() * 100.0));
             }
             if has_air_dashed {
                 ui.colored_label(theme.muted, "Air-dash used");

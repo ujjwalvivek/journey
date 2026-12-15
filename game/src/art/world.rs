@@ -119,17 +119,27 @@ pub struct DrawState<'a> {
     pub exit: Vec2,
     //* Seconds since the floor started, for particles and sway.
     pub time: f32,
+    //? How thick the embers are, 0 to 1.
+    pub embers: f32,
 }
 
-impl WorldArt {
-    //? Paint every layer of `level` and queue the textures. `anchors` are the grapple
-    //? anchors in level pixels (y down from the level's top).
-    pub fn build(
-        level: &LdtkLevel,
-        anchors_level_px: &[Vec2],
-        screen: Vec2,
-        ctx: &mut Context<JourneyAction>,
-    ) -> Self {
+//? A floor painted but not yet on the graphics card. Plain data, so it can be made on
+//? another thread while she is still on the floor above.
+pub struct Painted {
+    far: Canvas,
+    back: Canvas,
+    light: Canvas,
+    play: Canvas,
+    props: Canvas,
+    level_w: f32,
+    level_h: f32,
+    chain_tops: Vec<(Vec2, f32)>,
+    shrines: Vec<Vec2>,
+}
+
+impl Painted {
+    //? Paint every layer of `level`, for a view `screen` pixels large.
+    pub fn paint(level: &LdtkLevel, screen: Vec2) -> Self {
         let seed = hash(level.cols as i32, level.rows as i32, 7);
         let level_w = (level.cols as i32 * TILE) as f32;
         let level_h = (level.rows as i32 * TILE) as f32;
@@ -147,22 +157,12 @@ impl WorldArt {
         let (back, light) = paint_back(bw, bh, &windows, seed);
         let play = paint_play(level, seed);
 
-        let layers = vec![
-            upload(far, FAR_PARALLAX, false, "world far", ctx),
-            upload(back, BACK_PARALLAX, false, "world back", ctx),
-            upload(play, 1.0, false, "world play", ctx),
-            upload(light, BACK_PARALLAX, true, "world light", ctx),
-        ];
-        let atlas = Atlas {
-            texture: {
-                let canvas = paint_atlas();
-                ctx.create_texture_rgba(canvas.w, canvas.h, canvas.px, "world props")
-            },
-        };
-
-        let chain_tops = anchors_level_px
+        let chain_tops = level
+            .entities
             .iter()
-            .map(|&a| (a, chain_top(level, a)))
+            .filter(|e| e.identifier == "Anchor")
+            .map(|e| Vec2::new(e.px[0], e.px[1]))
+            .map(|a| (a, chain_top(level, a)))
             .collect();
 
         let shrines = level
@@ -173,12 +173,36 @@ impl WorldArt {
             .collect();
 
         Self {
-            layers,
-            atlas,
+            far,
+            back,
+            light,
+            play,
+            props: paint_atlas(),
             level_w,
             level_h,
             chain_tops,
             shrines,
+        }
+    }
+}
+
+impl WorldArt {
+    //? Queue a painted floor's textures.
+    pub fn upload(p: Painted, ctx: &mut Context<JourneyAction>) -> Self {
+        let layers = vec![
+            upload(p.far, FAR_PARALLAX, false, "world far", ctx),
+            upload(p.back, BACK_PARALLAX, false, "world back", ctx),
+            upload(p.play, 1.0, false, "world play", ctx),
+            upload(p.light, BACK_PARALLAX, true, "world light", ctx),
+        ];
+        let texture = ctx.create_texture_rgba(p.props.w, p.props.h, p.props.px, "world props");
+        Self {
+            layers,
+            atlas: Atlas { texture },
+            level_w: p.level_w,
+            level_h: p.level_h,
+            chain_tops: p.chain_tops,
+            shrines: p.shrines,
         }
     }
 
@@ -356,7 +380,6 @@ impl WorldArt {
         //? Particles live in a screen-sized tile that scrolls at half the camera's speed.
         let (w, h) = (s.screen.x, s.screen.y);
         let drift = s.camera * 0.5;
-        let depth = ((s.camera.y - s.top) / self.level_h.max(1.0)).clamp(0.0, 1.0);
         //? Dust: slow, pale, everywhere.
         for i in 0..28 {
             let fx = rand01(i, 1, 11) * w;
@@ -373,7 +396,7 @@ impl WorldArt {
             );
         }
         //? Embers: rising from the foundry, more of them the deeper you are.
-        let embers = 12 + (depth * 40.0) as i32;
+        let embers = 12 + (s.embers * 40.0) as i32;
         for i in 0..embers {
             let fx = rand01(i, 5, 13) * w;
             let fy = rand01(i, 6, 13) * h;
@@ -1456,8 +1479,10 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
 }
 
 //? A column set back from the play plane: darker than anything she can touch, so it reads as
-//? behind her. Capital, shaft, base, from `top` down to the first solid cell.
-fn paint_column(c: &mut Canvas, level: &LdtkLevel, x: i32, top: i32, s: u32) {
+//? behind her. Capital, shaft, base, from the underside of whatever is over `placed` down to
+//? the first solid cell, so it always carries something.
+fn paint_column(c: &mut Canvas, level: &LdtkLevel, x: i32, placed: i32, s: u32) {
+    let top = column_top(level, x, placed);
     let mut bottom = top;
     while bottom < c.h as i32 && !opaque(level, x.div_euclid(TILE), bottom.div_euclid(TILE)) {
         bottom += 1;
@@ -1504,6 +1529,24 @@ fn paint_column(c: &mut Canvas, level: &LdtkLevel, x: i32, top: i32, s: u32) {
             c.set(x + dx, y, mix(col, BACK_FOG, 0.08), 1.0);
         }
     }
+    //? The stone above has a chipped underside: the capital shows through the chips.
+    for y in top - 4..top {
+        for dx in -CAP / 2..CAP / 2 {
+            if c.get(x + dx, y).is_some_and(|(_, a)| a == 0.0) {
+                let col = scale(STONE, 0.7 * back * if dx < 0 { 1.1 } else { 0.85 });
+                c.set(x + dx, y, mix(col, BACK_FOG, 0.08), 1.0);
+            }
+        }
+    }
+}
+
+//? The underside of the first solid cell above a column; where it was placed if there is none.
+fn column_top(level: &LdtkLevel, x: i32, placed: i32) -> i32 {
+    let cx = x.div_euclid(TILE);
+    (0..=placed.div_euclid(TILE))
+        .rev()
+        .find(|&cy| opaque(level, cx, cy))
+        .map_or(placed, |cy| (cy + 1) * TILE)
 }
 
 fn paint_solid_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, m: Material, s: u32) {
@@ -1822,8 +1865,8 @@ fn paint_shrine(c: &mut Canvas, ox: i32, oy: i32) {
 //? A move's kit lying in the level before she takes it: floating, humming in the tuner's
 //? blue. The hook is a small iron hook on a loop of chain; other kit, for now, a cast token.
 impl WorldArt {
-    //? A move's kit lying in wait: drawn as a small object with its own outline, hanging and
-    //? turning slowly, with a soft blue glint (the tuner's colour) so it reads as hers to take.
+    //? A move's kit lying in wait: a small object with its own outline, floating in a soft blue
+    //? light (the tuner's colour) with motes rising off it, and now and then a glint across it.
     pub fn draw_unlock(
         &self,
         ctx: &mut Context<JourneyAction>,
@@ -1836,17 +1879,22 @@ impl WorldArt {
         let bob = (time * 2.0).sin() * 1.5;
         let origin = Vec2::new((at.x - 12.0).round(), (at.y - 16.0 + bob).round());
         let pulse = 0.5 + 0.5 * (time * 3.1).sin();
-        self.glow(
-            ctx,
-            origin + Vec2::new(12.0, 13.0),
-            14.0,
-            [
-                TUNER_BLUE[0],
-                TUNER_BLUE[1],
-                TUNER_BLUE[2],
-                0.10 + 0.08 * pulse,
-            ],
-        );
+        let blue = |a: f32| [TUNER_BLUE[0], TUNER_BLUE[1], TUNER_BLUE[2], a];
+        let middle = origin + Vec2::new(12.0, 12.0);
+        //* The light is added over the kit, so it stays low or the metal washes out.
+        self.glow(ctx, middle, 36.0, blue(0.09 + 0.04 * pulse));
+        for i in 0..7 {
+            let seed = i as f32 * 0.618;
+            let t = (time * 0.35 + seed).fract();
+            let sway = (time * 1.3 + i as f32 * 2.1).sin() * 2.0;
+            let x = at.x - 13.0 + (seed * 3.7).fract() * 26.0 + sway;
+            ctx.draw_rect_layer(
+                RenderLayer::Effects,
+                Vec2::new(x.round(), (at.y + 10.0 - t * 34.0).round()),
+                Vec2::ONE,
+                blue((t * std::f32::consts::PI).sin() * 0.8),
+            );
+        }
 
         let mut c = Canvas::new(SIZE as u32, SIZE as u32);
         let lit = scale(IRON, 2.3);
@@ -1881,11 +1929,64 @@ impl WorldArt {
                 //? A glint where the light catches the bend.
                 c.set(11, 18, scale(SKY_RIM, 1.1), 1.0);
             }
+            crate::player::Move::Dash => {
+                //? A pair of greaves side by side, the far one in shade: knee cop, shin plate
+                //? with a bright ridge, ankle band, pointed foot.
+                const GREAVE: [&[u8]; 19] = [
+                    b"...BBH....",
+                    b"..BBBHH...",
+                    b".bBBBBHH..",
+                    b".bbBBBBB..",
+                    b"..bbbbb...",
+                    b".sSSSWS...",
+                    b"sSSSSWS...",
+                    b"sSSSSWS...",
+                    b"sSSSSWS...",
+                    b"sSSSSWS...",
+                    b".sSSSWS...",
+                    b".sSSWS....",
+                    b"..sSWS....",
+                    b"..sSWS....",
+                    b"..bBBH....",
+                    b"..sSSWS...",
+                    b".sSSSSWS..",
+                    b".sSSSSSWW.",
+                    b".sssssssss",
+                ];
+                for (dx, dy, k) in [(12, 1, 0.7), (1, 2, 1.0)] {
+                    for (y, row) in GREAVE.iter().enumerate() {
+                        for (x, cell) in row.iter().enumerate() {
+                            let col = match cell {
+                                b'H' => BRONZE_EDGE,
+                                b'B' => BRONZE_HI,
+                                b'b' => BRONZE_LO,
+                                b'W' => rgb(204, 216, 236),
+                                b'S' => rgb(104, 114, 138),
+                                b's' => rgb(58, 64, 84),
+                                _ => continue,
+                            };
+                            c.set(x as i32 + dx, y as i32 + dy, scale(col, k), 1.0);
+                        }
+                    }
+                }
+            }
             _ => {
                 //? Kit not drawn yet: a plain iron token.
                 disc(&mut c, v(12.0, 12.0), 4.0, mid);
                 disc(&mut c, v(11.0, 11.0), 2.0, lit);
                 c.set(13, 14, dark, 1.0);
+            }
+        }
+        //? The glint: a slanted band of light crossing it every few seconds.
+        let sweep = (time * 0.4).fract() * 120.0;
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                if ((x + y) as f32 - sweep).abs() < 1.6
+                    && let Some((col, a)) = c.get(x, y)
+                    && a > 0.0
+                {
+                    c.set(x, y, mix(col, rgb(236, 244, 255), 0.6), 1.0);
+                }
             }
         }
         outline(&mut c);
@@ -1945,6 +2046,23 @@ mod tests {
             let (x, y) = (e.px[0] as i32, e.px[1] as i32 + 40);
             let (_, a) = play.get(x, y).unwrap();
             assert_eq!(a, 1.0, "column at {x},{y}");
+        }
+    }
+
+    #[test]
+    fn columns_carry_what_is_above_them() {
+        for floor in ["Floor1_BellTower", "Floor2_TuningHall"] {
+            let level = crate::ldtk::read_level(FOUNDRY, Some(floor)).unwrap();
+            let play = paint_play(&level, 7);
+            for e in level.entities.iter().filter(|e| e.identifier == "Column") {
+                let (x, placed) = (e.px[0] as i32, e.px[1] as i32);
+                let top = column_top(&level, x, placed);
+                assert!(opaque(&level, x / TILE, top / TILE - 1), "{floor} {x}");
+                for y in top - 8..placed + 8 {
+                    let (_, a) = play.get(x, y).unwrap();
+                    assert_eq!(a, 1.0, "{floor}: gap over the column at {x},{y}");
+                }
+            }
         }
     }
 

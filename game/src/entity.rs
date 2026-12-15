@@ -344,6 +344,43 @@ pub fn push_out_of_body(mover: &mut Entity, prev_x: f32, body: Vec2, body_size: 
     true
 }
 
+//? After a dash that ended inside `body`: slides `mover` `step` px on the way it was
+//? going (`ahead`, 1 or -1), or back if a wall is in the way. Returns true while they still overlap.
+pub fn slide_out_of_body(
+    mover: &mut Entity,
+    body: Vec2,
+    body_size: Vec2,
+    ahead: f32,
+    step: f32,
+    solids: &[AABB],
+) -> bool {
+    let half = (mover.pushbox_size + body_size) * 0.5;
+    let d = mover.position - body;
+    if d.x.abs() >= half.x || d.y.abs() >= half.y - 2.0 {
+        return false;
+    }
+    //* A little off the floor, so the ground she stands on is not "in the way".
+    let room = mover.pushbox_size - Vec2::new(0.0, 4.0);
+    let is_clear = |side: f32| {
+        let there = AABB::new(
+            Vec2::new(body.x + side * half.x, mover.position.y - 1.0),
+            room,
+        );
+        !solids.iter().any(|s| s.check_collision(&there))
+    };
+    let side = if is_clear(ahead) || !is_clear(-ahead) {
+        ahead
+    } else {
+        -ahead
+    };
+    let left = half.x - d.x * side;
+    mover.position.x += side * step.min(left);
+    if mover.velocity.x * side < 0.0 {
+        mover.velocity.x = 0.0;
+    }
+    left > step
+}
+
 //? True when the attacker's swing is in its active frames and overlaps `parry_box`.
 //? Used for melee parries: the defender's parry box catches the blade before it reaches the hurtbox.
 pub fn swing_meets_parry(attacker: &Entity, parry_box: &AABB) -> bool {
@@ -378,6 +415,26 @@ mod tests {
         //? Well above the head: no push.
         her.position = Vec2::new(100.0, 70.0);
         assert!(!push_out_of_body(&mut her, 100.0, worker, size));
+    }
+
+    #[test]
+    fn a_dash_that_ends_in_a_body_slides_clear() {
+        let size = Vec2::new(20.0, 32.0);
+        let worker = Vec2::new(100.0, 100.0);
+        let clear = |x: f32, ahead: f32, solids: &[AABB]| {
+            let mut her = Entity::new(Vec2::new(x, 100.0), Vec2::new(8.0, 24.0), 1.0);
+            for _ in 0..8 {
+                if !slide_out_of_body(&mut her, worker, size, ahead, 7.0, solids) {
+                    break;
+                }
+            }
+            her.position.x
+        };
+        assert_eq!(clear(90.0, 1.0, &[]), 114.0);
+        assert_eq!(clear(96.0, -1.0, &[]), 86.0);
+        //? The worker stands against a wall: no room there, so back the way she came.
+        let wall = AABB::new(Vec2::new(120.0, 100.0), Vec2::new(16.0, 100.0));
+        assert_eq!(clear(104.0, 1.0, &[wall]), 86.0);
     }
 
     #[test]

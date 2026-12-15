@@ -273,7 +273,7 @@ def new_project():
     return project
 
 
-MOVES = [("Hook", 0x9ECCFF), ("Dash", 0x9ECCFF), ("AirDash", 0x9ECCFF), ("DownStrike", 0x9ECCFF)]
+MOVES = [("Hook", 0x9ECCFF), ("Dash", 0x9ECCFF), ("DownStrike", 0x9ECCFF)]
 
 
 def add_unlock_defs(project):
@@ -303,7 +303,7 @@ def add_decor_defs(project):
     """Add decor entities, painted with the level and never solid.
 
     GreatBell: a great bell hanging on chains from the ceiling above; placed by its crown.
-    Column: a column standing back from the play plane, from where it is placed down to the floor.
+    Column: a column standing back from the play plane, from the stone above it down to the floor.
     Safe to run on an existing project.
     """
     defs = project["defs"]

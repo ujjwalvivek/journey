@@ -15,7 +15,7 @@ Accepted 2026-12-15; first pass built (steps/06-ui.md). Everything the player se
 | Screen | What it is |
 | ------ | ---------- |
 | Title | A scene painted only for the title, not the live level. The great bell's rim at night, close up: the furnace below lights the lip and fades up the bronze, the moon catches a thin rim on the left, the top sits in shadow. STRIKE NOTE is cast into the waist; the menu is cast round the sound bow and the bell turns to the chosen word (up/down or left/right; with the mouse, click a word to turn to it, click again to choose). Embers rise from below. The earlier look down the shaft is kept behind JOURNEY_TITLE_STYLE=well. Start: the scene fades into play. Settings, floors and the Workshop still use the plate boards over the scene. |
-| Play | No health bar (one hit kills), no beat bar, no counters. A small ring on the anchor you would grapple to. A visual beat cue only if turned on in settings. |
+| Play | No health bar (one hit kills), no beat bar. Bottom left, an icon for each move that recharges (the dash, the grapple), shown once she has it: dark while it comes back, filling from the bottom, with a pip for each throw of the hook. A small ring on the anchor you would grapple to. A visual beat cue only if turned on in settings. |
 | Floor title | Entering a floor, its name appears stamped in bronze for a few seconds, then fades. |
 | Move unlock | The move's name stamped once, plus the button glyph. No tutorial popups after that. |
 | Death | No screen. The tuner's rod cracks a note, a short white flash, back at the last bell. |

@@ -482,7 +482,7 @@ Bridges per-frame input sampling and fixed-rate FSM updates. Inputs are queued w
 
 ### Dash Invincibility
 
-Dash grants i-frames during the first half of its active phase, handled within the combat FSM.
+Dash grants i-frames for its whole length, handled within the combat FSM. Enemy bodies don't block a dash; one that ends inside a body carries on until she is out the other side, still untouchable (`phase_timer`).
 
 ---
 
@@ -521,9 +521,9 @@ All physics constants are centralized in `game/src/config.rs` using a `PIXELS_PE
 | Category     | Key Constants                                                                 |
 | ------------ | ----------------------------------------------------------------------------- |
 | **Movement** | `MOVEMENT_SPEED` (300px/s), `MAX_SPEED` (300px/s)                             |
-| **Jump**     | `JUMP_POWER` (600px/s), `COYOTE_TICKS` (6), `JUMP_BUFFER_TICKS` (8)           |
+| **Jump**     | `JUMP_POWER` (600px/s), `COYOTE_TICKS` (9), `JUMP_BUFFER_TICKS` (8)           |
 | **Gravity**  | `GRAVITY` (1760px/s²), `MAX_FALL_SPEED` (640px/s)                             |
-| **Dash**     | `DASH_SPEED` (800px/s), `DASH_DURATION_TICKS` (8), `DASH_COOLDOWN_TICKS` (10) |
+| **Dash**     | `DASH_SPEED` (800px/s), `DASH_DURATION_TICKS` (8), `DASH_COOLDOWN_TICKS` (60) |
 | **Wall**     | `WALL_SLIDE_SPEED` (120px/s), `WALL_GRAB_TIMEOUT_TICKS` (10)                  |
 | **Grapple**  | `GRAPPLE_PULL_SPEED` (400px/s), `GRAPPLE_DETECT_RANGE` (144px)                |
 

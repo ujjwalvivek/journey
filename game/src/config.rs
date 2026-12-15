@@ -26,7 +26,12 @@ pub fn scale_ticks(base: u16, tick_rate: u32) -> u16 {
 //* Dash parameters.
 pub const DASH_SPEED: f32 = 50.0 * PIXELS_PER_UNIT;
 pub const DASH_DURATION_TICKS: u16 = 8;
-pub const DASH_COOLDOWN_TICKS: u16 = 10;
+//? From the start of the dash: one second, so one dodge to a blow, not a string of them.
+pub const DASH_COOLDOWN_TICKS: u16 = 60;
+//? A dash that ends inside a worker: how long she has to slide clear, and how far
+//? a tick (as fast as the dash, so it looks like the dash carried on).
+pub const PHASE_TICKS: u16 = 8;
+pub const PHASE_SLIDE: f32 = DASH_SPEED / 60.0;
 
 //* Jump parameters.
 pub const GROUNDING_FORCE: f32 = 1.5 * PIXELS_PER_UNIT;
@@ -34,7 +39,8 @@ pub const JUMP_POWER: f32 = 37.5 * PIXELS_PER_UNIT;
 pub const MAX_FALL_SPEED: f32 = 40.0 * PIXELS_PER_UNIT;
 pub const FALL_ACCELERATION: f32 = 110.0 * PIXELS_PER_UNIT;
 pub const JUMP_END_EARLY_GRAVITY_MOD: f32 = 6.0;
-pub const COYOTE_TICKS: u16 = 6;
+//? How long after running off an edge a jump still counts (150 ms, 45 px at a run).
+pub const COYOTE_TICKS: u16 = 9;
 pub const JUMP_BUFFER_TICKS: u16 = 8;
 
 //* Wall interaction parameters.
@@ -46,6 +52,10 @@ pub const WALL_JUMP_LOCK_TICKS: u16 = 30;
 pub const WALL_DETACH_GRACE_TICKS: u16 = 5;
 
 //* Grapple parameters.
+//? Throws held at once, and how long each takes to come back (one at a time). No crossing
+//? may ask for more throws than this between two places to stand.
+pub const GRAPPLE_CHARGES: u8 = 3;
+pub const GRAPPLE_RECHARGE_TICKS: u16 = 120;
 pub const GRAPPLE_PULL_SPEED: f32 = 25.0 * PIXELS_PER_UNIT;
 pub const GRAPPLE_DETECT_RANGE: f32 = 9.0 * PIXELS_PER_UNIT;
 //* A great bell's chain can be reached from the floor under it.

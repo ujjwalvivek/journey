@@ -3,6 +3,7 @@ pub mod canvas;
 pub mod font;
 pub mod hangings;
 pub mod ringer;
+pub mod shaft;
 pub mod title;
 pub mod tuner;
 pub mod world;

@@ -501,11 +501,6 @@
 						"color": 10407167
 					},
 					{
-						"id": "AirDash",
-						"tileRect": null,
-						"color": 10407167
-					},
-					{
 						"id": "DownStrike",
 						"tileRect": null,
 						"color": 10407167

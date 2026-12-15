@@ -284,6 +284,12 @@ impl AABB {
         if t_entry > t_exit || t_entry >= 1.0 || t_exit <= 0.0 {
             return None;
         }
+        //? Resting against it and moving away: rounding can leave the two overlapping by a
+        //? hair, which must not count as running into it (it would swallow a jump).
+        const TOUCH: f32 = 0.01;
+        if t_entry < 0.0 && t_exit * displacement.length() <= TOUCH {
+            return None;
+        }
 
         let time = t_entry.clamp(0.0, 1.0);
 
@@ -300,6 +306,24 @@ impl AABB {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaving_a_surface_it_rests_on_is_not_a_hit() {
+        //? A hair inside the ground, as rounding leaves it.
+        let ground = AABB::new(Vec2::new(184.0, 248.0), Vec2::new(336.0, 224.0));
+        let mover = AABB::new(Vec2::new(337.0, 124.00002), Vec2::new(8.0, 24.0));
+        assert!(
+            mover
+                .swept_collision(Vec2::new(0.0, -10.0), &ground)
+                .is_none()
+        );
+        //* Going into it still is.
+        assert!(
+            mover
+                .swept_collision(Vec2::new(0.0, 10.0), &ground)
+                .is_some()
+        );
+    }
 
     #[test]
     fn swept_detects_head_on_collision() {

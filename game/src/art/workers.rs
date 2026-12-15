@@ -474,3 +474,163 @@ pub(super) fn bearer(c: &mut Canvas, look: &Look, time: f32) -> Vec2 {
     line(c, strap, strap + (crown - shoulder) * 0.4, 1.6, HANDLE);
     crown + down * 10.0
 }
+
+//? From the Rigger's middle up the chain to the hand that holds it.
+pub(super) const RIGGER_HAND: f32 = 23.0;
+const CANVAS_GREEN: Rgb = rgb(76, 86, 70);
+const CANVAS_LIT: Rgb = rgb(116, 126, 98);
+const CANVAS_DARK: Rgb = rgb(46, 54, 46);
+const STRAP: Rgb = rgb(148, 96, 52);
+
+//? A Rigger: slight and all reach, in a short canvas jacket and a harness, one fist on the
+//? chain, one boot through a loop of it, a long billhook in the other hand. The whole body
+//? lies along the chain. Returns the billhook's point.
+pub(super) fn rigger(c: &mut Canvas, look: &Look, time: f32) -> Vec2 {
+    let side = if look.facing_right { 1.0 } else { -1.0 };
+    let swing = look.hang.map_or(0.0, |(_, _, a)| a * side);
+    //* The body is drawn hanging straight down from the fist, then turned about its middle.
+    let middle = ORIGIN - Vec2::new(0.0, 16.0);
+    let at = |x: f32, y: f32| middle + rotate(Vec2::new(x, y), -swing);
+    //? How far the hook arm is raised (0 down at its side, 1 cocked behind), how far out in
+    //? front, and how much the free leg trails.
+    let (mut cock, mut reach, mut trail) = (0.1, 0.2, 0.25 + (time * 1.7).sin() * 0.1);
+    let mut slack = 0.0;
+    match look.state {
+        //? Working itself up: the free leg kicks with the swing.
+        EnemyState::Approach => {
+            cock = 0.3;
+            trail = (look.speed * side * 0.28).clamp(-0.7, 0.9);
+        }
+        EnemyState::MeleeWindup { .. } => {
+            //? The stop at the top: the hook goes back over its shoulder.
+            cock = 0.45 + 0.55 * ease((look.windup_t / 0.5).min(1.0));
+            trail = 0.9;
+        }
+        EnemyState::Attacking => {
+            cock = 0.0;
+            reach = 1.0;
+            trail = -0.5;
+        }
+        EnemyState::Staggered { .. } | EnemyState::Dead => {
+            slack = 1.0;
+            cock = 0.0;
+            reach = -0.2;
+            trail = 0.15 + (time * 3.0).sin() * 0.15;
+        }
+        _ => {}
+    }
+
+    let fist = at(0.0, -RIGGER_HAND);
+    let shoulder = at(1.4 - slack * 2.0, -7.5 + slack * 2.0);
+    let hip = at(0.4 - slack, 3.0 + slack);
+    let loop_foot = at(0.0, 14.0);
+
+    //? The chain runs on past it to the loop its boot stands in.
+    line(c, fist, loop_foot, 1.2, IRON);
+    line(c, at(-2.0, 14.5), at(2.0, 14.5), 1.0, IRON_HI);
+
+    //? Free leg, trailing behind.
+    let knee = hip + rotate(Vec2::new(0.0, 5.6), -swing + trail);
+    let boot = knee + rotate(Vec2::new(0.0, 5.6), -swing + trail * 1.9 + 0.35);
+    line(c, hip, knee, 2.4, scale(TROUSERS, 0.75));
+    line(c, knee, boot, 2.0, scale(TROUSERS, 0.75));
+    line(
+        c,
+        boot,
+        boot + rotate(Vec2::new(2.0, 0.0), -swing),
+        1.8,
+        BOOTS,
+    );
+
+    //? Hook arm, behind the body while it is cocked back.
+    let arm_angle = if reach > 0.5 {
+        1.25
+    } else {
+        0.35 - cock * 3.3 + reach * 0.4
+    };
+    let hand = shoulder + rotate(angle_vec(arm_angle), -swing) * (8.5 - slack);
+    let pole = rotate(
+        angle_vec(arm_angle + if reach > 0.5 { 0.35 } else { 0.5 }),
+        -swing,
+    );
+    let tip = hand + pole * 13.0;
+    let across = Vec2::new(-pole.y, pole.x);
+    line(c, hand - pole * 6.0, tip, 1.1, HANDLE);
+    //? The billhook: a blade that curls back toward the hand.
+    let bill = [
+        tip - pole * 1.0 + across * 0.5,
+        tip + pole * 4.5 + across * 1.0,
+        tip + pole * 4.0 - across * 3.5,
+        tip + pole * 0.5 - across * 4.5,
+        tip + pole * 1.5 - across * 1.2,
+    ];
+    fill_polygon(c, &bill, IRON);
+    line(c, bill[1], bill[2], 0.9, IRON_HI);
+    line(c, bill[2], bill[3], 0.8, IRON_HI);
+
+    //? Standing leg, down to the loop.
+    line(c, hip, at(1.6, 8.6), 2.4, TROUSERS);
+    line(c, at(1.6, 8.6), loop_foot, 2.0, TROUSERS);
+    line(
+        c,
+        loop_foot,
+        loop_foot + rotate(Vec2::new(2.4, 0.0), -swing),
+        1.8,
+        BOOTS,
+    );
+
+    //? Short jacket and the harness over it.
+    let body = [
+        shoulder + rotate(Vec2::new(-3.2, -0.5), -swing),
+        shoulder + rotate(Vec2::new(2.8, -0.5), -swing),
+        hip + rotate(Vec2::new(2.6, 1.5), -swing),
+        hip + rotate(Vec2::new(-3.0, 1.5), -swing),
+    ];
+    fill_polygon(c, &body, CANVAS_GREEN);
+    line(c, body[0], body[3], 1.1, CANVAS_DARK);
+    line(c, body[1], body[2], 0.9, CANVAS_LIT);
+    line(c, body[0], body[2], 1.0, STRAP);
+    line(c, body[3], body[2], 1.2, STRAP);
+
+    //? The holding arm, straight up the chain.
+    let back = shoulder + rotate(Vec2::new(-2.0, 0.5), -swing);
+    let elbow = (back + fist) * 0.5 + rotate(Vec2::new(-1.8, 0.0), -swing);
+    line(c, back, elbow, 2.2, CANVAS_GREEN);
+    line(c, elbow, fist, 1.9, SKIN);
+    disc(c, fist, 1.5, SKIN);
+    //? Wrapped head, a knotted cloth over it with its ends flying.
+    let head = shoulder + rotate(Vec2::new(2.6 + slack, -4.0 + slack * 1.8), -swing);
+    disc(c, head, 3.2, WRAP);
+    line(
+        c,
+        head + Vec2::new(0.5, 0.2),
+        head + Vec2::new(2.9, 0.2),
+        1.0,
+        SLIT,
+    );
+    line(
+        c,
+        head + Vec2::new(-2.8, -1.6),
+        head + Vec2::new(2.8, -1.8),
+        1.6,
+        CANVAS_DARK,
+    );
+    let blow = (time * 7.0).sin() * 0.8;
+    for k in [0.0, 1.6] {
+        line(
+            c,
+            head + Vec2::new(-2.6, -1.0),
+            head + Vec2::new(-6.4, 0.2 + k + blow),
+            0.9,
+            CANVAS_DARK,
+        );
+    }
+
+    if cock > 0.6 || reach > 0.5 {
+        line(c, shoulder, hand, 2.0, CANVAS_LIT);
+    } else {
+        line(c, shoulder, hand, 2.0, CANVAS_GREEN);
+    }
+    disc(c, hand, 1.3, SKIN_DARK);
+    tip + pole * 2.0
+}

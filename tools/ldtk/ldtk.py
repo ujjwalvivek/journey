@@ -273,7 +273,7 @@ def new_project():
     return project
 
 
-MOVES = [("Hook", 0x9ECCFF), ("Dash", 0x9ECCFF), ("DownStrike", 0x9ECCFF)]
+MOVES = [("Hook", 0x9ECCFF), ("Dash", 0x9ECCFF), ("DownStrike", 0x9ECCFF), ("Swing", 0x9ECCFF)]
 
 
 def add_unlock_defs(project):
@@ -304,6 +304,8 @@ def add_decor_defs(project):
 
     GreatBell: a great bell hanging on chains from the ceiling above; placed by its crown.
     Column: a column standing back from the play plane, from the stone above it down to the floor.
+    DropHammer: a drop hammer over the floor it stands on; turn is the third of the bar it falls on.
+    SinkingBell: a bell let down from the stone above to the floor below, over and over; the second and third turn follow a little higher.
     Lathe: a bell mouth up on a tuning lathe, stopped; stands on the floor.
     Cart: a bell lashed to a cart, and the rails it stands on as far as the floor goes.
     Safe to run on an existing project.
@@ -318,6 +320,19 @@ def add_decor_defs(project):
         defs["entities"].append(
             _entity_def(project, "Column", "#807870", 16, 16, (0.5, 0))
         )
+    if "DropHammer" not in names:
+        turns = _enum_def(
+            project, "Turn", [("First", 0xC0C0C8), ("Second", 0x9090A0), ("Third", 0x606070)]
+        )
+        defs["enums"].append(turns)
+        for name, color, w, h, pivot in (
+            ("DropHammer", "#A0A0B0", 48, 48, (0.5, 1)),
+            ("SinkingBell", "#E0B060", 24, 32, (0.5, 0)),
+        ):
+            field = _enum_field_def(project, "turn", turns, "First")
+            defs["entities"].append(
+                _entity_def(project, name, color, w, h, pivot, fields=[field])
+            )
     if "Lathe" not in names:
         defs["entities"].append(
             _entity_def(project, "Lathe", "#708070", 48, 48, (0.5, 1))

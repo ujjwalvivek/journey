@@ -76,6 +76,10 @@ pub struct Look {
     pub warden: bool,
     //? A Bearer's bell still shivering from a blow, 1 to 0.
     pub ring: f32,
+    //? Rigger: its chain's bolt, its length, and how far out it has swung.
+    pub hang: Option<(Vec2, f32, f32)>,
+    //? How fast it swings (radians a second).
+    pub speed: f32,
     pub cracks: u8,
     //? How far into its stagger it is, 0..1.
     pub stagger_t: f32,
@@ -108,6 +112,8 @@ impl Look {
             dead_fade: 1.0 - (enemy.death_flash_timer as f32 / 6.0).clamp(0.0, 1.0),
             kind: enemy.enemy_type,
             warden: enemy.enemy_type == EnemyType::Warden,
+            hang: enemy.hang.map(|h| (h.bolt, h.len, h.angle)),
+            speed: enemy.hang.map_or(0.0, |h| h.speed),
             ring: (1.0 - f32::from(enemy.rung_for) / 24.0).max(0.0),
             cracks: enemy.cracks,
             stagger_t: match enemy.state {
@@ -612,6 +618,7 @@ pub fn picture(look: &Look, time: f32) -> Canvas {
     match look.kind {
         EnemyType::Caster => workers::caster(&mut c, look, time),
         EnemyType::Bearer => workers::bearer(&mut c, look, time),
+        EnemyType::Rigger => workers::rigger(&mut c, look, time),
         _ => rasterise(&mut c, &pose(look, time), look),
     };
     outline(&mut c);
@@ -635,12 +642,40 @@ pub fn lights(look: &Look, time: f32) -> Vec<(Vec2, f32, f32)> {
     out
 }
 
+//? The chain a Rigger hangs on, from its bolt to its upper hand.
+fn draw_chain(ctx: &mut Context<JourneyAction>, look: &Look) {
+    let Some((bolt, len, angle)) = look.hang else {
+        return;
+    };
+    let along = Vec2::new(angle.sin(), angle.cos());
+    let side = Vec2::new(along.y, -along.x);
+    let length = (len - workers::RIGGER_HAND).max(0.0) as i32;
+    for i in 0..length {
+        let p = bolt + along * i as f32;
+        //* Links face-on and edge-on by turns.
+        let (wide, lit) = (i % 8 < 5, if i % 8 < 5 { 1.5 } else { 2.0 });
+        let spots: &[f32] = if wide { &[-1.0, 1.0] } else { &[0.0] };
+        for s in spots {
+            ctx.draw_rect_layer(
+                RenderLayer::World,
+                (p + side * *s).round(),
+                Vec2::ONE,
+                linear(scale(IRON, if *s < 0.0 { lit } else { lit * 0.7 }), 1.0),
+            );
+        }
+    }
+}
+
 pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
     let mut c = Canvas::new(CANVAS, CANVAS);
     let p = pose(look, time);
     let hammer_head = match look.kind {
         EnemyType::Caster => workers::caster(&mut c, look, time),
         EnemyType::Bearer => workers::bearer(&mut c, look, time),
+        EnemyType::Rigger => {
+            draw_chain(ctx, look);
+            workers::rigger(&mut c, look, time)
+        }
         _ => rasterise(&mut c, &p, look),
     };
     outline(&mut c);
@@ -781,6 +816,8 @@ mod tests {
             dead_fade: 0.0,
             kind: EnemyType::Ringer,
             warden: false,
+            hang: None,
+            speed: 0.0,
             ring: 0.0,
             cracks: 0,
             stagger_t: 0.0,

@@ -1,6 +1,7 @@
 /**--------------------------------------------------------------------------------
  *!  Main game logic for Journey.
  *--------------------------------------------------------------------------------**/
+pub mod anchor_bell;
 pub mod art;
 pub mod audio;
 #[cfg(not(target_arch = "wasm32"))]
@@ -12,6 +13,7 @@ pub mod config;
 pub mod enemy;
 pub mod entity;
 pub mod foley;
+pub mod hammer;
 pub mod hanging_bell;
 pub mod input;
 pub mod ldtk;
@@ -21,6 +23,7 @@ pub mod met;
 pub mod molten;
 mod player;
 pub mod projectile;
+pub mod rigger;
 pub mod rope;
 pub mod save;
 pub mod score;
@@ -47,6 +50,7 @@ const EXECUTE_WINDOW_TICKS: u64 = 15;
 //? How far a strike reaches for a staggered enemy, and how close it brings her.
 const SNAP_RANGE: f32 = 88.0;
 const SNAP_DISTANCE: f32 = 14.0;
+const SNAP_LEAP: f32 = 72.0;
 
 //? How long the title takes to fade into play after BEGIN.
 const TITLE_FADE_SECONDS: f32 = 0.8;
@@ -60,6 +64,7 @@ fn unlock_words(m: player::Move) -> (&'static str, screens::Button, &'static str
         Move::Hook => ("THE HOOK", Button::Grapple, "GRAPPLE"),
         Move::Dash => ("GREAVES", Button::Dash, "DASH"),
         Move::DownStrike => ("THE PAULDRON", Button::DownStrike, "STRIKE DOWN"),
+        Move::Swing => ("THE LONG CAPE", Button::Grapple, "HOLD TO SWING"),
     }
 }
 
@@ -290,7 +295,8 @@ pub struct JourneyGame {
     //? Chains moving in the depth of the tower, and how far each anchor's bell has swung
     //? (angle, angular speed).
     hangings: Option<art::hangings::Hangings>,
-    anchor_swing: Vec<(f32, f32)>,
+    anchor_bells: Vec<anchor_bell::AnchorBell>,
+    hammers: Vec<hammer::Hammer>,
     //? Seconds since the floor's name was stamped on screen, while it shows.
     floor_title_t: Option<f32>,
     //? Unlocks already taken this run (indices into level.unlocks).
@@ -589,18 +595,57 @@ impl JourneyGame {
         self.returning.clear();
         self.great_bells = Self::build_great_bells(&self.level);
         self.hangings = Self::build_hangings(&self.level);
-        self.anchor_swing = vec![(0.0, 0.0); self.level.grapple_nodes.len()];
+        self.anchor_bells.clear();
+        self.hammers.clear();
+        self.hang_bells();
         self.projectiles = ProjectilePool::new();
         self.molten = molten::Molten::default();
         self.player.grapple_target = None;
         self.player.grapple_chain = None;
         self.player.last_anchor = None;
+        self.player.last_bell = None;
+        self.player.last_worker = None;
         self.collected.clear();
         self.rung.clear();
         self.checkpoint = None;
         self.test_start = None;
         self.tune_in();
         log::debug!("floor {} in place, top at {top}", floor + 1);
+    }
+
+    //? The bells at the grapple anchors, on chains from the stone above them.
+    fn hang_bells(&mut self) {
+        let nodes = &self.level.grapple_nodes;
+        let bolt = |i: usize, rest: engine::Vec2| {
+            let art = self.world_art.as_ref();
+            art.and_then(|w| w.chain_top(i, self.level.top))
+                .unwrap_or(rest.y - 64.0)
+        };
+        self.anchor_bells
+            .truncate(nodes.len() + self.level.sinkers.len());
+        for (i, node) in nodes.iter().enumerate() {
+            let top = bolt(i, node.position);
+            match self.anchor_bells.get_mut(i) {
+                Some(b) => b.place(node.position, top),
+                None => self
+                    .anchor_bells
+                    .push(anchor_bell::AnchorBell::new(node.position, top)),
+            }
+        }
+        for (k, &(bolt, bottom, turn)) in self.level.sinkers.iter().enumerate() {
+            let i = nodes.len() + k;
+            if i >= self.anchor_bells.len() {
+                self.anchor_bells
+                    .push(anchor_bell::AnchorBell::new(bolt, bolt.y));
+            }
+            self.anchor_bells[i].sink(bolt, bottom, turn, self.clock.play_tick());
+        }
+        if self.hammers.len() != self.level.hammers.len() {
+            let made = self.level.hammers.iter();
+            self.hammers = made
+                .map(|&(foot, above, turn)| hammer::Hammer::new(foot, above, turn))
+                .collect();
+        }
     }
 
     //? The floor's own tempo, key and music.
@@ -697,6 +742,14 @@ impl JourneyGame {
                     enemy.phrase = enemy::HALL_PHRASE;
                 }
                 enemy.bind_to_platform(level.all_aabbs());
+                if kind == enemy::EnemyType::Rigger
+                    && let Some(m) = &level.materials
+                {
+                    let top = art::world::chain_top(m, pos - engine::Vec2::new(0.0, level.top));
+                    let hang = rigger::Hang::new(pos, top + level.top);
+                    enemy.entity.position = hang.body();
+                    enemy.hang = Some(hang);
+                }
                 if kind == enemy::EnemyType::Warden {
                     match level.floor.and_then(|f| met.get(f, i)) {
                         Some(true) => enemy.kneel(),
@@ -1152,7 +1205,6 @@ impl GameApp for JourneyGame {
         let world_art = Self::build_world_art(&level, ctx);
         let great_bells = Self::build_great_bells(&level);
         let hangings = Self::build_hangings(&level);
-        let anchor_swing = vec![(0.0, 0.0); level.grapple_nodes.len()];
         Self::apply_settings(&saved.settings, ctx);
 
         //? Initialize player with animations
@@ -1224,7 +1276,8 @@ impl GameApp for JourneyGame {
             title_art: art::title::TitleArt::new(ctx, art::title::TitleStyle::from_env()),
             great_bells,
             hangings,
-            anchor_swing,
+            anchor_bells: Vec::new(),
+            hammers: Vec::new(),
             floor_title_t: None,
             collected: Vec::new(),
             rung: Vec::new(),
@@ -1308,6 +1361,7 @@ impl GameApp for JourneyGame {
             game.prev_camera_y = game.camera_y;
         }
         game.tune_in();
+        game.hang_bells();
         game
     }
 
@@ -1356,6 +1410,7 @@ impl GameApp for JourneyGame {
             crate::player::PlayerState::GrapplePull
                 | crate::player::PlayerState::GrappleSlingshot
                 | crate::player::PlayerState::ChainHang
+                | crate::player::PlayerState::Swing
         );
         if !can_throw && !on_the_hook {
             self.player.grapple_target = None;
@@ -1373,16 +1428,23 @@ impl GameApp for JourneyGame {
             let dynamic_target = self
                 .enemies
                 .iter()
-                .filter(|e| e.is_staggered())
-                .filter(|e| (e.entity.position - player_pos).length() <= range * 1.5)
-                .filter(|e| last.is_none_or(|a| (a - e.entity.position).length() > 24.0))
-                .map(|e| (e.entity.position, (e.entity.position - player_pos).length()))
-                .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|(pos, _)| pos);
+                .enumerate()
+                .filter(|(_, e)| e.is_staggered())
+                .filter(|(i, _)| self.player.last_worker != Some(*i))
+                .map(|(i, e)| (i, e.hook_point()))
+                .filter(|(_, at)| (*at - player_pos).length() <= range * 1.5)
+                .filter(|(_, at)| last.is_none_or(|a| (a - *at).length() > 24.0))
+                .min_by(|a, b| {
+                    let far = |at: engine::Vec2| (at - player_pos).length();
+                    far(a.1).total_cmp(&far(b.1))
+                });
 
-            if let Some(d) = dynamic_target {
-                self.player.grapple_target = Some(d);
+            if let Some((i, at)) = dynamic_target {
+                self.player.grapple_target = Some(at);
+                self.player.grapple_worker = Some(i);
+                self.player.worker_hangs = self.enemies[i].hang.is_some();
                 self.player.grapple_is_enemy_target = true;
+                self.player.grapple_bell = None;
                 self.player.grapple_chain = None;
             } else {
                 //? Fixed anchors, and the chains of great bells still hanging.
@@ -1391,10 +1453,15 @@ impl GameApp for JourneyGame {
                     (0..2).filter_map(move |i| bell.hold(i).map(|a| (a, Some((b, i)))))
                 });
                 let near = |a: engine::Vec2| (a - player_pos).length();
-                let node = self
-                    .level
-                    .find_nearest_grapple_node_except(player_pos, range, self.player.last_anchor)
-                    .map(|a| (a, None));
+                let bell = self
+                    .anchor_bells
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, b)| {
+                        Some(*i) != self.player.last_bell && !b.gone && near(b.centre()) <= range
+                    })
+                    .min_by(|a, b| near(a.1.centre()).total_cmp(&near(b.1.centre())));
+                let node = bell.map(|(_, b)| (b.centre(), None));
                 let target = chains
                     .filter(|&(a, _)| {
                         near(a) <= config::GRAPPLE_CHAIN_RANGE
@@ -1402,16 +1469,102 @@ impl GameApp for JourneyGame {
                     })
                     .chain(node)
                     .min_by(|a, b| near(a.0).total_cmp(&near(b.0)));
-                self.player.grapple_target = target.map(|(a, _)| a);
                 self.player.grapple_chain = target.and_then(|(_, c)| c);
+                self.player.grapple_bell = bell
+                    .map(|(i, _)| i)
+                    .filter(|_| target.is_some() && self.player.grapple_chain.is_none());
+                //* The hook goes for the bell's lip.
+                self.player.grapple_target = match self.player.grapple_bell {
+                    Some(i) => Some(self.anchor_bells[i].hold()),
+                    None => target.map(|(a, _)| a),
+                };
                 self.player.grapple_is_enemy_target = false;
+                self.player.grapple_worker = None;
+                self.player.worker_hangs = false;
+            }
+        }
+        //? A stunned worker moves too: thrown back a step, or swinging on its chain.
+        if on_the_hook && self.player.grapple_is_enemy_target {
+            let worker = self.player.grapple_worker.and_then(|i| self.enemies.get(i));
+            match worker.filter(|e| e.is_staggered()) {
+                Some(e) => self.player.follow_hook(e.hook_point()),
+                None if self.player.state == player::PlayerState::Swing => {
+                    self.player.grapple_target = None;
+                }
+                None => {}
+            }
+        }
+
+        //? A bell moves with the hook in it; the hook stays in its lip.
+        if on_the_hook
+            && let Some(bell) = self
+                .player
+                .grapple_bell
+                .and_then(|i| self.anchor_bells.get(i))
+        {
+            if bell.gone {
+                self.player.grapple_target = None;
+            } else {
+                self.player.follow_hook(bell.hold());
+            }
+        }
+
+        //? Drop hammers: what is under one when it falls is crushed; who stands on one goes up
+        //? with it.
+        let (view_l, view_r) = (self.camera_x, self.camera_x + ctx.screen_width);
+        let mut under_hammer = false;
+        for h in &mut self.hammers {
+            let struck = h.step(&self.clock.beat);
+            let feet = self.player.position() + engine::Vec2::new(0.0, config::PLAYER_HEIGHT / 2.0);
+            if let Some(dy) = h.carries(feet).filter(|_| !self.player.is_dead) {
+                self.player.entity.position.y += dy;
+            }
+            under_hammer |= !self.player.is_dead && h.crushes(&self.player.entity.hurtbox());
+            for enemy in self.enemies.iter_mut().filter(|e| e.is_alive()) {
+                if h.crushes(&enemy.entity.hurtbox()) {
+                    enemy.crushed = true;
+                    enemy.kill();
+                    log::debug!("hammer crushes {:?}", enemy.enemy_type);
+                    let burst = config::scale_ticks(18, fixed_time.tick_rate());
+                    self.vfx_bursts.push(VfxBurst {
+                        position: enemy.entity.position,
+                        timer: burst,
+                        max_timer: burst,
+                    });
+                }
+            }
+            let near = h.foot.x > view_l - 40.0
+                && h.foot.x < view_r + 40.0
+                && (h.foot.y - self.player.position().y).abs() < 260.0;
+            if struck && near {
+                self.pending_game_audio.push(AudioEvent::Hammer);
+                if self.menus.settings.shake {
+                    ctx.trigger_shake(2.5, 0.16);
+                }
+            }
+        }
+        if under_hammer {
+            self.note_death("hammer");
+            self.player.enter_death();
+            self.death_respawn_timer = config::scale_ticks(60, fixed_time.tick_rate()) as u32;
+            self.clock.hitstop(8);
+            if self.menus.settings.shake {
+                ctx.trigger_shake(7.0, 0.25);
             }
         }
 
         {
             //? Movement stays on merged AABB slices for now. The resolver is
             //? order-sensitive, so broadphase is only used on low-risk query paths.
-            let solid_aabbs = self.level.solid_aabbs();
+            //* A hammer that is not falling is as solid as the floor.
+            let heads: Vec<engine::AABB> = self.hammers.iter().filter_map(|h| h.solid()).collect();
+            let with_heads;
+            let solid_aabbs = if heads.is_empty() {
+                self.level.solid_aabbs()
+            } else {
+                with_heads = [self.level.solid_aabbs(), &heads].concat();
+                &with_heads
+            };
             let one_way_aabbs = self.level.one_way_aabbs();
             let wall_aabbs = self.level.wall_aabbs();
             self.player.fixed_update(
@@ -1443,6 +1596,7 @@ impl GameApp for JourneyGame {
             for enemy in self.enemies.iter().filter(|e| {
                 e.in_fight()
                     && e.is_alive()
+                    && e.hang.is_none()
                     && !matches!(e.state, enemy::EnemyState::Staggered { .. })
             }) {
                 //? As wide as the drawn body, not the narrower box they walk the level with.
@@ -1488,11 +1642,15 @@ impl GameApp for JourneyGame {
                 .enemies
                 .iter()
                 .filter(|e| e.is_open_to(her.x))
-                .map(|e| e.entity.position)
-                .filter(|p| (p.x - her.x).abs() < SNAP_RANGE && (p.y - her.y).abs() < 20.0)
-                .filter(|p| enemy::check_line_of_sight(her, *p, walls))
-                .min_by(|a, b| (a.x - her.x).abs().total_cmp(&(b.x - her.x).abs()));
-            if let Some(p) = target {
+                .map(|e| (e.entity.position, e.hang.is_some()))
+                .filter(|(p, hangs)| {
+                    //* One hanging stunned over her is worth a leap.
+                    let height = if *hangs { SNAP_LEAP } else { 20.0 };
+                    (p.x - her.x).abs() < SNAP_RANGE && (p.y - her.y).abs() < height
+                })
+                .filter(|(p, _)| enemy::check_line_of_sight(her, *p, walls))
+                .min_by(|a, b| (a.0.x - her.x).abs().total_cmp(&(b.0.x - her.x).abs()));
+            if let Some((p, hangs)) = target {
                 let dir = if p.x >= her.x { 1.0 } else { -1.0 };
                 let goal = p.x - dir * SNAP_DISTANCE;
                 log::debug!("snap {her} to {p}");
@@ -1512,6 +1670,10 @@ impl GameApp for JourneyGame {
                 if (goal - her.x) * dir > 0.0 {
                     self.player.entity.position.x += (goal - her.x) / left as f32;
                     self.player.entity.velocity.x = 0.0;
+                }
+                if hangs {
+                    self.player.entity.position.y += (p.y - her.y) / left as f32;
+                    self.player.entity.velocity.y = 0.0;
                 }
             }
         }
@@ -1613,6 +1775,7 @@ impl GameApp for JourneyGame {
                     self.player.grapple_target = None;
                     self.player.grapple_is_enemy_target = false;
                     self.player.last_anchor = Some(self.enemies[idx].entity.position);
+                    self.player.last_worker = Some(idx);
                     let bounce_dir = if self.player.slingshot_dir().x >= 0.0 {
                         1.0
                     } else {
@@ -1645,18 +1808,25 @@ impl GameApp for JourneyGame {
             let (all_aabbs, wall_aabbs, wall_grid) = self.level.enemy_collision_parts();
             for (idx, enemy) in self.enemies.iter_mut().enumerate() {
                 if !enemy.is_alive() {
+                    //* An empty chain swings on.
+                    if let Some(h) = &mut enemy.hang {
+                        h.dangle(ctx.delta_time, &[]);
+                    }
                     enemy.death_flash_timer = enemy.death_flash_timer.saturating_sub(1);
                     continue;
                 }
                 //? If player is grapple-pulling to this enemy, freeze its stagger
                 let is_grapple_target = self.player.grapple_is_enemy_target
-                    && self.player.state == crate::player::PlayerState::GrapplePull
-                    && self
-                        .player
-                        .grapple_target
-                        .is_some_and(|t| (t - enemy.entity.position).length() < 4.0);
+                    && matches!(
+                        self.player.state,
+                        player::PlayerState::GrapplePull | player::PlayerState::Swing
+                    )
+                    && self.player.grapple_worker == Some(idx);
                 if is_grapple_target {
                     enemy.freeze_stagger();
+                    if let Some(h) = &mut enemy.hang {
+                        h.tug(self.player.tug);
+                    }
                 }
 
                 enemy.beat = Some(self.clock.beat);
@@ -1771,35 +1941,28 @@ impl GameApp for JourneyGame {
         if let Some(h) = &mut self.hangings {
             h.step(ctx.delta_time, config::GRAVITY, self.art_time);
         }
-        //? Anchor bells swing on their chains: pushed as she grapples past, settling back.
-        {
-            let her = self.player.position();
-            let her_vel = self.player.entity.velocity;
-            let grappling = matches!(
+        //? The bells she hooks swing on their chains: in the draught, as she goes by, and under
+        //? her weight.
+        self.hang_bells();
+        let her = self.player.position();
+        let her_vel = self.player.entity.velocity;
+        let held = self.player.grapple_bell.filter(|_| {
+            matches!(
                 self.player.state,
-                crate::player::PlayerState::GrapplePull
-                    | crate::player::PlayerState::GrappleSlingshot
-            );
-            self.anchor_swing
-                .resize(self.level.grapple_nodes.len(), (0.0, 0.0));
-            for (i, node) in self.level.grapple_nodes.iter().enumerate() {
-                let len = self
-                    .world_art
-                    .as_ref()
-                    .and_then(|w| w.chain_top(i, self.level.top))
-                    .map(|t| (node.position.y - t).max(24.0))
-                    .unwrap_or(64.0);
-                let (a, w) = &mut self.anchor_swing[i];
-                let near = (node.position - her).length();
-                let mut push = 0.0;
-                if near < 26.0 && (grappling || her_vel.length() > 60.0) {
-                    push = her_vel.x * if grappling { 0.05 } else { 0.012 } / len;
-                }
-                let draught = (self.art_time * 0.7 + i as f32 * 2.3).sin() * 0.25;
-                let accel = -(config::GRAVITY * 0.6 / len) * a.sin() - 0.9 * *w + draught;
-                *w += accel * ctx.delta_time + push;
-                *a = (*a + *w * ctx.delta_time).clamp(-0.6, 0.6);
+                player::PlayerState::GrapplePull | player::PlayerState::Swing
+            )
+        });
+        for (i, bell) in self.anchor_bells.iter_mut().enumerate() {
+            let draught = (self.art_time * 0.7 + i as f32 * 2.3).sin() * 22.0;
+            let mut rope = None;
+            if held == Some(i) {
+                let hands = her - engine::Vec2::new(0.0, 8.0);
+                rope = Some(hands - bell.lip());
+                bell.knock(self.player.tug);
+            } else if (bell.centre() - her).length() < 26.0 && her_vel.length() > 60.0 {
+                bell.knock(engine::Vec2::new(her_vel.x * 0.04, 0.0));
             }
+            bell.step(ctx.delta_time, draught, rope);
         }
 
         for e in bell_events {
@@ -2149,7 +2312,15 @@ impl GameApp for JourneyGame {
         } else {
             -1.0
         };
-        let tracked_x = player_pos.x + lookahead_dir * camera.lookahead_x;
+        //? On a swing the view holds on the middle of the arc instead of chasing her to and fro.
+        let swing = self
+            .player
+            .grapple_target
+            .filter(|_| self.player.state == player::PlayerState::Swing);
+        let tracked_x = match swing {
+            Some(anchor) => anchor.x + (player_pos.x - anchor.x) * 0.5,
+            None => player_pos.x + lookahead_dir * camera.lookahead_x,
+        };
         let mut target_camera_x = self.camera_x;
         let center_x = self.camera_x + ctx.screen_width * 0.5;
         let half_dead_x = camera.dead_zone_x * 0.5;
@@ -2162,7 +2333,10 @@ impl GameApp for JourneyGame {
         }
         self.camera_x += (target_camera_x - self.camera_x) * blend;
 
-        let tracked_y = player_pos.y + camera.vertical_bias;
+        let tracked_y = match swing {
+            Some(anchor) => anchor.y + self.player.rope,
+            None => player_pos.y + camera.vertical_bias,
+        };
         let center_y = self.camera_y + ctx.screen_height * 0.5;
         let half_dead_y = camera.dead_zone_y * 0.5;
         let mut target_camera_y = self.camera_y;
@@ -2441,6 +2615,9 @@ impl GameApp for JourneyGame {
             for enemy in &mut self.enemies {
                 enemy.entity.position.y += dy;
                 enemy.spawn_position.y += dy;
+                if let Some(h) = &mut enemy.hang {
+                    h.bolt.y += dy;
+                }
                 if let Some(ref mut plat) = enemy.spawn_platform {
                     plat.center.y += dy;
                 }
@@ -2698,25 +2875,23 @@ impl GameApp for JourneyGame {
 
         let art_active = self.level.materials.is_some() && self.world_art.is_some();
         if let Some(art) = self.world_art.as_ref().filter(|_| art_active) {
-            let anchors: Vec<engine::Vec2> = self
-                .level
-                .grapple_nodes
-                .iter()
-                .map(|n| n.position)
-                .collect();
             art.draw(
                 ctx,
                 &art::world::DrawState {
                     camera: engine::Vec2::new(cam_left, cam_top),
                     screen: engine::Vec2::new(ctx.screen_width, ctx.screen_height),
                     top: self.level.top,
-                    anchors: &anchors,
-                    swing: &self
-                        .anchor_swing
-                        .iter()
-                        .map(|(a, _)| *a)
-                        .collect::<Vec<_>>(),
-                    grapple_target: self.player.grapple_target,
+                    bells: &self.anchor_bells,
+                    target: self
+                        .player
+                        .grapple_bell
+                        .filter(|_| self.player.grapple_target.is_some())
+                        .filter(|_| {
+                            !matches!(
+                                self.player.state,
+                                player::PlayerState::GrapplePull | player::PlayerState::Swing
+                            )
+                        }),
                     rung: &self.rung,
                     //* Down in the shaft, if there is one.
                     exit: self.level.hatch.map_or(self.level.exit_spawn, |h| {
@@ -2726,6 +2901,16 @@ impl GameApp for JourneyGame {
                     embers: self.ember_depth,
                 },
             );
+            for h in &self.hammers {
+                let gap = 60.0;
+                if h.foot.x > cam_left - gap
+                    && h.foot.x < cam_right + gap
+                    && h.ceiling < cam_bottom
+                    && h.foot.y > cam_top - gap
+                {
+                    art::hammer::draw(ctx, h, self.art_time);
+                }
+            }
             art::shaft::draw(
                 ctx,
                 &self.level,
@@ -2782,7 +2967,16 @@ impl GameApp for JourneyGame {
         {
             //? The tuner, drawn in code (step 4).
             let pos = self.player.interp_position(ctx.interpolation_alpha);
-            let look = art::tuner::Look::from_player(&self.player, pos);
+            let mut look = art::tuner::Look::from_player(&self.player, pos);
+            //* The hook itself sits in the lip, which rocks.
+            if let Some(bell) = self
+                .player
+                .grapple_bell
+                .and_then(|i| self.anchor_bells.get(i))
+                .filter(|_| look.grapple_target.is_some())
+            {
+                look.grapple_target = Some(bell.lip());
+            }
             self.tuner.draw(ctx, &look, self.art_time);
 
             //? Debug overlay: color-coded boxes for player
@@ -2839,7 +3033,7 @@ impl GameApp for JourneyGame {
                 let targeted = self
                     .player
                     .grapple_target
-                    .is_some_and(|t| (t - enemy.entity.position).length() < 4.0);
+                    .is_some_and(|t| (t - enemy.hook_point()).length() < 4.0);
                 let look = art::ringer::Look::from_enemy(enemy, &self.enemy_move_db, targeted);
                 art::ringer::draw(ctx, &look, self.art_time);
                 if let Some(world) = &self.world_art {

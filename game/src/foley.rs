@@ -198,6 +198,16 @@ pub fn turned() -> Vec<Frame> {
     placed(&out, 0.3, 0.4)
 }
 
+//? A drop hammer landing: the ground takes it first, then the plate rings under it.
+pub fn hammer() -> Vec<Frame> {
+    let mut out = silence(1.4);
+    lay(&mut out, 0.0, &inst::drum(RATE, 41.2, 1.1, 0.9), 0.9);
+    lay(&mut out, 0.0, &inst::drum(RATE, 82.41, 0.5, 1.0), 0.5);
+    lay(&mut out, 0.005, &inst::anvil(RATE, 164.81, 0.8), 0.35);
+    lay(&mut out, 0.0, &grit(0.35, 2600.0, 300.0, 0.08, 0x6a3e), 0.7);
+    placed(&out, 0.45, 0.42)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,6 +229,7 @@ mod tests {
             ("fling", fling()),
             ("splash", splash()),
             ("turned", turned()),
+            ("hammer", hammer()),
         ] {
             let level = start(s);
             assert!(level > 0.01, "{name} is silent");

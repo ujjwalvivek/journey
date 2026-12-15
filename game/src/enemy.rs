@@ -12,6 +12,7 @@ use crate::config::{self, *};
 use crate::entity::{self, Entity};
 use crate::input::JourneyAction;
 use crate::projectile;
+use crate::rigger::Hang;
 use engine::{AABB, SpatialGrid, Vec2};
 
 //? Returned by `fixed_update` when an enemy fires a projectile.
@@ -38,6 +39,8 @@ pub enum EnemyType {
     //? Heavy (CAST.md): its bell is a shield. Open from behind, or once a whole phrase of
     //? three is answered.
     Bearer,
+    //? On a chain (CAST.md): swings across at her, and is a moving anchor once stunned.
+    Rigger,
 }
 
 //? Per-type tuning parameters. Mirrors the `MoveDatabase` pattern.
@@ -95,6 +98,14 @@ impl EnemyConfig {
                 stagger_ticks: ENEMY_STAGGER_TICKS,
                 aim_ticks: 0,
                 accent_color: [1.0, 0.55, 0.2, 0.9],
+            },
+            EnemyType::Rigger => Self {
+                patrol_speed: 0.0,
+                aggro_range: RIGGER_SIGHT,
+                melee_range: RIGGER_SIGHT,
+                stagger_ticks: RIGGER_STAGGER_TICKS,
+                aim_ticks: 0,
+                accent_color: [0.5, 0.65, 0.6, 0.9],
             },
             EnemyType::Bearer => Self {
                 patrol_speed: ENEMY_PATROL_SPEED,
@@ -215,6 +226,18 @@ const BEARER_STAGGER_TICKS: u16 = 130;
 const BEARER_TURN: u16 = 24;
 const BEARER_NOTES: [u8; 3] = [3, 2, 0];
 
+//? The Rigger (CAST.md; its swing is rigger.rs).
+const RIGGER_SIGHT: f32 = 210.0;
+const RIGGER_VERTICAL: f32 = 190.0;
+//? She can be out of its sight or reach this long before it gives up.
+const RIGGER_PATIENCE: u16 = 90;
+//? Holding on at the top of its swing: the tell.
+const RIGGER_TELL: u64 = 22;
+//? Every third pass it turns straight round at the far side: a much shorter stop.
+const RIGGER_TURN: u64 = 14;
+const RIGGER_STAGGER_TICKS: u16 = 120;
+const RIGGER_NOTES: [u8; 3] = [6, 4, 5];
+
 //? A drop leaving a Caster's ladle: from where, at whom, and the ticks it has to get there.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Throw {
@@ -303,6 +326,9 @@ pub struct Enemy {
     behind: u16,
     //? Bearer: ticks since its bell was last hit, for the shiver that goes through it.
     pub rung_for: u16,
+    //? Rigger: the chain it is on.
+    pub hang: Option<Hang>,
+    lost: u16,
 }
 
 //? What a parry did to an enemy, for sound and feel.
@@ -354,6 +380,8 @@ impl Enemy {
             threw: None,
             behind: 0,
             rung_for: u16::MAX,
+            hang: None,
+            lost: 0,
         }
     }
 
@@ -460,6 +488,10 @@ impl Enemy {
         self.rang_this_tick = false;
         self.threw = None;
         self.rung_for = self.rung_for.saturating_add(1);
+        if self.enemy_type == EnemyType::Rigger {
+            self.update_rigger(dt, player_pos, platforms, move_db);
+            return None;
+        }
         let shoot_event = if self.enemy_type == EnemyType::Ringer {
             self.update_ringer(player_pos, walls, wall_grid, move_db);
             None
@@ -878,6 +910,137 @@ impl Enemy {
         }
     }
 
+    //? The Rigger (CAST.md): up to one side, a stop, and down through her; then the same from
+    //? the other side. It never leaves its chain, so there is no floor under any of this.
+    fn update_rigger(
+        &mut self,
+        dt: f32,
+        player_pos: Vec2,
+        platforms: &[AABB],
+        move_db: &MoveDatabase,
+    ) {
+        let (Some(beat), Some(mut h)) = (self.beat, self.hang) else {
+            return;
+        };
+        let solids: Vec<AABB> = platforms
+            .iter()
+            .filter(|p| p.size.y > 5.0)
+            .filter(|p| {
+                let d = (p.center - h.bolt).abs() - p.size / 2.0;
+                d.x < 260.0 && d.y < 260.0
+            })
+            .copied()
+            .collect();
+        let before = h.body();
+        let d = player_pos - h.body();
+        let sees = |h: &Hang| {
+            //* From the middle of its swing, or it would lose her at the far end of each one.
+            let d = player_pos - (h.bolt + Vec2::new(0.0, h.len));
+            d.x.abs() < RIGGER_SIGHT
+                && d.y.abs() < RIGGER_VERTICAL
+                && check_line_of_sight(h.body(), player_pos, &solids)
+        };
+        match self.state {
+            EnemyState::Idle | EnemyState::Patrol { .. } => {
+                //* Idling: a slow sway, its chain creaking.
+                h.speed += (beat.tick() as f32 * 0.05 + self.spawn_position.x).sin() * 0.006;
+                h.dangle(dt, &solids);
+                self.state = if sees(&h) && h.can_reach(player_pos, &solids) {
+                    self.lost = 0;
+                    h.wind_up(player_pos);
+                    EnemyState::Approach
+                } else {
+                    EnemyState::Patrol { direction: 1 }
+                };
+            }
+            //? Pumping itself up, swing by swing, until it tops an arc high enough.
+            EnemyState::Approach => {
+                if !sees(&h) || !h.can_reach(player_pos, &solids) {
+                    h.dangle(dt, &solids);
+                    self.lost += 1;
+                    if self.lost > RIGGER_PATIENCE {
+                        self.state = EnemyState::Idle;
+                    }
+                } else {
+                    self.lost = 0;
+                    if h.pump(dt, player_pos, &solids) && h.aim(player_pos, &solids) {
+                        self.state = self.rigger_tell(&h, &beat, player_pos, RIGGER_TELL);
+                    }
+                }
+            }
+            EnemyState::MeleeWindup { timer } => {
+                h.hold(dt);
+                if timer <= 1 {
+                    fsm::begin_move(&mut self.entity.combat, MoveId::AttackHorizontal, move_db);
+                    self.state = EnemyState::Attacking;
+                } else {
+                    self.state = EnemyState::MeleeWindup { timer: timer - 1 };
+                }
+            }
+            EnemyState::Attacking => {
+                let done = h.swoop(dt);
+                //* Its billhook is out for the fast part of the pass, not at either end.
+                let fast = h.speed.abs() * h.len > 130.0;
+                let out = self.entity.combat.phase == CombatPhase::Active;
+                if fast && !out && !done {
+                    self.entity.combat.phase = CombatPhase::Active;
+                    entity::spawn_hitbox(&mut self.entity, move_db);
+                    self.struck_this_tick = true;
+                } else if !fast && out || done {
+                    self.entity.combat = Default::default();
+                    self.entity.hit_landed = false;
+                    entity::despawn_hitbox(&mut self.entity);
+                }
+                if done {
+                    let lead = if self.attacks.is_multiple_of(3) {
+                        RIGGER_TURN
+                    } else {
+                        RIGGER_TELL + 10
+                    };
+                    self.state = if sees(&h) && h.aim(player_pos, &solids) {
+                        self.rigger_tell(&h, &beat, player_pos, lead)
+                    } else {
+                        EnemyState::Approach
+                    };
+                }
+            }
+            EnemyState::Staggered { timer } => {
+                h.dangle(dt, &solids);
+                self.state = if timer <= 1 {
+                    EnemyState::Approach
+                } else {
+                    EnemyState::Staggered { timer: timer - 1 }
+                };
+            }
+            _ => {}
+        }
+        let body = h.body();
+        self.entity.facing_right = match self.state {
+            EnemyState::Attacking => body.x >= before.x,
+            EnemyState::Staggered { .. } => self.entity.facing_right,
+            _ => d.x > 0.0,
+        };
+        self.entity.velocity = (body - before) / dt;
+        self.entity.position = body;
+        self.hang = Some(h);
+    }
+
+    //? Stop at the top, long enough that the pass meets her on a 16th.
+    fn rigger_tell(&mut self, h: &Hang, beat: &Beat, her: Vec2, lead: u64) -> EnemyState {
+        self.attacks += 1;
+        self.strike_note = self.note();
+        let way = u64::from(h.ticks_to(her));
+        //* Not before its chain has run out to her.
+        let hit = next_hit_tick(beat, lead.max(h.ticks_to_run()) + way);
+        let timer = (hit - way - beat.tick()).max(1) as u16;
+        log::debug!(
+            "rigger stops at tick {}, over her at tick {hit}",
+            beat.tick()
+        );
+        self.windup_total = timer;
+        EnemyState::MeleeWindup { timer }
+    }
+
     //? Reeling from a parry, then back into the fight.
     fn reel(&mut self, timer: u16) {
         self.entity.velocity.x *= 0.9;
@@ -1084,11 +1247,20 @@ impl Enemy {
                     ))
     }
 
+    //? Where her hook takes hold of it.
+    pub fn hook_point(&self) -> Vec2 {
+        self.hang.map_or(self.entity.position, |h| h.feet())
+    }
+
     //? One of the foundry's workers (not an enemy from the old game).
     pub fn is_worker(&self) -> bool {
         matches!(
             self.enemy_type,
-            EnemyType::Ringer | EnemyType::Caster | EnemyType::Bearer | EnemyType::Warden
+            EnemyType::Ringer
+                | EnemyType::Caster
+                | EnemyType::Bearer
+                | EnemyType::Rigger
+                | EnemyType::Warden
         )
     }
 
@@ -1138,6 +1310,7 @@ impl Enemy {
             EnemyType::Warden if self.phrase == HALL_PHRASE => HALL_NOTES[place.min(3)],
             EnemyType::Warden => WARDEN_NOTES[place.min(2)],
             EnemyType::Bearer => BEARER_NOTES[place.min(2)],
+            EnemyType::Rigger => RIGGER_NOTES[self.attacks % RIGGER_NOTES.len()],
             EnemyType::Caster => CASTER_NOTES[self.attacks % CASTER_NOTES.len()],
             _ => RINGER_NOTES[self.attacks % RINGER_NOTES.len()],
         }
@@ -1334,6 +1507,9 @@ impl Enemy {
         };
         self.entity.velocity.x = back * knock;
         self.phrase_left = 0;
+        if let Some(h) = &mut self.hang {
+            h.knocked();
+        }
 
         let timer = config::scale_ticks(self.config.stagger_ticks, self.tick_rate);
         self.stagger_total = timer.max(1);
@@ -1373,9 +1549,11 @@ impl Enemy {
     }
 
     //? Freeze stagger timer at max. helps keeps enemy staggered while player is grappling to them.
+    //* Held a little way in, past the white flash of the parry.
     pub fn freeze_stagger(&mut self) {
+        let held = (u32::from(self.stagger_total) * 4 / 5) as u16;
         if let EnemyState::Staggered { ref mut timer } = self.state {
-            *timer = config::scale_ticks(self.config.stagger_ticks, self.tick_rate);
+            *timer = held.max(1);
         }
     }
 

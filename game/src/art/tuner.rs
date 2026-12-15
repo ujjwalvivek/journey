@@ -33,8 +33,11 @@ const MANTLE_HI: Rgb = rgb(132, 166, 228);
 const TRIM: Rgb = rgb(202, 216, 234);
 const BRASS: Rgb = rgb(228, 178, 92);
 const DUST: [f32; 3] = [0.55, 0.50, 0.46];
-const CHAIN_LIGHT: Rgb = rgb(196, 202, 214);
-const CHAIN_DARK: Rgb = rgb(92, 96, 108);
+//? Her grapple line: braided hemp, gone dark with handling, and an iron hook.
+const ROPE_LIGHT: Rgb = rgb(190, 152, 102);
+const ROPE_MID: Rgb = rgb(142, 106, 68);
+const ROPE_DARK: Rgb = rgb(62, 44, 32);
+const HOOK_DARK: Rgb = rgb(74, 78, 90);
 //? Sound and speed effects, in the tuner's blue.
 const RING: [f32; 3] = [0.70, 0.86, 1.0];
 
@@ -123,6 +126,8 @@ pub struct Look {
     pub move_t: f32,
     pub move_active: bool,
     pub grapple_target: Option<Vec2>,
+    //? Ticks since the hook was thrown.
+    pub hook_age: u16,
     pub dead: bool,
     //? The chain hook on her belt shows once she has it (gear tied to moves, CAST.md).
     pub hook: bool,
@@ -147,6 +152,7 @@ impl Look {
             move_t,
             move_active: combat.phase == CombatPhase::Active,
             grapple_target: player.grapple_target,
+            hook_age: player.hook_age,
             dead: player.is_dead || player.state == PlayerState::Death,
             hook: player.abilities.hook,
         }
@@ -154,6 +160,8 @@ impl Look {
 }
 
 pub struct Tuner {
+    //? Her front hand on the canvas, where the rope starts.
+    hand: Vec2,
     run_phase: f32,
     //* Coat hem, relative to the back of the hip; braid, relative to the back of the head.
     coat: Chain<CLOTH_POINTS>,
@@ -186,6 +194,7 @@ impl Default for Tuner {
 impl Tuner {
     pub fn new() -> Self {
         Self {
+            hand: Vec2::ZERO,
             run_phase: 0.0,
             coat: Chain::new(CLOTH_SEG, 1.0),
             braid: Chain::new(BRAID_SEG, 0.5),
@@ -482,6 +491,27 @@ impl Tuner {
                 rod: 0.0,
                 bob: 0.0,
             },
+            //? Hanging: both hands on the rope, her body in line with it, legs trailing behind
+            //? the way she moves.
+            S::Swing => {
+                let side = if look.facing_right { 1.0 } else { -1.0 };
+                let up = look
+                    .grapple_target
+                    .map_or(Vec2::NEG_Y, |t| t - (look.pos - Vec2::new(0.0, 4.0)));
+                let tilt = (up.x * side).atan2(-up.y).clamp(-1.2, 1.2);
+                let reach = std::f32::consts::PI - tilt;
+                let trail = (look.velocity.x * side * 0.0016).clamp(-0.6, 0.6);
+                Pose {
+                    lean: tilt * 0.75,
+                    front_arm: (reach, 0.0),
+                    back_arm: (reach - 0.25, 0.35),
+                    front_leg: (-tilt * 0.6 - trail + 0.2, 0.5),
+                    back_leg: (-tilt * 0.6 - trail - 0.15, 0.8),
+                    rod: 0.0,
+                    bob: 0.0,
+                    ..rest
+                }
+            }
             S::GrapplePull => {
                 //? Reach toward the anchor.
                 let aim = look
@@ -707,6 +737,19 @@ impl Tuner {
         let forearm = (fh - fe).normalize_or(Vec2::new(0.0, 1.0));
         let rod_dir = rotate(forearm, p.rod);
         let tip = fh + rod_dir * ROD_LEN;
+        self.hand = fh;
+        //? With the rope in her hands the rod rides across her back.
+        if matches!(look.state, PlayerState::GrapplePull | PlayerState::Swing) {
+            let top = shoulder + lean_dir * -2.6 + Vec2::new(0.0, -1.0);
+            line(
+                c,
+                top,
+                hip + lean_dir * -3.4 + Vec2::new(0.0, 3.0),
+                1.0,
+                ROD,
+            );
+            return (top, front_shoulder);
+        }
         line(c, fh - rod_dir * 1.5, tip - rod_dir * 3.0, 1.0, ROD);
         //? Fork: two prongs at the tip.
         let side = Vec2::new(-rod_dir.y, rod_dir.x);
@@ -871,24 +914,74 @@ impl Tuner {
             }
         }
 
-        //? Grapple: a thin steel chain from the hip hook to the anchor.
-        if look.state == PlayerState::GrapplePull
+        if matches!(look.state, PlayerState::GrapplePull | PlayerState::Swing)
             && let Some(target) = look.grapple_target
         {
-            let from = to_world(ORIGIN + Vec2::new(-2.0, HIP_Y + 1.0));
-            let d = target - from;
-            let n = (d.length() / 1.5) as i32;
-            for i in 0..n {
-                let p = from + d * (i as f32 / n.max(1) as f32);
-                let col = if i % 3 == 0 { CHAIN_DARK } else { CHAIN_LIGHT };
-                ctx.draw_rect_layer(
-                    RenderLayer::World,
-                    Vec2::new(p.x.round(), p.y.round()),
-                    Vec2::ONE,
-                    linear(col, 1.0),
-                );
-            }
+            draw_rope(ctx, to_world(self.hand), target, look);
         }
+    }
+}
+
+//? Her line from `hand` to the hook. For its first few ticks the hook is still flying and
+//? the rope runs out behind it in a wave; then it is in, and the rope is straight.
+fn draw_rope(ctx: &mut Context<JourneyAction>, hand: Vec2, target: Vec2, look: &Look) {
+    const FLIGHT: f32 = 5.0;
+    let out = (look.hook_age as f32 / FLIGHT).min(1.0);
+    let hook = hand + (target - hand) * out;
+    let d = hook - hand;
+    let length = d.length();
+    let dir = d.normalize_or(Vec2::NEG_Y);
+    let side = Vec2::new(-dir.y, dir.x);
+    let dot = |ctx: &mut Context<JourneyAction>, p: Vec2, col: Rgb| {
+        ctx.draw_rect_layer(RenderLayer::World, p.round(), Vec2::ONE, linear(col, 1.0));
+    };
+    //? Two strands laid round each other: the light one crosses over every few pixels.
+    let strand = |ctx: &mut Context<JourneyAction>, p: Vec2, side: Vec2, i: i32| {
+        let (a, b) = match i.rem_euclid(6) {
+            0 | 1 => (ROPE_LIGHT, ROPE_MID),
+            2 => (ROPE_MID, ROPE_LIGHT),
+            3 | 4 => (ROPE_MID, ROPE_LIGHT),
+            _ => (ROPE_DARK, ROPE_MID),
+        };
+        dot(ctx, p - side, ROPE_DARK);
+        dot(ctx, p, a);
+        dot(ctx, p + side, b);
+    };
+    let steps = (length * 1.2) as i32;
+    for i in 0..steps {
+        let t = i as f32 / steps.max(1) as f32;
+        let slack = (1.0 - out) * 7.0 * (t * std::f32::consts::PI).sin();
+        let wave = (t * 9.0 + look.hook_age as f32).sin() * slack;
+        strand(ctx, hand + d * t + side * wave, side, i);
+    }
+    //? The end of it hangs loose below her hands, blown back as she swings.
+    let mut p = hand;
+    let mut fall = (-dir + Vec2::new(-look.velocity.x * 0.002, 0.6)).normalize_or(Vec2::Y);
+    for i in 0..15 {
+        p += fall;
+        fall = (fall + Vec2::new(-look.velocity.x * 0.0003, 0.05)).normalize_or(Vec2::Y);
+        strand(ctx, p, Vec2::new(-fall.y, fall.x), i);
+    }
+    //? The hook: an eye, a shank, and a barb bent back over the lip it has caught.
+    let at = |x: f32, y: f32| hook + side * x + dir * y;
+    for (x, y, col) in [
+        (0.0, -3.0, HOOK_DARK),
+        (1.0, -3.0, HOOK),
+        (0.0, -2.0, HOOK),
+        (0.0, -1.0, HOOK),
+        (1.0, -1.0, HOOK_DARK),
+        (0.0, 0.0, HOOK),
+        (1.0, 0.0, HOOK_DARK),
+        (0.0, 1.0, HOOK),
+        (0.0, 2.0, HOOK),
+        (-1.0, 3.0, HOOK),
+        (0.0, 3.0, HOOK_DARK),
+        (-2.0, 3.0, HOOK),
+        (-3.0, 2.0, HOOK),
+        (-3.0, 1.0, HOOK),
+        (-2.0, 2.0, HOOK_DARK),
+    ] {
+        dot(ctx, at(x, y), col);
     }
 }
 
@@ -1029,6 +1122,7 @@ mod tests {
             move_t: 0.5,
             move_active: true,
             grapple_target: Some(Vec2::new(160.0, 40.0)),
+            hook_age: 20,
             dead: false,
             hook: true,
         }
@@ -1053,6 +1147,7 @@ mod tests {
             S::GrapplePull,
             S::GrappleSlingshot,
             S::ChainHang,
+            S::Swing,
             S::Death,
         ] {
             let mut tuner = Tuner::new();

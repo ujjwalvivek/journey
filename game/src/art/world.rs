@@ -11,6 +11,7 @@ use super::canvas::{Canvas, Rgb, add, fbm, hash, mix, rand01, rgb, scale, value_
  *?  are drawn per frame on top. Palette and rules: docs/steps/03-world.md.
  *--------------------------------------------------------------------------------**/
 use super::hall;
+use crate::anchor_bell::AnchorBell;
 use crate::input::JourneyAction;
 use crate::ldtk::{LdtkLevel, Material};
 use engine::{Context, Rect, RenderLayer, Vec2};
@@ -105,7 +106,11 @@ struct Layer {
 //? Small sprites shared by all props, in one texture.
 struct Atlas {
     texture: usize,
+    //? A bell under its yoke, to be drawn turned.
+    bell: Canvas,
 }
+//? Where the bell's middle is in that picture.
+const BELL_MIDDLE: Vec2 = Vec2::new(BELL.w / 2.0, YOKE.h - 2.0 + BELL.h / 2.0);
 const BELL: Rect = Rect {
     x: 0.0,
     y: 0.0,
@@ -156,10 +161,9 @@ pub struct DrawState<'a> {
     pub screen: Vec2,
     //* World y of the level's top row.
     pub top: f32,
-    pub anchors: &'a [Vec2],
-    //? How far each anchor's bell has swung on its chain (radians, same order as anchors).
-    pub swing: &'a [f32],
-    pub grapple_target: Option<Vec2>,
+    pub bells: &'a [AnchorBell],
+    //? The bell she aims at or hangs from.
+    pub target: Option<usize>,
     //? Shrines rung this run (indices in level order): lit; the others dim.
     pub rung: &'a [usize],
     pub exit: Vec2,
@@ -247,10 +251,24 @@ impl WorldArt {
             upload(p.play, 1.0, false, "world play", ctx),
             upload(p.light, BACK_PARALLAX, true, "world light", ctx),
         ];
+        let mut bell = Canvas::new(BELL.w as u32, (BELL.h + YOKE.h) as u32);
+        let mut copy = |from: Rect, to: Vec2| {
+            for y in 0..from.h as i32 {
+                for x in 0..from.w as i32 {
+                    if let Some((col, a)) = p.props.get(from.x as i32 + x, from.y as i32 + y)
+                        && a > 0.0
+                    {
+                        bell.set(to.x as i32 + x, to.y as i32 + y, col, 1.0);
+                    }
+                }
+            }
+        };
+        copy(YOKE, Vec2::new((BELL.w - YOKE.w) / 2.0, 0.0));
+        copy(BELL, Vec2::new(0.0, YOKE.h - 2.0));
         let texture = ctx.create_texture_rgba(p.props.w, p.props.h, p.props.px, "world props");
         Self {
             layers,
-            atlas: Atlas { texture },
+            atlas: Atlas { texture, bell },
             level_w: p.level_w,
             level_h: p.level_h,
             chain_tops: p.chain_tops,
@@ -343,49 +361,72 @@ impl WorldArt {
         );
     }
 
-    fn draw_props(&self, ctx: &mut Context<JourneyAction>, s: &DrawState) {
-        //? Hanging bells at grapple anchors: bell, wooden yoke, chain up to the ceiling.
-        for (i, &anchor) in s.anchors.iter().enumerate() {
-            let bell_top = (anchor.y - BELL.h * 0.5).round();
-            let yoke_top = bell_top - YOKE.h + 2.0;
-            let chain_top = self
-                .chain_tops
-                .get(i)
-                .map(|(_, top)| s.top + top)
-                .unwrap_or(yoke_top - 64.0);
-            //? Swung on its chain: everything shifts sideways in proportion to how far
-            //? below the bolt it hangs (and rises a little at the ends of the swing).
-            let a = s.swing.get(i).copied().unwrap_or(0.0);
-            let shift = |y: f32| {
-                let d = y - chain_top;
-                Vec2::new(d * a.sin(), -d * (1.0 - a.cos()))
+    //? The bell turned by `angle` (its mouth to the right, positive): each pixel looked up in
+    //? the upright picture, rows of one colour drawn as one.
+    fn turned_bell(&self, ctx: &mut Context<JourneyAction>, centre: Vec2, angle: f32) {
+        let (sin, cos) = angle.sin_cos();
+        let at = centre.round();
+        const R: i32 = 24;
+        for y in -R..=R {
+            let pixel = |x: i32| {
+                let d = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                let p = Vec2::new(d.x * cos - d.y * sin, d.x * sin + d.y * cos) + BELL_MIDDLE;
+                self.atlas
+                    .bell
+                    .get(p.x.floor() as i32, p.y.floor() as i32)
+                    .filter(|(_, a)| *a > 0.0)
+                    .map(|(col, _)| col)
             };
-            let chain_x = (anchor.x - CHAIN.w * 0.5).round();
-            let mut y = yoke_top - CHAIN.h;
-            while y > chain_top - CHAIN.h {
-                let at = Vec2::new(chain_x, y.round()) + shift(y + CHAIN.h * 0.5);
-                self.sprite(ctx, at.round(), CHAIN, [1.0; 4]);
-                y -= CHAIN.h;
+            let mut x = -R;
+            while x <= R {
+                let Some(col) = pixel(x) else {
+                    x += 1;
+                    continue;
+                };
+                let from = x;
+                while x <= R && pixel(x) == Some(col) {
+                    x += 1;
+                }
+                ctx.draw_rect_layer(
+                    RenderLayer::World,
+                    at + Vec2::new(from as f32, y as f32),
+                    Vec2::new((x - from) as f32, 1.0),
+                    super::canvas::linear(col, 1.0),
+                );
             }
-            self.sprite(
-                ctx,
-                (Vec2::new(anchor.x - YOKE.w * 0.5, yoke_top) + shift(yoke_top)).round(),
-                YOKE,
-                [1.0; 4],
-            );
-            self.sprite(
-                ctx,
-                (Vec2::new(anchor.x - BELL.w * 0.5, bell_top) + shift(bell_top)).round(),
-                BELL,
-                [1.0; 4],
-            );
-            if s.grapple_target
-                .is_some_and(|t| (t - anchor).length() < 1.0)
-            {
+        }
+    }
+
+    fn draw_props(&self, ctx: &mut Context<JourneyAction>, s: &DrawState) {
+        //? Hanging bells at grapple anchors: the chain from its bolt, and the bell on the end
+        //? of it, turned as it swings.
+        for (i, bell) in s.bells.iter().enumerate() {
+            let t = bell.turned();
+            let centre = bell.centre();
+            let seen = !bell.gone
+                && centre.x > s.camera.x - 80.0
+                && centre.x < s.camera.x + s.screen.x + 80.0
+                && bell.bolt.y < s.camera.y + s.screen.y
+                && centre.y > s.camera.y - 40.0;
+            if !seen {
+                continue;
+            }
+            let crown = centre - Vec2::new(t.sin(), t.cos()) * (BELL_MIDDLE.y - 1.0);
+            let chain = crown - bell.bolt;
+            let links = (chain.length() / CHAIN.h).ceil() as i32;
+            for k in 0..=links {
+                let at = crown - chain.normalize_or(Vec2::Y) * (k as f32 * CHAIN.h);
+                if at.y > bell.bolt.y - CHAIN.h {
+                    let corner = at - Vec2::new(CHAIN.w * 0.5, CHAIN.h);
+                    self.sprite(ctx, corner.round(), CHAIN, [1.0; 4]);
+                }
+            }
+            self.turned_bell(ctx, centre, t);
+            if s.target == Some(i) {
                 let pulse = 0.5 + 0.2 * (s.time * 6.0).sin();
                 self.glow(
                     ctx,
-                    anchor,
+                    centre,
                     22.0,
                     [TUNER_BLUE[0], TUNER_BLUE[1], TUNER_BLUE[2], pulse],
                 );

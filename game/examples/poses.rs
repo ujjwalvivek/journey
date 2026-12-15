@@ -22,7 +22,12 @@ fn main() -> std::io::Result<()> {
         after(10),
         (EnemyState::Staggered { timer: 30 }, 0.0, 0.0, false),
     ];
-    let kinds = [EnemyType::Ringer, EnemyType::Caster, EnemyType::Bearer];
+    let kinds = [
+        EnemyType::Ringer,
+        EnemyType::Caster,
+        EnemyType::Bearer,
+        EnemyType::Rigger,
+    ];
     let (w, h) = (CELL * poses.len() * ZOOM, CELL * kinds.len() * ZOOM);
     let mut out = format!("P6 {w} {h} 255\n").into_bytes();
     let sheet: Vec<Vec<_>> = kinds
@@ -41,6 +46,8 @@ fn main() -> std::io::Result<()> {
                     kind,
                     warden: kind == EnemyType::Warden,
                     ring: 0.0,
+                    hang: None,
+                    speed: 0.0,
                     cracks: 0,
                     stagger_t: 0.5,
                 };

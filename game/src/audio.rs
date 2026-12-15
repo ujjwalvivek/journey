@@ -58,6 +58,8 @@ pub enum AudioEvent {
     Fling,
     Splash,
     Turned,
+    //? A drop hammer landing.
+    Hammer,
 }
 
 pub struct AudioAssets {
@@ -91,6 +93,7 @@ pub struct AudioAssets {
     pub sfx_fling: Option<StaticSoundData>,
     pub sfx_splash: Option<StaticSoundData>,
     pub sfx_turned: Option<StaticSoundData>,
+    pub sfx_hammer: Option<StaticSoundData>,
     //* One per floor's piece, like `bell_notes`.
     pub drones: Vec<Option<StaticSoundData>>,
     //? Which floor's piece is playing.
@@ -130,6 +133,7 @@ impl AudioAssets {
             sfx_fling: rendered(foley::fling()),
             sfx_splash: rendered(foley::splash()),
             sfx_turned: rendered(foley::turned()),
+            sfx_hammer: rendered(foley::hammer()),
             sfx_grapple_static: rendered(foley::grapple_anchor()),
             sfx_grapple_enemy: rendered(foley::grapple_worker()),
 
@@ -200,6 +204,7 @@ impl AudioAssets {
             AudioEvent::GrappleEnemy => (&self.sfx_grapple_enemy, AudioTrack::Sfx),
             AudioEvent::Fling => (&self.sfx_fling, AudioTrack::Sfx),
             AudioEvent::Splash => (&self.sfx_splash, AudioTrack::Sfx),
+            AudioEvent::Hammer => (&self.sfx_hammer, AudioTrack::Sfx),
             AudioEvent::Turned => (&self.sfx_turned, AudioTrack::Sfx),
             AudioEvent::Projectile => (&self.sfx_projectile, AudioTrack::Sfx),
             AudioEvent::ProjectileBounce => (&self.sfx_projectile_bounce, AudioTrack::Sfx),

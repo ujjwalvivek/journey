@@ -64,6 +64,27 @@ pub const GRAPPLE_SLINGSHOT_FORCE: f32 = 37.5 * PIXELS_PER_UNIT;
 pub const GRAPPLE_SLINGSHOT_TICKS: u16 = 6;
 pub const GRAPPLE_BOUNCE_VELOCITY_X: f32 = 37.5 * PIXELS_PER_UNIT;
 pub const GRAPPLE_BOUNCE_VELOCITY_Y: f32 = -15.625 * PIXELS_PER_UNIT;
+//? How hard a pull drags the bell toward her, each tick (px/s).
+pub const PULL_TUG: f32 = 22.0;
+//* Swinging on the hook (held instead of tapped).
+pub const SWING_HOLD_TICKS: u16 = 5;
+pub const SWING_SHORTEST: f32 = 2.5 * PIXELS_PER_UNIT;
+pub const SWING_CATCH: f32 = 5.0 * PIXELS_PER_UNIT;
+pub const SWING_PAY_OUT: f32 = 150.0;
+pub const SWING_HAUL: f32 = 170.0;
+pub const SWING_HAUL_TO: f32 = 5.5 * PIXELS_PER_UNIT;
+pub const SWING_LONGEST: f32 = 9.0 * PIXELS_PER_UNIT;
+//? A share of falling gravity: the full weight makes the arc too quick to read.
+pub const SWING_GRAVITY: f32 = 0.72;
+pub const SWING_PUSH: f32 = 850.0;
+pub const SWING_DRAG: f32 = 0.12;
+pub const SWING_CLIMB: f32 = 110.0;
+pub const SWING_FASTEST: f32 = 40.0 * PIXELS_PER_UNIT;
+pub const FLING_BOOST: f32 = 1.08;
+pub const FLING_LIFT: f32 = 170.0;
+pub const FLING_DRAG: f32 = 90.0;
+pub const FLING_BRAKE: f32 = 1500.0;
+
 //? Off a staggered Bearer, straight up: about eleven cells, past a gallery a jump can't reach.
 pub const BEARER_LAUNCH: f32 = 49.0 * PIXELS_PER_UNIT;
 

@@ -157,6 +157,10 @@ pub struct Level {
     wall_grid: SpatialGrid,
     //* Checkpoint bells (shrines) from LDtk levels, and the world y of the floor under each.
     pub bells: Vec<Vec2>,
+    //* Drop hammers: the floor under each, the stone above it, which third of the bar.
+    pub hammers: Vec<(Vec2, f32, u64)>,
+    //* Bells let down a shaft, over and over: the bolt, how far down they go, which in line.
+    pub sinkers: Vec<(Vec2, f32, u64)>,
     pub bell_floors: Vec<f32>,
     //* Moves gained on the way: where they lie (standing position) and which.
     pub unlocks: Vec<(Vec2, crate::player::Move)>,
@@ -286,6 +290,8 @@ impl Level {
             solid_grid: SpatialGrid::new(BROADPHASE_CELL_SIZE),
             wall_grid: SpatialGrid::new(BROADPHASE_CELL_SIZE),
             bells: Vec::new(),
+            hammers: Vec::new(),
+            sinkers: Vec::new(),
             bell_floors: Vec::new(),
             unlocks: Vec::new(),
             materials: None,
@@ -309,6 +315,8 @@ impl Level {
         self.grapple_nodes.clear();
         self.enemy_spawns.clear();
         self.bells.clear();
+        self.hammers.clear();
+        self.sinkers.clear();
         self.bell_floors.clear();
         self.unlocks.clear();
 
@@ -368,10 +376,30 @@ impl Level {
                         Some("Ringer") => EnemyType::Ringer,
                         Some("Caster") => EnemyType::Caster,
                         Some("Bearer") => EnemyType::Bearer,
+                        Some("Rigger") => EnemyType::Rigger,
                         Some("Warden") => EnemyType::Warden,
                         _ => EnemyType::Grunt,
                     };
                     self.enemy_spawns.push((standing, kind));
+                }
+                "DropHammer" | "SinkingBell" => {
+                    //* Just inside the air it stands or hangs in.
+                    let hangs = entity.identifier == "SinkingBell";
+                    let at = entity.px[1] + if hangs { 1.0 } else { -1.0 };
+                    let at = Vec2::new(entity.px[0], at);
+                    let turn = match LdtkLevel::field(entity, "turn").as_deref() {
+                        Some("Second") => 1,
+                        Some("Third") => 2,
+                        _ => 0,
+                    };
+                    let above = top + crate::art::world::chain_top(&source, at);
+                    let below = top + crate::art::world::floor_below(&source, at);
+                    if entity.identifier == "DropHammer" {
+                        let foot = Vec2::new(pivot.x, below);
+                        self.hammers.push((foot, above, turn));
+                    } else {
+                        self.sinkers.push((Vec2::new(pivot.x, above), below, turn));
+                    }
                 }
                 "Anchor" => self.grapple_nodes.push(GrappleNode::new(pivot, 4.0)),
                 "Bell" => {
@@ -664,6 +692,10 @@ impl Level {
             self.ceiling_y_threshold += dy;
             self.death_y_threshold += dy;
             self.top += dy;
+            for (at, end, _) in self.hammers.iter_mut().chain(&mut self.sinkers) {
+                at.y += dy;
+                *end += dy;
+            }
             for bell in &mut self.bells {
                 bell.y += dy;
             }
@@ -873,6 +905,9 @@ mod tests {
                 at.extend(l.unlocks.iter().map(|u| u.0.y));
                 at.extend(l.bells.iter().map(|b| b.y));
                 at.extend(&l.bell_floors);
+                for (at_y, end, _) in l.hammers.iter().chain(&l.sinkers) {
+                    at.extend([at_y.y, *end]);
+                }
                 at.extend(l.enemy_spawns.iter().map(|e| e.0.y));
                 at.extend(l.grapple_nodes.iter().map(|g| g.position.y));
                 at.extend(l.platforms.iter().map(|p| p.aabb.center.y));

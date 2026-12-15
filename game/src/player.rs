@@ -36,6 +36,8 @@ pub enum PlayerState {
     GrappleSlingshot,
     //? Holding a great bell's chain: strike to cut it, jump to leave.
     ChainHang,
+    //? Hanging from the hook on a taut chain, swinging under the anchor.
+    Swing,
     Death,
 }
 
@@ -45,6 +47,7 @@ struct FrameInput {
     move_y: f32,
     jump_down: bool,
     jump_held: bool,
+    grapple_held: bool,
 }
 
 //? Per-frame combat input snapshot -> sampled in update() -> consumed in fixed_update().
@@ -63,6 +66,8 @@ pub struct Abilities {
     //? On the ground, and once in the air before she lands or touches a wall.
     pub dash: bool,
     pub down_strike: bool,
+    //? Keep hold of the grapple and the hook holds her: she swings on it.
+    pub swing: bool,
 }
 
 //? The uses of a move she holds, coming back one at a time.
@@ -123,6 +128,7 @@ pub enum Move {
     Hook,
     Dash,
     DownStrike,
+    Swing,
 }
 
 impl Move {
@@ -131,6 +137,7 @@ impl Move {
             "Hook" => Some(Self::Hook),
             "Dash" => Some(Self::Dash),
             "DownStrike" => Some(Self::DownStrike),
+            "Swing" => Some(Self::Swing),
             _ => None,
         }
     }
@@ -142,6 +149,7 @@ impl Abilities {
             Move::Hook => self.hook = true,
             Move::Dash => self.dash = true,
             Move::DownStrike => self.down_strike = true,
+            Move::Swing => self.swing = true,
         }
     }
 
@@ -149,12 +157,21 @@ impl Abilities {
         hook: true,
         dash: true,
         down_strike: true,
+        swing: true,
     };
     pub const NONE: Self = Self {
         hook: false,
         dash: false,
         down_strike: false,
+        swing: false,
     };
+}
+
+//? Whether a throw of the hook is turning into a swing.
+enum Hold {
+    No,
+    Waiting,
+    Caught,
 }
 
 //? Player controller wraps Entity with player-specific input and animation logic.
@@ -175,6 +192,18 @@ pub struct Player {
     ended_jump_early: bool,
     //? Thrown upward by something other than her legs: letting go of jump doesn't cut it short.
     launched: bool,
+    //? How fast she may go sideways through the air: faster than a run after letting go of a
+    //? swing, until she lands, touches a wall or turns against it.
+    carry: f32,
+    //? The chain's length while she swings, and how long the grapple has been held.
+    pub rope: f32,
+    grapple_hold: u16,
+    paying_out: bool,
+    caught_over: bool,
+    //? How she was moving when she threw the hook: a swing starts with it.
+    thrown_at: Vec2,
+    //? Thrown from the ground: the hook lifts her before a swing can start.
+    lifted: bool,
     coyote_usable: bool,
     //? None once spent, or if jump was never pressed.
     tick_jump_was_pressed: Option<u64>,
@@ -218,6 +247,17 @@ pub struct Player {
     pub grapple_chain: Option<(usize, usize)>,
     //? The anchor she last slung off; skipped as a target until she lands, so chains go forward.
     pub last_anchor: Option<Vec2>,
+    //? The same, for the bells at fixed anchors: which she is on or aims at, and the last.
+    pub grapple_bell: Option<usize>,
+    pub last_bell: Option<usize>,
+    pub grapple_worker: Option<usize>,
+    pub last_worker: Option<usize>,
+    //? The worker on the hook hangs from a chain itself: she can swing from it.
+    pub worker_hangs: bool,
+    //? What the rope did to her speed this tick: it does the opposite to the bell.
+    pub tug: Vec2,
+    //? Ticks since the hook left her hand, for drawing it fly out.
+    pub hook_age: u16,
     //? Play tick of the last attack press, for the grapple execute.
     pub last_attack_press: Option<u64>,
     pub abilities: Abilities,
@@ -252,6 +292,13 @@ impl Player {
             buffered_jump_usable: false,
             ended_jump_early: false,
             launched: false,
+            carry: 0.0,
+            rope: 0.0,
+            grapple_hold: 0,
+            paying_out: false,
+            caught_over: false,
+            thrown_at: Vec2::ZERO,
+            lifted: false,
             coyote_usable: false,
             tick_jump_was_pressed: None,
             tick_left_grounded: 0,
@@ -282,6 +329,13 @@ impl Player {
             grapple_is_enemy_target: false,
             grapple_chain: None,
             last_anchor: None,
+            grapple_bell: None,
+            last_bell: None,
+            grapple_worker: None,
+            last_worker: None,
+            worker_hangs: false,
+            tug: Vec2::ZERO,
+            hook_age: 0,
             last_attack_press: None,
             abilities: Abilities::ALL,
             grapple_arrived_at_enemy: false,
@@ -335,6 +389,7 @@ impl Player {
             jump_down: self.frame_input.jump_down
                 || ctx.input.is_action_just_pressed(JourneyAction::Jump),
             jump_held: ctx.input.is_action_pressed(JourneyAction::Jump),
+            grapple_held: ctx.input.is_action_pressed(JourneyAction::Grapple),
         };
 
         //? Accumulate between fixed steps
@@ -411,6 +466,17 @@ impl Player {
     fn handle_direction(&mut self, dt: f32) {
         //?Wall jump lock overrides directional input briefly
         if self.wall_jump_lock_timer > 0 {
+            return;
+        }
+
+        if self.carry > self.stats.max_speed && !self.entity.is_grounded {
+            //? Still flying from a swing: the air takes the speed back slowly, quicker if she
+            //? pulls against it.
+            let vx = self.entity.velocity.x;
+            let against = self.frame_input.move_x * vx < 0.0;
+            let drag = if against { FLING_BRAKE } else { FLING_DRAG };
+            self.entity.velocity.x = move_towards(vx, 0.0, drag * dt);
+            self.carry = self.entity.velocity.x.abs();
             return;
         }
 
@@ -634,7 +700,10 @@ impl Player {
         self.prev_position = self.entity.position;
 
         self.dash_charge.tick();
-        self.grapple_charges.tick();
+        //* No throws come back while she hangs on one.
+        if self.state != PlayerState::Swing {
+            self.grapple_charges.tick();
+        }
         self.wall_jump_lock_timer = self.wall_jump_lock_timer.saturating_sub(1);
         self.drop_through_timer = self.drop_through_timer.saturating_sub(1);
         self.wall_detach_cooldown = self.wall_detach_cooldown.saturating_sub(1);
@@ -661,6 +730,9 @@ impl Player {
             return;
         }
 
+        self.tug = Vec2::ZERO;
+        self.hook_age = self.hook_age.saturating_add(1);
+
         //? 1. Push combat inputs into buffer
         self.push_combat_inputs(tick);
 
@@ -675,7 +747,12 @@ impl Player {
                 | PlayerState::GrappleSlingshot
                 | PlayerState::ChainHang
         ) {
+            let swinging = self.state == PlayerState::Swing;
             self.try_consume_combat_input(tick);
+            //* A dash, a blow or a parry lets go of the chain.
+            if swinging && self.state != PlayerState::Swing {
+                self.drop_rope();
+            }
         }
 
         //? 3. Advance combat FSM for timed states
@@ -727,6 +804,7 @@ impl Player {
             PlayerState::GrappleSlingshot => {
                 self.handle_grapple_slingshot();
             }
+            PlayerState::Swing => self.handle_swing(dt),
             PlayerState::ChainHang => {
                 //? The game keeps her on the chain (it moves); here she can only let go.
                 self.entity.velocity = Vec2::ZERO;
@@ -748,12 +826,10 @@ impl Player {
                 | PlayerState::AirDash
                 | PlayerState::GrapplePull
                 | PlayerState::GrappleSlingshot
+                | PlayerState::Swing
         ) {
-            self.entity.velocity.x = self
-                .entity
-                .velocity
-                .x
-                .clamp(-self.stats.max_speed, self.stats.max_speed);
+            let most = self.stats.max_speed.max(self.carry);
+            self.entity.velocity.x = self.entity.velocity.x.clamp(-most, most);
         }
 
         //? 7. Physics: integrate velocity + resolve collisions
@@ -761,10 +837,15 @@ impl Player {
         self.was_grounded = self.entity.is_grounded;
         if self.entity.is_grounded {
             self.last_anchor = None;
+            self.last_bell = None;
+            self.last_worker = None;
         }
         if matches!(
             self.state,
-            PlayerState::GrapplePull | PlayerState::GrappleSlingshot | PlayerState::ChainHang
+            PlayerState::GrapplePull
+                | PlayerState::GrappleSlingshot
+                | PlayerState::ChainHang
+                | PlayerState::Swing
         ) {
             entity::integrate_and_collide_with_one_way(&mut self.entity, solid_platforms, &[], dt);
         } else {
@@ -925,6 +1006,10 @@ impl Player {
                     && self.grapple_charges.ready > 0
                 {
                     self.grapple_charges.spend();
+                    self.grapple_hold = 0;
+                    self.hook_age = 0;
+                    self.thrown_at = self.entity.velocity;
+                    self.lifted = self.entity.is_grounded;
                     let diff = target - self.entity.position;
                     let dist = diff.length();
                     self.grapple_launch_dir = if dist > 0.001 {
@@ -1000,12 +1085,20 @@ impl Player {
             self.wall_detach_timer += 1;
             let grace = config::scale_ticks(WALL_DETACH_GRACE_TICKS, self.tick_rate);
             if self.wall_detach_timer >= grace {
-                self.wall_detach_timer = 0;
-                self.state = PlayerState::Fall;
+                self.push_off_wall();
             }
         } else {
             self.wall_detach_timer = 0;
         }
+    }
+
+    //? The stick held away from the wall: she steps off it, and does not catch the same wall
+    //? again in the next moment.
+    fn push_off_wall(&mut self) {
+        self.wall_detach_timer = 0;
+        self.wall_detach_cooldown = config::scale_ticks(8, self.tick_rate);
+        self.entity.velocity.x = -self.wall_direction * 60.0;
+        self.state = PlayerState::Fall;
     }
 
     fn handle_wall_grab_movement(&mut self) {
@@ -1026,8 +1119,7 @@ impl Player {
             self.wall_detach_timer += 1;
             let grace = config::scale_ticks(WALL_DETACH_GRACE_TICKS, self.tick_rate);
             if self.wall_detach_timer >= grace {
-                self.wall_detach_timer = 0;
-                self.state = PlayerState::Fall;
+                self.push_off_wall();
             }
             return;
         } else {
@@ -1068,6 +1160,11 @@ impl Player {
         slingshot_force: f32,
         slingshot_ticks: u16,
     ) {
+        match self.catch_swing() {
+            Hold::Caught => return self.handle_swing(dt),
+            Hold::Waiting => return self.handle_gravity(dt),
+            Hold::No => {}
+        }
         if let Some(target) = self.grapple_target {
             let diff = target - self.entity.position;
             let dist = diff.length();
@@ -1091,6 +1188,7 @@ impl Player {
                     //? picks the side, so she can carry on to the next anchor.
                     self.entity.velocity = self.slingshot_dir() * slingshot_force;
                     self.last_anchor = Some(target);
+                    self.last_bell = self.grapple_bell;
                     self.grapple_target = None;
                     self.grapple_slingshot_timer = slingshot_ticks;
                     self.entity.combat = crate::combat::CombatState::default();
@@ -1100,10 +1198,142 @@ impl Player {
                 }
             } else {
                 self.entity.velocity = self.grapple_launch_dir * pull_speed;
+                self.tug = -self.grapple_launch_dir * PULL_TUG;
             }
         } else {
             self.exit_grapple();
         }
+    }
+
+    //? The grapple still held a moment after the throw: the chain goes taut where she is and
+    //? she swings, with the speed she had across it. From above, she drops in under it.
+    //? Until it is clear whether she taps or holds she flies on as she was, so the chain
+    //? keeps its full length. From the ground the hook lifts her first, as a tap does.
+    fn catch_swing(&mut self) -> Hold {
+        let Some(anchor) = self.grapple_target else {
+            return Hold::No;
+        };
+        let to_her = self.entity.position - anchor;
+        if !self.frame_input.grapple_held
+            || !self.abilities.swing
+            || (self.grapple_is_enemy_target && !self.worker_hangs)
+            || self.grapple_chain.is_some()
+        {
+            self.grapple_hold = u16::MAX; //* a tap: this throw stays a pull
+            return Hold::No;
+        }
+        if self.grapple_hold == u16::MAX {
+            return Hold::No;
+        }
+        self.grapple_hold += 1;
+        if self.grapple_hold < SWING_HOLD_TICKS {
+            return if self.lifted { Hold::No } else { Hold::Waiting };
+        }
+        if self.entity.is_grounded {
+            return Hold::No;
+        }
+        self.rope = to_her.length().clamp(SWING_SHORTEST, SWING_LONGEST);
+        self.paying_out = self.rope < SWING_CATCH;
+        self.caught_over = to_her.y < 0.0 || self.worker_hangs;
+        let out = to_her.normalize_or(Vec2::Y);
+        let v = if self.lifted {
+            self.thrown_at
+        } else {
+            self.entity.velocity
+        };
+        self.entity.velocity = v - out * v.dot(out);
+        self.entity.combat = crate::combat::CombatState::default();
+        entity::despawn_hitbox(&mut self.entity);
+        self.carry = 0.0;
+        self.launched = false;
+        self.ended_jump_early = false;
+        self.state = PlayerState::Swing;
+        log::debug!("swing on a chain of {:.0}", self.rope);
+        Hold::Caught
+    }
+
+    //? A pendulum: gravity, a push along the arc from the stick, and a chain that never
+    //? stretches. Up and down climb it. Letting go, or a jump, throws her off.
+    fn handle_swing(&mut self, dt: f32) {
+        let Some(anchor) = self.grapple_target else {
+            self.drop_rope();
+            self.state = PlayerState::Fall;
+            return;
+        };
+        if self.entity.is_grounded {
+            self.drop_rope();
+            self.state = PlayerState::Run;
+            return;
+        }
+        if !self.frame_input.grapple_held || self.jump_to_consume {
+            self.jump_to_consume = false;
+            let v = self.entity.velocity;
+            self.drop_rope();
+            //* A little more than she had, and up, so letting go always feels like a throw.
+            self.entity.velocity = Vec2::new(v.x * FLING_BOOST, v.y - FLING_LIFT);
+            self.carry = self.entity.velocity.x.abs();
+            self.launched = true;
+            self.state = PlayerState::Jump;
+            self.pending_audio.push(AudioEvent::Jump);
+            log::debug!("let go at {:.0}", self.entity.velocity);
+            return;
+        }
+        //* Caught close under the bell, the rope runs through her hands to a length worth
+        //* swinging on, taut all the way. Climbing stops it.
+        if self.frame_input.move_y < -0.3 || self.rope >= SWING_CATCH {
+            self.paying_out = false;
+        } else if self.paying_out {
+            self.rope += SWING_PAY_OUT * dt;
+        }
+        //* Caught from above there is too much rope out: she hauls herself in as she drops.
+        if self.caught_over && self.rope > SWING_HAUL_TO {
+            self.rope = (self.rope - SWING_HAUL * dt).max(SWING_HAUL_TO);
+        }
+        let climb = self.frame_input.move_y * SWING_CLIMB * dt;
+        self.rope = (self.rope + climb).clamp(SWING_SHORTEST, SWING_LONGEST);
+
+        let p = self.entity.position;
+        let mut v = self.entity.velocity;
+        v.y += self.stats.fall_acceleration * SWING_GRAVITY * dt;
+        let out = (p - anchor).normalize_or(Vec2::Y);
+        let along = Vec2::new(out.y, -out.x);
+        //* The stick pushes with the swing, hardest at the bottom of the arc; against it, or
+        //* at the end of it, it does nothing, so she never just hangs there leaning.
+        let push = self.frame_input.move_x;
+        let going = v.dot(along) * push.signum();
+        if push.abs() > 0.1 && (going > 0.0 || out.y > 0.985) {
+            v += along * (push * SWING_PUSH * out.y.max(0.0) * dt);
+        }
+        v *= 1.0 - SWING_DRAG * dt;
+        let next = p + v * dt;
+        let from_anchor = next - anchor;
+        let on_arc = anchor + from_anchor.normalize_or(out) * self.rope;
+        //* Slack only when she is inside the circle: the chain pulls, it never pushes.
+        if from_anchor.length() >= self.rope {
+            let taut = (on_arc - p) / dt;
+            self.tug = v - taut;
+            v = taut;
+        }
+        self.entity.velocity = v.clamp_length_max(SWING_FASTEST);
+    }
+
+    //? The hook is in something that moves: where it is now.
+    pub fn follow_hook(&mut self, at: Vec2) {
+        self.grapple_target = Some(at);
+        if self.state == PlayerState::GrapplePull {
+            self.grapple_launch_dir =
+                (at - self.entity.position).normalize_or(self.grapple_launch_dir);
+        }
+    }
+
+    //? The chain comes loose; the same anchor can't be taken again until she lands.
+    fn drop_rope(&mut self) {
+        self.last_anchor = self.grapple_target.take();
+        self.last_bell = self.grapple_bell;
+        self.last_worker = self.grapple_worker;
+        self.grapple_is_enemy_target = false;
+        self.grapple_hold = 0;
+        self.rope = 0.0;
     }
 
     //? Slingshot coast: no gravity, velocity unchanged, decrement timer.
@@ -1152,6 +1382,7 @@ impl Player {
             self.last_wall_jump_dir = 0.0;
             self.wall_jump_lock_timer = 0;
             self.wall_detach_cooldown = 0;
+            self.carry = 0.0;
             self.pending_audio.push(AudioEvent::Land);
         } else if self.was_grounded && !self.entity.is_grounded {
             self.tick_left_grounded = self.current_tick;
@@ -1160,6 +1391,7 @@ impl Player {
         //? Reset air dash on wall touch
         if self.entity.touching_wall_left || self.entity.touching_wall_right {
             self.has_air_dashed = false;
+            self.carry = 0.0;
             let touching_dir = if self.entity.touching_wall_left {
                 -1.0
             } else {
@@ -1245,7 +1477,11 @@ impl Player {
         if self.wall_jump_lock_timer == 0
             && matches!(
                 self.state,
-                PlayerState::Idle | PlayerState::Run | PlayerState::Jump | PlayerState::Fall
+                PlayerState::Idle
+                    | PlayerState::Run
+                    | PlayerState::Jump
+                    | PlayerState::Fall
+                    | PlayerState::Swing
             )
         {
             if self.frame_input.move_x > 0.1 {
@@ -1386,6 +1622,216 @@ mod tests {
             assert!(p.velocity().y >= 0.0, "jumped at tick {tick}");
         }
         assert!(p.is_grounded());
+    }
+
+    //? She throws the hook in the air at an anchor up and to her right and keeps hold.
+    fn swing(hold: u64, stick: f32, ticks: u64) -> (Player, Vec<Vec2>) {
+        let config = PhysicsConfig::default();
+        let anchor = Vec2::new(70.0, -70.0);
+        let mut p = Player::new(Vec2::ZERO);
+        p.abilities = Abilities::ALL;
+        p.state = PlayerState::Jump;
+        p.entity.velocity = Vec2::new(300.0, 0.0);
+        p.grapple_target = Some(anchor);
+        p.combat_snapshot.grapple_pressed = true;
+        let mut path = Vec::new();
+        for tick in 1..=ticks {
+            p.frame_input.grapple_held = tick <= hold;
+            p.frame_input.move_x = stick;
+            p.fixed_update(1.0 / 60.0, tick, 60, &[], &[], &[], &config);
+            path.push(p.position() - anchor);
+        }
+        (p, path)
+    }
+
+    #[test]
+    fn a_tap_pulls_and_a_hold_swings() {
+        let (p, _) = swing(3, 0.0, 60);
+        assert!(p.rope == 0.0 && p.state != PlayerState::Swing);
+        let (p, path) = swing(400, 0.0, 400);
+        assert_eq!(p.state, PlayerState::Swing);
+        let taut = &path[SWING_HOLD_TICKS as usize + 2..];
+        //* The chain never stretches, and she crosses to the far side and back.
+        assert!(taut.iter().all(|d| d.length() <= p.rope + 1.5));
+        assert!(taut.iter().any(|d| d.x > 40.0) && taut.iter().any(|d| d.x < -20.0));
+    }
+
+    #[test]
+    fn pushing_with_the_swing_builds_it_and_letting_go_keeps_the_speed() {
+        let widest = |stick| {
+            let (_, path) = swing(400, stick, 400);
+            path[300..].iter().fold(0.0f32, |m, d| m.max(d.x))
+        };
+        assert!(widest(1.0) > widest(0.0));
+        //? Let go as she comes up on the far side: faster than a run, upward, for a while.
+        let best = (20..80u64)
+            .map(|hold| {
+                let (p, _) = swing(hold, 1.0, hold + 8);
+                (p.velocity().x, p.state)
+            })
+            .filter(|(_, s)| matches!(s, PlayerState::Jump | PlayerState::Fall))
+            .fold(0.0f32, |m, (x, _)| m.max(x));
+        assert!(best > MAX_SPEED * 1.2, "thrown at {best}");
+    }
+
+    //? She swings from a real bell on a chain of `chain` px, pushing with every pass. The
+    //? widest she gets to either side in each second.
+    fn pump(chain: f32, pushing: bool) -> Vec<f32> {
+        use crate::anchor_bell::AnchorBell;
+        let config = PhysicsConfig::default();
+        let mut bell = AnchorBell::new(Vec2::new(40.0, -60.0), -60.0 - chain);
+        let mut p = Player::new(Vec2::ZERO);
+        p.abilities = Abilities::ALL;
+        p.state = PlayerState::Jump;
+        p.entity.velocity = Vec2::new(200.0, 0.0);
+        p.grapple_target = Some(bell.hold());
+        p.combat_snapshot.grapple_pressed = true;
+        let mut widest = vec![0.0f32; 8];
+        for tick in 1..=480u64 {
+            if tick > 1 {
+                p.follow_hook(bell.hold());
+            }
+            p.frame_input.grapple_held = true;
+            p.frame_input.move_x = if pushing {
+                p.velocity().x.signum()
+            } else {
+                0.0
+            };
+            p.fixed_update(1.0 / 60.0, tick, 60, &[], &[], &[], &config);
+            bell.knock(p.tug);
+            bell.step(1.0 / 60.0, 0.0, Some(p.position() - bell.lip()));
+            let out = (p.position().x - bell.hold().x).abs();
+            let second = (tick as usize - 1) / 60;
+            widest[second] = widest[second].max(out);
+        }
+        widest
+    }
+
+    #[test]
+    fn pumping_a_hanging_bell_builds_the_swing() {
+        for chain in [40.0, 120.0, 350.0] {
+            let (still, pushed) = (pump(chain, false), pump(chain, true));
+            assert!(pushed[5] > still[1] * 1.4 && pushed[5] > 55.0);
+        }
+    }
+
+    //? Crosses a gap of bells the way a person does, on the real physics: runs off the ledge
+    //? when the first is in reach, pumps, lets go on the rise, takes the next. Waits `wait`
+    //? ticks first. Where she ended up, if she landed on the far side.
+    fn cross(level: &crate::level::Level, wait: u64, edge: f32, far: f32) -> Option<Vec2> {
+        use crate::anchor_bell::AnchorBell;
+        let config = PhysicsConfig::default();
+        let spawn = level.bells[level.bells.len() - 2];
+        let floor = level.bell_floors[level.bells.len() - 2];
+        let mut p = Player::new(Vec2::new(spawn.x, floor - 12.5));
+        p.abilities = Abilities::ALL;
+        let sinkers = &level.sinkers;
+        let mut bells: Vec<AnchorBell> = sinkers
+            .iter()
+            .map(|s| AnchorBell::new(s.0, s.0.y))
+            .collect();
+        let mut next = 0;
+        let mut held = 0;
+        for tick in 1..=wait + 900 {
+            for (b, s) in bells.iter_mut().zip(sinkers) {
+                b.sink(s.0, s.1, s.2, tick);
+            }
+            let on = matches!(p.state, PlayerState::GrapplePull | PlayerState::Swing);
+            if on {
+                let b = &bells[next];
+                p.follow_hook(b.hold());
+            }
+            p.frame_input.move_x = 0.0;
+            p.frame_input.jump_held = false;
+            if tick > wait {
+                let pos = p.position();
+                p.frame_input.move_x = if p.state == PlayerState::Swing {
+                    p.velocity().x.signum()
+                } else {
+                    1.0
+                };
+                if p.is_grounded() && pos.x > edge - 14.0 && pos.x < edge + 8.0 {
+                    p.jump_to_consume = true;
+                }
+                p.frame_input.jump_held = !p.is_grounded() && next == 0;
+                if p.state == PlayerState::Swing {
+                    held += 1;
+                    let v = p.velocity();
+                    let past = pos.x > bells[next].hold().x + 24.0;
+                    if held > 12 && past && v.x > 150.0 && v.y < -150.0 {
+                        p.frame_input.grapple_held = false;
+                        next += 1;
+                    }
+                } else if !on && !p.is_grounded() && next < bells.len() {
+                    let b = &bells[next];
+                    let to = b.hold() - pos;
+                    if !b.gone && to.length() < GRAPPLE_DETECT_RANGE && p.grapple_charges.ready > 0
+                    {
+                        p.grapple_target = Some(b.hold());
+                        p.grapple_bell = Some(next);
+                        p.combat_snapshot.grapple_pressed = true;
+                        p.frame_input.grapple_held = true;
+                        held = 0;
+                    }
+                }
+                if pos.x > far && p.is_grounded() {
+                    return Some(pos);
+                }
+                if pos.y > level.death_y_threshold {
+                    return None;
+                }
+            }
+            p.fixed_update(
+                1.0 / 60.0,
+                tick,
+                60,
+                level.solid_aabbs(),
+                level.one_way_aabbs(),
+                level.wall_aabbs(),
+                &config,
+            );
+            for (i, b) in bells.iter_mut().enumerate() {
+                let hooked =
+                    i == next && matches!(p.state, PlayerState::GrapplePull | PlayerState::Swing);
+                if hooked {
+                    b.knock(p.tug);
+                }
+                b.step(1.0 / 60.0, 0.0, hooked.then(|| p.position() - b.lip()));
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn the_sinking_bells_can_be_crossed_for_part_of_every_round() {
+        let dev = include_str!("../assets/levels/dev.ldtk");
+        let source = crate::ldtk::read_level(dev, Some("Test_Hammers")).unwrap();
+        let mut level = crate::level::Level::load(640.0, 360.0, 0);
+        level.reload_from_ldtk(source, 360.0);
+        let waits: Vec<u64> = (0..700).step_by(10).collect();
+        let good: Vec<u64> = waits
+            .iter()
+            .copied()
+            .filter(|&w| cross(&level, w, 67.0 * 16.0, 99.0 * 16.0).is_some())
+            .collect();
+        println!("{} of {} starts cross: {good:?}", good.len(), waits.len());
+        assert!(good.len() >= 8);
+    }
+
+    #[test]
+    fn pushing_away_from_a_wall_lets_go_of_it_once() {
+        let wall = AABB::new(Vec2::new(-20.0, 0.0), Vec2::new(32.0, 2000.0));
+        let config = PhysicsConfig::default();
+        let mut p = Player::new(Vec2::new(0.5, 0.0));
+        let mut grabs = 0;
+        for tick in 1..=120u64 {
+            p.frame_input.move_x = if tick < 30 { -1.0 } else { 1.0 };
+            p.fixed_update(1.0 / 60.0, tick, 60, &[wall], &[], &[wall], &config);
+            let grabbed = |e: &AudioEvent| *e == AudioEvent::WallGrab;
+            grabs += p.pending_audio.drain(..).filter(|e| grabbed(e)).count();
+        }
+        assert_eq!(grabs, 1);
+        assert!(p.position().x > 60.0, "still at {}", p.position());
     }
 
     //? Goes right off a ledge whose side is a wall, from `start_x` with the stick at `stick`,

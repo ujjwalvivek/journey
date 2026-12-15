@@ -2,6 +2,7 @@
 pub mod canvas;
 pub mod font;
 mod hall;
+pub mod hammer;
 pub mod hangings;
 pub mod ringer;
 pub mod shaft;

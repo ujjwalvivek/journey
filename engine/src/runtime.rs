@@ -135,6 +135,13 @@ impl<G: GameApp> Default for App<G> {
 }
 
 impl<G: GameApp> ApplicationHandler for App<G> {
+    //? Drop the engine (GPU resources, egui's clipboard) while the event loop and its
+    //? display connection are still alive. Dropped later, egui's Wayland clipboard thread
+    //? destroys objects on a closed connection and the process segfaults on exit.
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.state = None;
+    }
+
     //? On both native and WASM, `resumed` is called once after the event loop starts.
     //* On native, synchronously create the EngineState and store it directly.
     //* On WASM, start the async GPU init and return immediately.
@@ -516,6 +523,62 @@ struct EngineState<G: GameApp> {
 }
 
 //? Core engine state initialization:
+//? Create (or replace) the GPU textures for queued uploads. Ids are slots in `bind_groups`.
+fn upload_textures(
+    pending: Vec<crate::context::PendingTexture>,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    sprite_renderer: &crate::sprite::SpriteRenderer,
+    bind_groups: &mut Vec<wgpu::BindGroup>,
+    sizes: &mut Vec<(f32, f32)>,
+) {
+    use crate::context::TextureSource;
+    for request in pending {
+        let texture = match request.source {
+            #[cfg(feature = "image")]
+            TextureSource::Encoded(bytes) => {
+                crate::texture::Texture::from_bytes(device, queue, bytes, Some(&request.label))
+                    .unwrap_or_else(|e| panic!("Failed to load texture '{}': {e}", request.label))
+            }
+            #[cfg(not(feature = "image"))]
+            TextureSource::Encoded(_) => panic!(
+                "texture '{}': journey-engine built without the image feature",
+                request.label
+            ),
+            TextureSource::Rgba {
+                width,
+                height,
+                pixels,
+            } => crate::texture::Texture::from_rgba(
+                device,
+                queue,
+                width,
+                height,
+                &pixels,
+                Some(&request.label),
+            ),
+        };
+        let bind_group = sprite_renderer.create_texture_bind_group(device, &texture);
+        let size = (texture.width as f32, texture.height as f32);
+        match request.id.cmp(&bind_groups.len()) {
+            std::cmp::Ordering::Less => {
+                bind_groups[request.id] = bind_group;
+                sizes[request.id] = size;
+            }
+            std::cmp::Ordering::Equal => {
+                bind_groups.push(bind_group);
+                sizes.push(size);
+            }
+            std::cmp::Ordering::Greater => log::error!(
+                "texture '{}' has id {} but only {} exist",
+                request.label,
+                request.id,
+                bind_groups.len()
+            ),
+        }
+    }
+}
+
 //? Async GPU setup, resource creation, game init, initial atmosphere bake.
 /// Creates a wgpu instance limited to `backends` and asks it for an adapter that can draw to `window`.
 async fn open_adapter(
@@ -620,8 +683,16 @@ impl<G: GameApp> EngineState<G> {
         } else {
             vec![render_format]
         };
+        //? Natively, allow copying frames out of the surface for captures when the backend can.
+        let surface_usage = if cfg!(not(target_arch = "wasm32"))
+            && caps.usages.contains(wgpu::TextureUsages::COPY_SRC)
+        {
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
+        } else {
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+        };
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: surface_usage,
             format: surface_format,
             width: size.width.max(1),
             height: size.height.max(1),
@@ -976,26 +1047,14 @@ impl<G: GameApp> EngineState<G> {
         }
 
         //? Load each texture the game requested and create bind groups
-        #[cfg(not(feature = "image"))]
-        assert!(
-            context.pending_textures.is_empty(),
-            "journey-engine built without the image feature"
+        upload_textures(
+            std::mem::take(&mut context.pending_textures),
+            &device,
+            &queue,
+            &sprite_renderer,
+            &mut texture_bind_groups,
+            &mut texture_sizes,
         );
-        #[cfg(feature = "image")]
-        for pending in &context.pending_textures {
-            let texture = crate::texture::Texture::from_bytes(
-                &device,
-                &queue,
-                pending.bytes,
-                Some(&pending.label),
-            )
-            .unwrap_or_else(|e| panic!("Failed to load texture '{}': {e}", pending.label));
-
-            let bind_group = sprite_renderer.create_texture_bind_group(&device, &texture);
-            texture_sizes.push((texture.width as f32, texture.height as f32));
-            texture_bind_groups.push(bind_group);
-        }
-        context.pending_textures.clear();
 
         //? Initial atmosphere bake to populate textures before the first frame renders.
         let params = SceneParams::default();
@@ -1121,6 +1180,11 @@ impl<G: GameApp> EngineState<G> {
 
     fn flush_pending_cursor_moved(&mut self) {
         if let Some(event) = self.pending_cursor_moved.take() {
+            if let WindowEvent::CursorMoved { position, .. } = &event {
+                self.context
+                    .input
+                    .handle_cursor(position.x as f32, position.y as f32);
+            }
             #[cfg(feature = "egui")]
             let _ = self.egui_state.on_window_event(&self.window, &event);
             #[cfg(not(feature = "egui"))]
@@ -1164,6 +1228,10 @@ impl<G: GameApp> EngineState<G> {
         };
         let vp_x = (sw - vp_w) / 2.0;
         let vp_y = (sh - vp_h) / 2.0;
+        self.context.input.map_cursor(
+            [vp_x, vp_y, vp_w, vp_h],
+            (self.internal_width, self.internal_height),
+        );
 
         //? Build the egui UI and detect discrete changes to scene parameters (excluding time).
         let mut params = self.params.clone();
@@ -1374,6 +1442,18 @@ impl<G: GameApp> EngineState<G> {
             &screen,
         );
 
+        //? Upload textures the game created since the last frame.
+        if !self.context.pending_textures.is_empty() {
+            upload_textures(
+                std::mem::take(&mut self.context.pending_textures),
+                &self.device,
+                &self.queue,
+                &self.sprite_renderer,
+                &mut self.texture_bind_groups,
+                &mut self.texture_sizes,
+            );
+        }
+
         //? Get the current frame's swap chain texture and create a view for rendering.
         let output = self.surface.get_current_texture()?;
         let view = output.texture.create_view(&wgpu::TextureViewDescriptor {
@@ -1480,8 +1560,28 @@ impl<G: GameApp> EngineState<G> {
             self.egui_renderer.free_texture(id);
         }
 
+        //? Copy this frame out if the game asked for a capture.
+        #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
+        let capture = self.context.pending_capture.take().and_then(|path| {
+            if self.config.usage.contains(wgpu::TextureUsages::COPY_SRC) {
+                Some(crate::capture::copy_frame(
+                    &self.device,
+                    &mut encoder,
+                    &output.texture,
+                    path,
+                ))
+            } else {
+                log::warn!("Frame capture skipped: this surface does not allow copies");
+                None
+            }
+        });
+
         //? Submit the command buffer to the GPU queue and present the frame.
         self.queue.submit(std::iter::once(encoder.finish()));
+        #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
+        if let Some(job) = capture {
+            crate::capture::save(&self.device, job, self.config.format);
+        }
         output.present();
 
         #[cfg(target_arch = "wasm32")]

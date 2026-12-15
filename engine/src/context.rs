@@ -56,6 +56,8 @@ pub struct Context<A: GameAction> {
     pub target_fps: u32,
     pub interpolation_alpha: f32,
     pub freeze_frames: u16,
+    #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
+    pub(crate) pending_capture: Option<std::path::PathBuf>,
     pub pending_shakes: Vec<(f32, f32)>,
     pub request_exit: bool,
     pub fullscreen_enabled: bool,
@@ -72,13 +74,27 @@ pub struct Context<A: GameAction> {
     //* Vec<T> - growable, heap-allocated array
     pub(crate) sprite_batch: Vec<Sprite>,
     pub(crate) pending_textures: Vec<PendingTexture>,
+    //* Id the next new texture gets (0 is the built-in white pixel).
+    next_texture_id: usize,
 }
 
-//? A texture load request queued by the game during init.
-#[cfg_attr(not(feature = "image"), allow(dead_code))]
+//? A texture upload the engine performs before the next frame is drawn.
 pub(crate) struct PendingTexture {
-    pub bytes: &'static [u8],
+    pub id: usize,
+    pub source: TextureSource,
     pub label: String,
+}
+
+#[cfg_attr(not(feature = "image"), allow(dead_code))]
+pub(crate) enum TextureSource {
+    //* Encoded image bytes (PNG), decoded by the image feature.
+    Encoded(&'static [u8]),
+    //* Raw 8-bit sRGB RGBA pixels.
+    Rgba {
+        width: u32,
+        height: u32,
+        pixels: Vec<u8>,
+    },
 }
 
 impl<A: GameAction> Context<A> {
@@ -101,8 +117,11 @@ impl<A: GameAction> Context<A> {
             target_fps: 60, //* Default to 60 FPS target. can be changed by the game
             interpolation_alpha: 0.0,
             freeze_frames: 0,
+            #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
+            pending_capture: None,
             pending_shakes: Vec::new(),
             pending_textures: Vec::new(),
+            next_texture_id: 1,
             request_exit: false,
             fullscreen_enabled: true,
             request_fullscreen: None,
@@ -124,19 +143,68 @@ impl<A: GameAction> Context<A> {
         self.bloom_override = Some(settings);
     }
 
-    //? Queue a texture for loading. Called during `GameApp::init()`.
+    //? Queue an encoded image (PNG) for loading. Needs the image feature.
     //* Returns a 1-based texture ID for use with `draw_sprite_from_sheet()`.
-    //* The engine processes these after init completes.
+    //* Textures queued in init are ready for the first frame; later ones before the next frame.
     pub fn load_texture(&mut self, bytes: &'static [u8], label: &str) -> usize {
-        let id = self.pending_textures.len() + 1; //*1-based (0 = white pixel)
+        let id = self.next_texture_id;
+        self.next_texture_id += 1;
         self.pending_textures.push(PendingTexture {
-            bytes,
+            id,
+            source: TextureSource::Encoded(bytes),
             label: label.to_string(),
         });
         id
     }
 
-    //? Trigger frame-perfect freeze for N render frames. FSM and physics pause.
+    //? Create a texture from raw 8-bit sRGB RGBA pixels (`width * height * 4` bytes, row by row).
+    //* For art generated in code. Works without the image feature. Returns its texture ID.
+    pub fn create_texture_rgba(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: Vec<u8>,
+        label: &str,
+    ) -> usize {
+        let id = self.next_texture_id;
+        self.next_texture_id += 1;
+        self.replace_texture_rgba(id, width, height, pixels, label);
+        id
+    }
+
+    //? Replace the pixels of a texture created earlier, keeping its ID (e.g. a new floor).
+    pub fn replace_texture_rgba(
+        &mut self,
+        id: usize,
+        width: u32,
+        height: u32,
+        pixels: Vec<u8>,
+        label: &str,
+    ) {
+        assert_eq!(
+            pixels.len(),
+            (width * height * 4) as usize,
+            "texture '{label}': expected {width}x{height} RGBA pixels"
+        );
+        self.pending_textures.push(PendingTexture {
+            id,
+            source: TextureSource::Rgba {
+                width,
+                height,
+                pixels,
+            },
+            label: label.to_string(),
+        });
+    }
+
+    //? Save the next presented frame (what the player sees, UI included) as a PNG.
+    //? Native only. Needs a surface that allows copying; otherwise logs a warning.
+    #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
+    pub fn request_capture(&mut self, path: impl Into<std::path::PathBuf>) {
+        self.pending_capture = Some(path.into());
+    }
+
+    //? Freeze fixed steps (FSM and physics) for N fixed ticks; lasts the same at any frame rate.
     pub fn trigger_freeze(&mut self, frames: u16) {
         self.freeze_frames = self.freeze_frames.max(frames);
     }

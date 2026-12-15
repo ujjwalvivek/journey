@@ -37,17 +37,27 @@ impl Texture {
         label: Option<&str>,
     ) -> Result<Self, image::ImageError> {
         let rgba = img.to_rgba8();
-        let dimensions = img.dimensions();
+        let (width, height) = img.dimensions();
+        Ok(Self::from_rgba(device, queue, width, height, &rgba, label))
+    }
 
+    //? Create a texture from raw 8-bit sRGB RGBA pixels, row by row (`width * height * 4` bytes).
+    pub fn from_rgba(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        label: Option<&str>,
+    ) -> Self {
         let size = wgpu::Extent3d {
-            width: dimensions.0,
-            height: dimensions.1,
+            width,
+            height,
             depth_or_array_layers: 1,
         };
 
         //* We create the texture with COPY_DST usage so we can write
         //* the pixel data, and TEXTURE_BINDING so it can be sampled in shaders.
-
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label,
             size,
@@ -66,11 +76,11 @@ impl Texture {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            &rgba,
+            rgba,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(4 * dimensions.0),
-                rows_per_image: Some(dimensions.1),
+                bytes_per_row: Some(4 * width),
+                rows_per_image: Some(height),
             },
             size,
         );
@@ -85,13 +95,13 @@ impl Texture {
             ..Default::default()
         });
 
-        Ok(Self {
+        Self {
             texture,
             view,
             sampler,
-            width: dimensions.0,
-            height: dimensions.1,
-        })
+            width,
+            height,
+        }
     }
 
     //? Create a 1x1 white pixel texture (tint-able).

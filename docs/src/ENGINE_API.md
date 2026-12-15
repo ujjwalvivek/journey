@@ -176,7 +176,7 @@ The single mutable handle games use to interact with the engine. Passed to every
 | `fixed_tick_rate`     | `u32`               | Fixed update rate in Hz (default: 60)                                      |
 | `target_fps`          | `u32`               | Native display frame cap; WASM follows browser RAF/vsync                   |
 | `interpolation_alpha` | `f32`               | 0.0–1.0 fraction for render-time smoothing                                 |
-| `freeze_frames`       | `u16`               | Remaining freeze frames (hitstop)                                          |
+| `freeze_frames`       | `u16`               | Pending freeze in fixed ticks (hitstop)                                    |
 | `pending_shakes`      | `Vec<(f32, f32)>`   | Queued screen shakes: (intensity, duration)                                |
 | `request_exit`        | `bool`              | Set to `true` to close the window                                          |
 | `fullscreen_enabled`  | `bool`              | Whether fullscreen is currently enabled                                    |
@@ -265,8 +265,8 @@ ctx.draw_rect_layer(RenderLayer::Debug, position, size, [0.0, 1.0, 0.0, 0.8]);
 #### Effects
 
 ```rust
-//? Freeze physics and FSM for N render frames (hitstop)
-pub fn trigger_freeze(&mut self, frames: u16)
+//? Freeze physics and FSM for N fixed ticks (hitstop); same length at any frame rate
+pub fn trigger_freeze(&mut self, ticks: u16)
 
 //? Queue a screen shake with intensity and duration in seconds
 pub fn trigger_shake(&mut self, intensity: f32, duration: f32)
@@ -278,7 +278,7 @@ pub fn override_bloom(&mut self, settings: BloomSettings)
 **Usage from `game`:**
 
 ```rust
-//? Parry hitstop: 3-frame freeze + screen shake
+//? Parry hitstop: 3-tick freeze + screen shake
 ctx.trigger_freeze(3);
 ctx.trigger_shake(4.0, 0.15);
 ```
@@ -1073,7 +1073,7 @@ pub fn advance(&mut self)                       //? Consume one step, increment 
 pub fn interpolation_alpha(&self) -> f32        //? Leftover fraction for smoothing
 pub fn tick_rate(&self) -> u32
 pub fn set_tick_rate(&mut self, hz: u32)
-pub fn freeze(&mut self, frames: u16)           //? Pause physics for N frames
+pub fn freeze(&mut self, ticks: u16)            //? Pause physics for N fixed ticks
 pub fn is_frozen(&self) -> bool
 pub fn freeze_remaining(&self) -> u16
 ```
@@ -1093,7 +1093,7 @@ fn fixed_update(&mut self, ctx: &mut Context, fixed_time: &FixedTime) {
     entity.position += entity.velocity * fixed_time.fixed_dt;
 
     //? Hitstop via freeze
-    ctx.trigger_freeze(5); //? 5-frame pause on a heavy hit
+    ctx.trigger_freeze(5); //? 5-tick pause on a heavy hit
 }
 ```
 

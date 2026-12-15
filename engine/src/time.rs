@@ -15,9 +15,9 @@ pub struct FixedTime {
     tick_rate: u32,
     //* Leftover time from the previous frame, carried into the next.
     accumulator: f32,
-    //* Frame-perfect freeze counter. While > 0, the accumulator is not fed
-    //* and no fixed steps run. Decrements once per render frame.
-    freeze_frames: u16,
+    //* Freeze counter in fixed ticks. While > 0, no fixed steps run; each tick of
+    //* time that passes uses one up, so a freeze lasts the same at any frame rate.
+    freeze_ticks: u16,
 }
 
 impl FixedTime {
@@ -27,18 +27,22 @@ impl FixedTime {
             fixed_dt: 1.0 / hz as f32,
             tick_rate: hz,
             accumulator: 0.0,
-            freeze_frames: 0,
+            freeze_ticks: 0,
         }
     }
 
     //? Feed wall-clock delta time. Returns the number of fixed steps to run
-    //? this frame. During a freeze, returns 0 and decrements the counter.
+    //? this frame. A freeze swallows whole fixed steps of time without running
+    //? them, so N ticks of freeze last N / tick_rate seconds on any display.
     pub fn accumulate(&mut self, dt: f32) -> u32 {
-        if self.freeze_frames > 0 {
-            self.freeze_frames -= 1;
+        self.accumulator += dt;
+        while self.freeze_ticks > 0 && self.accumulator >= self.fixed_dt {
+            self.accumulator -= self.fixed_dt;
+            self.freeze_ticks -= 1;
+        }
+        if self.freeze_ticks > 0 {
             return 0;
         }
-        self.accumulator += dt;
         self.pending_steps().min(MAX_STEPS)
     }
 
@@ -75,17 +79,17 @@ impl FixedTime {
         self.fixed_dt = 1.0 / hz as f32;
     }
 
-    //? FSM and physics pause.
-    pub fn freeze(&mut self, frames: u16) {
-        self.freeze_frames = self.freeze_frames.max(frames);
+    //? Pause fixed steps (FSM and physics) for `ticks` fixed ticks of wall time.
+    pub fn freeze(&mut self, ticks: u16) {
+        self.freeze_ticks = self.freeze_ticks.max(ticks);
     }
 
     pub fn is_frozen(&self) -> bool {
-        self.freeze_frames > 0
+        self.freeze_ticks > 0
     }
 
     pub fn freeze_remaining(&self) -> u16 {
-        self.freeze_frames
+        self.freeze_ticks
     }
 }
 
@@ -173,6 +177,33 @@ mod tests {
         assert!(!ft.is_frozen());
         //? After freeze, normal accumulation resumes
         assert_eq!(ft.accumulate(1.0 / 60.0), 1);
+    }
+
+    //? A freeze must last the same wall time whatever the display rate.
+    #[test]
+    fn freeze_lasts_the_same_at_60_and_144_hz() {
+        fn frozen_seconds(display_hz: f32) -> f32 {
+            let mut ft = FixedTime::new(60);
+            ft.freeze(5);
+            let dt = 1.0 / display_hz;
+            //? Time until the first fixed step runs again: 5 frozen ticks plus the step itself.
+            let mut elapsed = dt;
+            while ft.accumulate(dt) == 0 {
+                elapsed += dt;
+            }
+            elapsed
+        }
+        let at_60 = frozen_seconds(60.0);
+        let at_144 = frozen_seconds(144.0);
+        //? 6 ticks at 60 Hz is 100 ms; each display lands within one of its own frames of that.
+        assert!(
+            (at_60 - 6.0 / 60.0).abs() <= 1.0 / 60.0 + 1e-4,
+            "60 Hz took {at_60}"
+        );
+        assert!(
+            (at_144 - 6.0 / 60.0).abs() <= 1.0 / 144.0 + 1e-4,
+            "144 Hz took {at_144}"
+        );
     }
 
     #[test]

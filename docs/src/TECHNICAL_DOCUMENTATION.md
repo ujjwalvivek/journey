@@ -221,7 +221,7 @@ Each Frame:
 - **`tick`**: Monotonic 64-bit counter, incremented once per fixed step.
 - **`fixed_dt`**: Duration of one fixed step (default `1/60s`).
 - **`accumulator`**: Leftover wall-clock time carried between frames.
-- **`freeze_frames`**: When > 0, accumulator is not fed and no fixed steps run. Decrements once per render frame. Used for hitstop and impact freeze.
+- **`freeze_ticks`**: When > 0, no fixed steps run. Each fixed step's worth of elapsed time uses one up, so a freeze lasts the same wall time at any frame rate. Used for hitstop and impact freeze.
 
 ### Interpolation
 

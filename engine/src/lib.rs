@@ -13,6 +13,8 @@ pub mod atmosphere;
 #[cfg_attr(not(feature = "audio"), path = "audio_stub.rs")]
 pub mod audio;
 pub mod camera;
+#[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
+mod capture;
 pub mod context;
 pub mod input;
 pub mod math;

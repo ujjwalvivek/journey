@@ -44,6 +44,9 @@ pub enum MouseBinding {
     Middle,
 }
 
+//? Number of `Key` variants (raw key state array size).
+const KEY_COUNT: usize = 15;
+
 //? Keyboard key enumeration (hardware-specific).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Key {
@@ -60,6 +63,8 @@ pub enum Key {
     Right,
     F12,
     Escape,
+    Enter,
+    F1,
 }
 
 impl Key {
@@ -78,6 +83,8 @@ impl Key {
             KeyCode::ArrowRight => Some(Key::Right),
             KeyCode::F12 => Some(Key::F12),
             KeyCode::Escape => Some(Key::Escape),
+            KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Enter),
+            KeyCode::F1 => Some(Key::F1),
             _ => None,
         }
     }
@@ -135,8 +142,8 @@ struct BufferedInput<A: GameAction> {
 
 //? Input state tracking keyboard, mouse, and gamepad.
 pub struct InputState<A: GameAction> {
-    keys: [bool; 13],
-    keys_prev: [bool; 13],
+    keys: [bool; KEY_COUNT],
+    keys_prev: [bool; KEY_COUNT],
     actions: Vec<bool>,
     actions_prev: Vec<bool>,
     mouse_buttons: [bool; 3],
@@ -154,14 +161,24 @@ pub struct InputState<A: GameAction> {
     gilrs: Option<Gilrs>,
     input_buffer: Vec<BufferedInput<A>>,
     current_time: f32,
+    //* Actions held by code rather than a device (scripted play, tests, demos).
+    virtual_actions: Vec<bool>,
+    //* Raw keys held by code, and their state last frame.
+    virtual_keys: [bool; KEY_COUNT],
+    virtual_keys_prev: [bool; KEY_COUNT],
+    mouse_buttons_prev: [bool; 3],
+    //* Cursor in window pixels, and in game-screen pixels (inside the letterbox) once mapped.
+    cursor_window: Option<(f32, f32)>,
+    cursor_screen: Option<glam::Vec2>,
+    cursor_moved: bool,
 }
 
 impl<A: GameAction> InputState<A> {
     pub fn new() -> Self {
         let action_count = A::count();
         Self {
-            keys: [false; 13],
-            keys_prev: [false; 13],
+            keys: [false; KEY_COUNT],
+            keys_prev: [false; KEY_COUNT],
             actions: vec![false; action_count],
             actions_prev: vec![false; action_count],
             mouse_buttons: [false; 3],
@@ -184,6 +201,13 @@ impl<A: GameAction> InputState<A> {
             },
             input_buffer: Vec::with_capacity(8),
             current_time: 0.0,
+            virtual_actions: vec![false; action_count],
+            virtual_keys: [false; KEY_COUNT],
+            virtual_keys_prev: [false; KEY_COUNT],
+            mouse_buttons_prev: [false; 3],
+            cursor_window: None,
+            cursor_screen: None,
+            cursor_moved: false,
         }
     }
 
@@ -195,6 +219,17 @@ impl<A: GameAction> InputState<A> {
     #[cfg(target_arch = "wasm32")]
     pub fn is_gamepad_start_just_pressed(&self) -> bool {
         false
+    }
+
+    //? Hold or release an action from code. It merges with real input from the next frame,
+    //? the same way a held gamepad button does.
+    pub fn set_virtual_action(&mut self, action: A, pressed: bool) {
+        self.virtual_actions[action.index()] = pressed;
+    }
+
+    //? Hold or release a raw key from code (scripted play), alongside real key events.
+    pub fn set_virtual_key(&mut self, key: Key, pressed: bool) {
+        self.virtual_keys[key as usize] = pressed;
     }
 
     pub fn is_action_pressed(&self, action: A) -> bool {
@@ -226,14 +261,50 @@ impl<A: GameAction> InputState<A> {
     //? Check if a raw key is pressed (for non-action keys like Escape).
     #[allow(dead_code)]
     pub fn is_key_pressed(&self, key: Key) -> bool {
-        self.keys[key as usize]
+        self.keys[key as usize] || self.virtual_keys[key as usize]
     }
 
     //? Check if a raw key was just pressed this frame.
     #[allow(dead_code)]
     pub fn is_key_just_pressed(&self, key: Key) -> bool {
         let idx = key as usize;
-        self.keys[idx] && !self.keys_prev[idx]
+        (self.keys[idx] && !self.keys_prev[idx])
+            || (self.virtual_keys[idx] && !self.virtual_keys_prev[idx])
+    }
+
+    //? The cursor in game-screen pixels (the internal resolution), if it is over the game.
+    pub fn cursor(&self) -> Option<glam::Vec2> {
+        self.cursor_screen
+    }
+
+    //? True on frames when the cursor moved (so a resting mouse doesn't steal keyboard focus).
+    pub fn cursor_moved(&self) -> bool {
+        self.cursor_moved
+    }
+
+    pub fn is_mouse_just_pressed(&self, button: MouseBinding) -> bool {
+        let i = match button {
+            MouseBinding::Left => 0,
+            MouseBinding::Right => 1,
+            MouseBinding::Middle => 2,
+        };
+        self.mouse_buttons[i] && !self.mouse_buttons_prev[i]
+    }
+
+    pub(crate) fn handle_cursor(&mut self, x: f32, y: f32) {
+        self.cursor_window = Some((x, y));
+        self.cursor_moved = true;
+    }
+
+    //? Map the window cursor into the letterboxed game viewport (called by the runtime).
+    pub(crate) fn map_cursor(&mut self, viewport: [f32; 4], internal: (u32, u32)) {
+        let [vx, vy, vw, vh] = viewport;
+        self.cursor_screen = self.cursor_window.and_then(|(x, y)| {
+            let u = (x - vx) / vw;
+            let v = (y - vy) / vh;
+            ((0.0..1.0).contains(&u) && (0.0..1.0).contains(&v))
+                .then(|| glam::Vec2::new(u * internal.0 as f32, v * internal.1 as f32))
+        });
     }
 
     pub fn is_mouse_pressed(&self, button: MouseButton) -> bool {
@@ -373,6 +444,11 @@ impl<A: GameAction> InputState<A> {
             }
         }
 
+        //? Merge actions held from code
+        for (action, &held) in self.actions.iter_mut().zip(&self.virtual_actions) {
+            *action |= held;
+        }
+
         //? Buffer freshly pressed actions (for input buffering)
         let action_count = A::count();
         for i in 0..action_count {
@@ -394,6 +470,9 @@ impl<A: GameAction> InputState<A> {
 
     pub fn end_frame(&mut self) {
         self.keys_prev = self.keys;
+        self.virtual_keys_prev = self.virtual_keys;
+        self.mouse_buttons_prev = self.mouse_buttons;
+        self.cursor_moved = false;
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.gamepad_start_prev = self.gamepad_start;

@@ -7,8 +7,11 @@ pub mod oscillator;
 pub mod patch;
 pub mod sound;
 
-#[cfg(feature = "convert")]
+#[cfg(any(feature = "convert", feature = "instruments"))]
 extern crate std;
 
 #[cfg(feature = "convert")]
 pub mod convert;
+
+#[cfg(feature = "instruments")]
+pub mod instruments;

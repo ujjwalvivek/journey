@@ -841,6 +841,9 @@ pub enum UiAudioEvent {
 //? One-shot sound on a specific track
 pub fn play_oneshot(&mut self, data: &StaticSoundData, track: AudioTrack)
 
+//? One-shot with its own loudness (0.0–1.0 of the track) and pan (-1.0 left to 1.0 right)
+pub fn play_oneshot_at(&mut self, data: &StaticSoundData, track: AudioTrack, gain: f64, pan: f32)
+
 //? Looping music with crossfade
 pub fn play_music(&mut self, data: &StaticSoundData, fade_in_secs: f32)
 pub fn stop_music(&mut self, fade_out_secs: f32)

@@ -218,6 +218,30 @@ impl AudioManager {
         }
     }
 
+    //? A one-shot at its own loudness and place: `gain` scales the track's volume (0..=1),
+    //? `pan` runs from -1 (left) to 1 (right).
+    pub fn play_oneshot_at(
+        &mut self,
+        data: &StaticSoundData,
+        track: AudioTrack,
+        gain: f64,
+        pan: f32,
+    ) {
+        if !self.ensure_init() {
+            return;
+        }
+        let vol = self.effective_volume(track) * gain.clamp(0.0, 1.0);
+        if let Some(track_handle) = self.track_handle(track) {
+            let sound = data
+                .clone()
+                .volume(Self::amplitude_to_db(vol))
+                .panning(pan.clamp(-1.0, 1.0));
+            if let Err(e) = track_handle.play(sound) {
+                log::debug!("Audio: one-shot dropped: {e}");
+            }
+        }
+    }
+
     //? Play looping music. If music is already playing, crossfade.
     pub fn play_music(&mut self, data: &StaticSoundData, fade_in_secs: f32) {
         if !self.ensure_init() {
@@ -401,6 +425,25 @@ pub fn sound_data_from_mono_samples(sample_rate: u32, samples: &[i16]) -> Option
     Some(StaticSoundData {
         sample_rate,
         frames,
+        settings: StaticSoundSettings::new(),
+        slice: None,
+    })
+}
+
+//? Stereo float frames, left then right, in -1..=1.
+pub fn sound_data_from_stereo_frames(
+    sample_rate: u32,
+    frames: &[[f32; 2]],
+) -> Option<StaticSoundData> {
+    if frames.is_empty() {
+        return None;
+    }
+    Some(StaticSoundData {
+        sample_rate,
+        frames: frames
+            .iter()
+            .map(|f| kira::Frame::new(f[0], f[1]))
+            .collect(),
         settings: StaticSoundSettings::new(),
         slice: None,
     })

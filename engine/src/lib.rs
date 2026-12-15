@@ -33,7 +33,7 @@ pub use animation::{AnimationDef, AnimationState};
 pub use audio::AudioResponse;
 pub use audio::{AudioManager, AudioTrack, UiAudioEvent};
 #[cfg(feature = "audio")]
-pub use audio::{load_sound_data, sound_data_from_mono_samples};
+pub use audio::{load_sound_data, sound_data_from_mono_samples, sound_data_from_stereo_frames};
 pub use camera::ScreenShake;
 pub use context::{Context, FrameStats};
 pub use glam::{Vec2, Vec3, Vec4};

@@ -159,8 +159,12 @@ pub struct Level {
     pub bells: Vec<Vec2>,
     //* Drop hammers: the floor under each, the stone above it, which third of the bar.
     pub hammers: Vec<(Vec2, f32, u64)>,
-    //* Bells let down a shaft, over and over: the bolt, how far down they go, which in line.
-    pub sinkers: Vec<(Vec2, f32, u64)>,
+    //* Counterweights: the middle of each pair, and the height of their wheels' axles.
+    pub pairs: Vec<(Vec2, f32)>,
+    //* World y of the bolt each grapple anchor's chain hangs from.
+    pub bolts: Vec<f32>,
+    //* Molten metal, a cell each: death to touch.
+    pub molten: Vec<AABB>,
     pub bell_floors: Vec<f32>,
     //* Moves gained on the way: where they lie (standing position) and which.
     pub unlocks: Vec<(Vec2, crate::player::Move)>,
@@ -191,7 +195,11 @@ pub enum LevelSource {
 
 pub const FOUNDRY_PATH: &str = "game/assets/levels/foundry.ldtk";
 //? The floors built so far, top to bottom (LEVELS.md).
-pub const FLOORS: [&str; 2] = ["Floor1_BellTower", "Floor2_TuningHall"];
+pub const FLOORS: [&str; 3] = [
+    "Floor1_BellTower",
+    "Floor2_TuningHall",
+    "Floor3_ChainShafts",
+];
 
 //? Cells over which a shaft's light gives out, from the opening into the dark.
 const DARK_CELLS: f32 = 6.0;
@@ -291,7 +299,9 @@ impl Level {
             wall_grid: SpatialGrid::new(BROADPHASE_CELL_SIZE),
             bells: Vec::new(),
             hammers: Vec::new(),
-            sinkers: Vec::new(),
+            pairs: Vec::new(),
+            bolts: Vec::new(),
+            molten: Vec::new(),
             bell_floors: Vec::new(),
             unlocks: Vec::new(),
             materials: None,
@@ -316,7 +326,9 @@ impl Level {
         self.enemy_spawns.clear();
         self.bells.clear();
         self.hammers.clear();
-        self.sinkers.clear();
+        self.pairs.clear();
+        self.bolts.clear();
+        self.molten.clear();
         self.bell_floors.clear();
         self.unlocks.clear();
 
@@ -355,7 +367,11 @@ impl Level {
                         Vec2::new(TILE_SIZE, 4.0),
                         PlatformType::OneWay,
                     )),
-                    Material::Molten => {} //* hazard, not active yet
+                    //* Only its body burns: the top of it is a skin she may skim past.
+                    Material::Molten => self.molten.push(AABB::new(
+                        Vec2::new(center.x, center.y + 2.0),
+                        Vec2::new(TILE_SIZE, TILE_SIZE - 4.0),
+                    )),
                 }
             }
         }
@@ -382,26 +398,30 @@ impl Level {
                     };
                     self.enemy_spawns.push((standing, kind));
                 }
-                "DropHammer" | "SinkingBell" => {
-                    //* Just inside the air it stands or hangs in.
-                    let hangs = entity.identifier == "SinkingBell";
-                    let at = entity.px[1] + if hangs { 1.0 } else { -1.0 };
-                    let at = Vec2::new(entity.px[0], at);
+                "DropHammer" => {
+                    //* Just inside the air it stands in.
+                    let at = Vec2::new(entity.px[0], entity.px[1] - 1.0);
                     let turn = match LdtkLevel::field(entity, "turn").as_deref() {
                         Some("Second") => 1,
                         Some("Third") => 2,
                         _ => 0,
                     };
                     let above = top + crate::art::world::chain_top(&source, at);
-                    let below = top + crate::art::world::floor_below(&source, at);
-                    if entity.identifier == "DropHammer" {
-                        let foot = Vec2::new(pivot.x, below);
-                        self.hammers.push((foot, above, turn));
-                    } else {
-                        self.sinkers.push((Vec2::new(pivot.x, above), below, turn));
-                    }
+                    let foot = top + crate::art::world::floor_below(&source, at);
+                    self.hammers.push((Vec2::new(pivot.x, foot), above, turn));
                 }
-                "Anchor" => self.grapple_nodes.push(GrappleNode::new(pivot, 4.0)),
+                "Counterweight" => {
+                    let at = Vec2::new(entity.px[0], entity.px[1]);
+                    let above = top + crate::art::world::chain_top(&source, at);
+                    let axle = above + crate::rigging::WHEEL + 10.0;
+                    self.pairs.push((pivot, axle));
+                }
+                "Anchor" => {
+                    let at = Vec2::new(entity.px[0], entity.px[1]);
+                    self.bolts
+                        .push(top + crate::art::world::chain_top(&source, at));
+                    self.grapple_nodes.push(GrappleNode::new(pivot, 4.0));
+                }
                 "Bell" => {
                     self.bells.push(pivot);
                     //? The shrine stands on the first solid cell below the bell.
@@ -482,6 +502,10 @@ impl Level {
     pub fn reload_from_str(&mut self, level_data: &str, screen_height: f32) {
         self.platforms.clear();
         self.grapple_nodes.clear();
+        self.bolts.clear();
+        self.molten.clear();
+        self.pairs.clear();
+        self.hammers.clear();
         self.enemy_spawns.clear();
 
         let half_tile = TILE_SIZE / 2.0;
@@ -512,7 +536,10 @@ impl Level {
                         Vec2::new(TILE_SIZE, 4.0), //* Make one-way platforms thin
                         PlatformType::OneWay,
                     )),
-                    '*' => self.grapple_nodes.push(GrappleNode::new(center, 4.0)),
+                    '*' => {
+                        self.bolts.push(center.y - 64.0);
+                        self.grapple_nodes.push(GrappleNode::new(center, 4.0));
+                    }
                     '@' => self.player_spawn = Vec2::new(center.x, center.y - TILE_SIZE),
                     'E' | 'G' => self
                         .enemy_spawns
@@ -672,6 +699,11 @@ impl Level {
         }
     }
 
+    //? Whether a body is in molten metal.
+    pub fn burns(&self, body: &AABB) -> bool {
+        self.molten.iter().any(|m| m.check_collision(body))
+    }
+
     //? Move the whole level up or down.
     pub fn shift(&mut self, dy: f32) {
         if dy != 0.0 {
@@ -692,9 +724,19 @@ impl Level {
             self.ceiling_y_threshold += dy;
             self.death_y_threshold += dy;
             self.top += dy;
-            for (at, end, _) in self.hammers.iter_mut().chain(&mut self.sinkers) {
+            for (at, above, _) in &mut self.hammers {
                 at.y += dy;
-                *end += dy;
+                *above += dy;
+            }
+            for (middle, axle) in &mut self.pairs {
+                middle.y += dy;
+                *axle += dy;
+            }
+            for bolt in &mut self.bolts {
+                *bolt += dy;
+            }
+            for cell in &mut self.molten {
+                cell.center.y += dy;
             }
             for bell in &mut self.bells {
                 bell.y += dy;
@@ -905,9 +947,13 @@ mod tests {
                 at.extend(l.unlocks.iter().map(|u| u.0.y));
                 at.extend(l.bells.iter().map(|b| b.y));
                 at.extend(&l.bell_floors);
-                for (at_y, end, _) in l.hammers.iter().chain(&l.sinkers) {
-                    at.extend([at_y.y, *end]);
+                for (foot, above, _) in &l.hammers {
+                    at.extend([foot.y, *above]);
                 }
+                for (middle, axle) in &l.pairs {
+                    at.extend([middle.y, *axle]);
+                }
+                at.extend(&l.bolts);
                 at.extend(l.enemy_spawns.iter().map(|e| e.0.y));
                 at.extend(l.grapple_nodes.iter().map(|g| g.position.y));
                 at.extend(l.platforms.iter().map(|p| p.aabb.center.y));

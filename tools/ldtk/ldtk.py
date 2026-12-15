@@ -305,7 +305,7 @@ def add_decor_defs(project):
     GreatBell: a great bell hanging on chains from the ceiling above; placed by its crown.
     Column: a column standing back from the play plane, from the stone above it down to the floor.
     DropHammer: a drop hammer over the floor it stands on; turn is the third of the bar it falls on.
-    SinkingBell: a bell let down from the stone above to the floor below, over and over; the second and third turn follow a little higher.
+    Counterweight: two bells ten cells apart on one chain over wheels in the stone above; placed between them, at the height they hang when level.
     Lathe: a bell mouth up on a tuning lathe, stopped; stands on the floor.
     Cart: a bell lashed to a cart, and the rails it stands on as far as the floor goes.
     Safe to run on an existing project.
@@ -327,12 +327,21 @@ def add_decor_defs(project):
         defs["enums"].append(turns)
         for name, color, w, h, pivot in (
             ("DropHammer", "#A0A0B0", 48, 48, (0.5, 1)),
-            ("SinkingBell", "#E0B060", 24, 32, (0.5, 0)),
         ):
             field = _enum_field_def(project, "turn", turns, "First")
             defs["entities"].append(
                 _entity_def(project, name, color, w, h, pivot, fields=[field])
             )
+    if "Counterweight" not in names:
+        defs["entities"].append(
+            _entity_def(project, "Counterweight", "#E0B060", 176, 32, (0.5, 0.5))
+        )
+    for enum in defs["enums"]:
+        if enum["identifier"] == "Move":
+            have = {v["id"] for v in enum["values"]}
+            enum["values"] += [
+                {"id": v, "tileRect": None, "color": c} for v, c in MOVES if v not in have
+            ]
     if "Lathe" not in names:
         defs["entities"].append(
             _entity_def(project, "Lathe", "#708070", 48, 48, (0.5, 1))

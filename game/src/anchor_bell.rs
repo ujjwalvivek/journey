@@ -30,8 +30,6 @@ pub struct AnchorBell {
     speed: f32,
     tip: f32,
     tip_speed: f32,
-    //? Down the shaft and out of sight, until the next one is let down.
-    pub gone: bool,
 }
 
 impl AnchorBell {
@@ -43,7 +41,6 @@ impl AnchorBell {
             speed: 0.0,
             tip: 0.0,
             tip_speed: 0.0,
-            gone: false,
         }
     }
 
@@ -51,27 +48,6 @@ impl AnchorBell {
     pub fn place(&mut self, rest: Vec2, bolt_y: f32) {
         self.bolt = Vec2::new(rest.x, bolt_y);
         self.len = (rest.y - bolt_y).max(24.0);
-    }
-
-    //? Let down its shaft: `ticks` into the floor, between the bolt and `bottom`. Each
-    //? turn follows the one before it, a hook's reach higher up.
-    pub fn sink(&mut self, bolt: Vec2, bottom: f32, turn: u64, ticks: u64) {
-        const SPEED: f32 = 48.0;
-        const START: f32 = 40.0;
-        const BEHIND: f32 = 96.0;
-        const PAUSE: u64 = 40;
-        let way = (bottom - bolt.y - START - 30.0).max(40.0);
-        let down = (way / SPEED * 60.0) as u64;
-        let round = down + PAUSE;
-        let behind = (BEHIND / SPEED * 60.0) as u64 * turn;
-        let t = (ticks + round * 3 - behind) % round;
-        let was = self.gone;
-        self.gone = t >= down;
-        if was && !self.gone {
-            *self = Self::new(bolt + Vec2::new(0.0, START), bolt.y);
-        }
-        self.bolt = bolt;
-        self.len = START + SPEED * t.min(down) as f32 / 60.0;
     }
 
     pub fn centre(&self) -> Vec2 {
@@ -123,27 +99,6 @@ impl AnchorBell {
 mod tests {
     use super::*;
     const DT: f32 = 1.0 / 60.0;
-
-    #[test]
-    fn a_sinking_bell_goes_down_steadily_and_comes_round_again() {
-        let bolt = Vec2::new(100.0, 50.0);
-        let mut b = AnchorBell::new(bolt, bolt.y);
-        let (mut rounds, mut last) = (0, 0.0f32);
-        for ticks in 0..3000 {
-            let was = b.gone;
-            b.sink(bolt, 450.0, 0, ticks);
-            b.step(DT, 0.0, None);
-            let y = b.centre().y;
-            if was && !b.gone {
-                rounds += 1;
-            } else if ticks > 0 && !b.gone {
-                assert!((0.0..1.0).contains(&(y - last)), "{last} to {y}");
-            }
-            assert!(y < 450.0);
-            last = y;
-        }
-        assert!(rounds >= 2);
-    }
 
     #[test]
     fn a_pulled_bell_moves_and_comes_back_to_rest() {

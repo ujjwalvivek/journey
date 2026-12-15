@@ -229,7 +229,79 @@ static HALL: Piece = Piece {
     drone: [(28, 0.8), (35, 0.5), (40, 0.6)],
 };
 
-static PIECES: [&Piece; 2] = [&TOWER, &HALL];
+//? Floor 3, the chain shafts: 75 to the minute, D minor, long held notes with wide steps
+//? down between them. The drums lie where the hammers do not.
+static SHAFTS: Piece = Piece {
+    bpm: 75,
+    bells: [
+        (50, false),
+        (53, true),
+        (55, false),
+        (57, false),
+        (60, true),
+        (62, false),
+        (65, true),
+        (67, false),
+    ],
+    bars: [38, 40, 41, 43, 45, 46, 48, 50, 52, 53, 55, 57, 58, 60, 62],
+    chords: [
+        (38, 0), //* D minor
+        (34, 5), //* B flat
+        (41, 2), //* F
+        (36, 6), //* C
+        (38, 0), //* D minor
+        (43, 3), //* G minor
+        (33, 4), //* A minor
+        (38, 0), //* D minor
+    ],
+    tune: [
+        &[
+            (0, 11, true),
+            (20, 9, false),
+            (28, 10, false),
+            (32, 9, true),
+            (48, 7, true),
+            (64, 9, false),
+            (72, 11, false),
+            (80, 13, true),
+            (96, 12, false),
+            (104, 10, false),
+            (112, 11, true),
+        ],
+        &[
+            (0, 14, true),
+            (20, 13, false),
+            (28, 11, false),
+            (32, 12, true),
+            (52, 10, false),
+            (64, 11, true),
+            (84, 9, false),
+            (92, 8, false),
+            (96, 7, true),
+        ],
+    ],
+    under: [
+        &[(0, 0), (32, 1), (64, 2), (96, 3)],
+        &[(0, 0), (32, 5), (64, 6), (96, 7)],
+    ],
+    spread: [0, 2, 4, 7, 9, 7, 4, 2],
+    low: [[0, 6, 9, 14], [2, 7, 10, 13]],
+    high: [[3, 7, 11, 15], [5, 9, 13, 14]],
+    peal: &[
+        (0, 5),
+        (6, 3),
+        (12, 2),
+        (18, 0),
+        (32, 4),
+        (38, 3),
+        (44, 1),
+        (50, 0),
+    ],
+    toll: 38,
+    drone: [(26, 0.9), (33, 0.5), (38, 0.5)],
+};
+
+static PIECES: [&Piece; 3] = [&TOWER, &HALL, &SHAFTS];
 
 //? The music of a floor; test rooms and anything past the last floor with music get floor 1's.
 pub fn piece(floor: Option<usize>) -> &'static Piece {
@@ -725,7 +797,8 @@ mod tests {
             warden: true,
             ..ONE
         };
-        for (scene, piece) in [(ONE, &TOWER), (crowd, &TOWER), (ONE, &HALL), (crowd, &HALL)] {
+        let all = PIECES.iter().flat_map(|p| [(ONE, p), (crowd, p)]);
+        for (scene, piece) in all {
             let (mut score, mut beat) = (Score::new(piece), Beat::new(piece.bpm));
             run(&mut score, &mut beat, scene, 8);
             let notes = run(&mut score, &mut beat, scene, 64);

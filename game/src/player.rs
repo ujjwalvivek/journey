@@ -444,6 +444,18 @@ impl Player {
         self.jump_to_consume = false;
     }
 
+    //? Off something she has struck on its chain, up and back the way she came, so a blow over
+    //? a drop does not leave her in it.
+    pub fn kick_off(&mut self, came_from: f32) {
+        self.entity.velocity = Vec2::new(came_from * KICK_OFF.x, -KICK_OFF.y);
+        //* As after a wall jump: the push carries before she can steer.
+        self.wall_jump_lock_timer = config::scale_ticks(22, self.tick_rate);
+        self.ended_jump_early = false;
+        self.launched = true;
+        self.has_air_dashed = false;
+        self.state = PlayerState::Jump;
+    }
+
     //? Straight up off a Bearer, all the way, whatever she is holding.
     pub fn launch(&mut self, speed: f32) {
         self.entity.velocity = Vec2::new(0.0, -speed);
@@ -749,7 +761,7 @@ impl Player {
         ) {
             let swinging = self.state == PlayerState::Swing;
             self.try_consume_combat_input(tick);
-            //* A dash, a blow or a parry lets go of the chain.
+            //* A dash lets go of the rope.
             if swinging && self.state != PlayerState::Swing {
                 self.drop_rope();
             }
@@ -921,7 +933,7 @@ impl Player {
                 | PlayerState::AttackHorizontal
                 | PlayerState::AttackUp
                 | PlayerState::AttackDown
-        )
+        ) || (self.state == PlayerState::Swing && !self.entity.combat.is_idle())
     }
 
     //? Push combat input snapshot into buffer, then clear snapshot.
@@ -979,7 +991,10 @@ impl Player {
             MoveId::Parry => {
                 log::debug!("PLAY guard up, tick {}", self.current_tick);
                 fsm::begin_move(&mut self.entity.combat, MoveId::Parry, &self.move_db);
-                self.state = PlayerState::Parry;
+                //* On the rope one hand is enough for the rod: she keeps swinging.
+                if self.state != PlayerState::Swing {
+                    self.state = PlayerState::Parry;
+                }
             }
             MoveId::AttackHorizontal => {
                 fsm::begin_move(
@@ -987,12 +1002,17 @@ impl Player {
                     MoveId::AttackHorizontal,
                     &self.move_db,
                 );
-                self.state = PlayerState::AttackHorizontal;
+                //* From the rope too, one-handed, without letting go of it.
+                if self.state != PlayerState::Swing {
+                    self.state = PlayerState::AttackHorizontal;
+                }
                 self.pending_audio.push(AudioEvent::Swing);
             }
             MoveId::AttackUp => {
                 fsm::begin_move(&mut self.entity.combat, MoveId::AttackUp, &self.move_db);
-                self.state = PlayerState::AttackUp;
+                if self.state != PlayerState::Swing {
+                    self.state = PlayerState::AttackUp;
+                }
                 self.pending_audio.push(AudioEvent::Swing);
             }
             MoveId::AttackDown => {
@@ -1033,6 +1053,7 @@ impl Player {
 
     //? Advance the combat FSM and handle phase transitions.
     fn advance_combat_state(&mut self, tick: u64) {
+        let on_rope = self.state == PlayerState::Swing;
         let transition = fsm::advance_combat_fsm(&mut self.entity.combat, &self.move_db);
 
         if let Some(new_phase) = transition {
@@ -1049,6 +1070,9 @@ impl Player {
                     } else {
                         PlayerState::Fall
                     };
+                    if on_rope {
+                        self.state = PlayerState::Swing;
+                    }
                 }
                 CombatPhase::Active => {
                     entity::spawn_hitbox(&mut self.entity, &self.move_db);
@@ -1062,6 +1086,9 @@ impl Player {
                             .consume(&self.entity.combat, &self.move_db, tick)
                     {
                         self.start_combat_move(move_id);
+                        if on_rope && self.state != PlayerState::Swing {
+                            self.drop_rope();
+                        }
                     }
                 }
             }
@@ -1624,6 +1651,53 @@ mod tests {
         assert!(p.is_grounded());
     }
 
+    #[test]
+    fn a_strike_from_the_rope_bites_and_keeps_her_on_it() {
+        let config = PhysicsConfig::default();
+        let (mut p, _) = swing(30, 1.0, 30);
+        p.frame_input.grapple_held = true;
+        p.combat_snapshot.attack_pressed = true;
+        let mut out = 0;
+        for tick in 31..70 {
+            p.fixed_update(1.0 / 60.0, tick, 60, &[], &[], &[], &config);
+            assert_eq!(p.state, PlayerState::Swing, "fell at {tick}");
+            out += usize::from(p.entity.hitbox_volume.is_some());
+        }
+        assert!(out >= 3, "the blade was out for {out} ticks");
+        assert!(p.entity.combat.is_idle() && p.entity.hitbox_volume.is_none());
+    }
+
+    #[test]
+    fn a_parry_on_the_rope_keeps_her_on_it() {
+        let config = PhysicsConfig::default();
+        let (mut p, _) = swing(30, 1.0, 30);
+        assert_eq!(p.state, PlayerState::Swing);
+        p.frame_input.grapple_held = true;
+        p.combat_snapshot.block_pressed = true;
+        let mut up = 0;
+        for tick in 31..80 {
+            p.fixed_update(1.0 / 60.0, tick, 60, &[], &[], &[], &config);
+            assert_eq!(p.state, PlayerState::Swing, "fell at {tick}");
+            let guard = p.entity.combat.current_move == Some(MoveId::Parry)
+                && p.entity.combat.phase == CombatPhase::Active;
+            up += usize::from(guard);
+        }
+        //* The same press on the ground.
+        let floor = AABB::new(Vec2::new(0.0, 100.0), Vec2::new(400.0, 20.0));
+        let mut q = Player::new(Vec2::new(0.0, 77.0));
+        let mut ground = 0;
+        for tick in 1..60 {
+            q.combat_snapshot.block_pressed = tick == 20;
+            q.fixed_update(1.0 / 60.0, tick, 60, &[floor], &[], &[], &config);
+            let guard = q.entity.combat.current_move == Some(MoveId::Parry)
+                && q.entity.combat.phase == CombatPhase::Active;
+            ground += usize::from(guard);
+        }
+        println!("guard up: rope {up}, ground {ground}");
+        assert_eq!(up, ground, "the guard is as long as on the ground");
+        assert!(p.entity.combat.is_idle());
+    }
+
     //? She throws the hook in the air at an anchor up and to her right and keeps hold.
     fn swing(hold: u64, stick: f32, ticks: u64) -> (Player, Vec<Vec2>) {
         let config = PhysicsConfig::default();
@@ -1715,71 +1789,70 @@ mod tests {
         }
     }
 
-    //? Crosses a gap of bells the way a person does, on the real physics: runs off the ledge
-    //? when the first is in reach, pumps, lets go on the rise, takes the next. Waits `wait`
-    //? ticks first. Where she ended up, if she landed on the far side.
-    fn cross(level: &crate::level::Level, wait: u64, edge: f32, far: f32) -> Option<Vec2> {
-        use crate::anchor_bell::AnchorBell;
+    //? Crosses a gap the way a person does, on the real physics and the real level: runs off
+    //? the edge, takes the bells in `order`, pumps, lets go on the rise, dashes if she has to.
+    //? `lift` is how steep the rise must be before she lets go. True if she lands beyond `far`.
+    pub(crate) fn cross(
+        level: &crate::level::Level,
+        from: Vec2,
+        edge: f32,
+        order: &[usize],
+        far: f32,
+        lift: f32,
+    ) -> bool {
+        use crate::rigging::Rigging;
         let config = PhysicsConfig::default();
-        let spawn = level.bells[level.bells.len() - 2];
-        let floor = level.bell_floors[level.bells.len() - 2];
-        let mut p = Player::new(Vec2::new(spawn.x, floor - 12.5));
+        let way = (far - from.x).signum();
+        let mut p = Player::new(from);
         p.abilities = Abilities::ALL;
-        let sinkers = &level.sinkers;
-        let mut bells: Vec<AnchorBell> = sinkers
-            .iter()
-            .map(|s| AnchorBell::new(s.0, s.0.y))
-            .collect();
-        let mut next = 0;
-        let mut held = 0;
-        for tick in 1..=wait + 900 {
-            for (b, s) in bells.iter_mut().zip(sinkers) {
-                b.sink(s.0, s.1, s.2, tick);
-            }
+        p.entity.facing_right = way > 0.0;
+        let mut rig = Rigging::default();
+        rig.place(level);
+        let (mut next, mut held) = (0, 0);
+        for tick in 1..=900u64 {
             let on = matches!(p.state, PlayerState::GrapplePull | PlayerState::Swing);
+            let pos = p.position();
             if on {
-                let b = &bells[next];
-                p.follow_hook(b.hold());
+                p.follow_hook(rig.bells[order[next]].hold());
             }
-            p.frame_input.move_x = 0.0;
-            p.frame_input.jump_held = false;
-            if tick > wait {
-                let pos = p.position();
-                p.frame_input.move_x = if p.state == PlayerState::Swing {
-                    p.velocity().x.signum()
-                } else {
-                    1.0
-                };
-                if p.is_grounded() && pos.x > edge - 14.0 && pos.x < edge + 8.0 {
-                    p.jump_to_consume = true;
+            p.frame_input = FrameInput::default();
+            p.frame_input.move_x = way;
+            let to_edge = (edge - pos.x) * way;
+            p.jump_to_consume = p.is_grounded() && (-8.0..14.0).contains(&to_edge);
+            let high = rig.bells[order[0]].hold().y < from.y - 48.0;
+            p.frame_input.jump_held = !p.is_grounded() && next == 0 && high;
+            if on {
+                held += 1;
+                p.frame_input.grapple_held = true;
+                p.frame_input.move_x = p.velocity().x.signum();
+                let v = p.velocity();
+                let past = (pos.x - rig.bells[order[next]].hold().x) * way > 24.0;
+                if held > 12 && past && v.x * way > 120.0 && v.y < -lift {
+                    p.frame_input.grapple_held = false;
+                    next += 1;
                 }
-                p.frame_input.jump_held = !p.is_grounded() && next == 0;
-                if p.state == PlayerState::Swing {
-                    held += 1;
-                    let v = p.velocity();
-                    let past = pos.x > bells[next].hold().x + 24.0;
-                    if held > 12 && past && v.x > 150.0 && v.y < -150.0 {
-                        p.frame_input.grapple_held = false;
-                        next += 1;
-                    }
-                } else if !on && !p.is_grounded() && next < bells.len() {
-                    let b = &bells[next];
-                    let to = b.hold() - pos;
-                    if !b.gone && to.length() < GRAPPLE_DETECT_RANGE && p.grapple_charges.ready > 0
-                    {
-                        p.grapple_target = Some(b.hold());
-                        p.grapple_bell = Some(next);
-                        p.combat_snapshot.grapple_pressed = true;
-                        p.frame_input.grapple_held = true;
-                        held = 0;
-                    }
+            } else if !p.is_grounded() && next < order.len() {
+                let hold = rig.bells[order[next]].hold();
+                //* Near its height: from far above it she would only drop.
+                let level_with = hold.y - pos.y < 36.0;
+                if level_with
+                    && (hold - pos).length() < GRAPPLE_DETECT_RANGE
+                    && p.grapple_charges.ready > 0
+                {
+                    p.grapple_target = Some(hold);
+                    p.grapple_bell = Some(order[next]);
+                    p.combat_snapshot.grapple_pressed = true;
+                    p.frame_input.grapple_held = true;
+                    held = 0;
                 }
-                if pos.x > far && p.is_grounded() {
-                    return Some(pos);
-                }
-                if pos.y > level.death_y_threshold {
-                    return None;
-                }
+            } else if !p.is_grounded() && next == order.len() && p.velocity().y > 120.0 {
+                p.combat_snapshot.dash_pressed = true;
+            }
+            if (pos.x - far) * way > 0.0 && p.is_grounded() {
+                return true;
+            }
+            if pos.y > level.death_y_threshold || level.burns(&p.entity.hurtbox()) {
+                return false;
             }
             p.fixed_update(
                 1.0 / 60.0,
@@ -1790,32 +1863,68 @@ mod tests {
                 level.wall_aabbs(),
                 &config,
             );
-            for (i, b) in bells.iter_mut().enumerate() {
-                let hooked =
-                    i == next && matches!(p.state, PlayerState::GrapplePull | PlayerState::Swing);
-                if hooked {
-                    b.knock(p.tug);
-                }
-                b.step(1.0 / 60.0, 0.0, hooked.then(|| p.position() - b.lip()));
-            }
+            let on = matches!(p.state, PlayerState::GrapplePull | PlayerState::Swing);
+            let held = on.then(|| (order[next], p.tug, p.position() - Vec2::new(0.0, 8.0)));
+            rig.step(level, 1.0 / 60.0, tick as f32 / 60.0, held, None);
         }
-        None
+        false
+    }
+
+    //? A crossing is fair if it works for a good stretch of ways to let go.
+    pub(crate) fn ways_across(
+        level: &crate::level::Level,
+        from: Vec2,
+        edge: f32,
+        order: &[usize],
+        far: f32,
+    ) -> usize {
+        (4..40)
+            .filter(|l| cross(level, from, edge, order, far, *l as f32 * 12.0))
+            .count()
     }
 
     #[test]
-    fn the_sinking_bells_can_be_crossed_for_part_of_every_round() {
+    fn the_counterweights_can_be_crossed() {
         let dev = include_str!("../assets/levels/dev.ldtk");
         let source = crate::ldtk::read_level(dev, Some("Test_Hammers")).unwrap();
         let mut level = crate::level::Level::load(640.0, 360.0, 0);
         level.reload_from_ldtk(source, 360.0);
-        let waits: Vec<u64> = (0..700).step_by(10).collect();
-        let good: Vec<u64> = waits
-            .iter()
-            .copied()
-            .filter(|&w| cross(&level, w, 67.0 * 16.0, 99.0 * 16.0).is_some())
-            .collect();
-        println!("{} of {} starts cross: {good:?}", good.len(), waits.len());
-        assert!(good.len() >= 8);
+        let from = Vec2::new(61.0 * 16.0, level.bell_floors[2] - 12.5);
+        let ways = ways_across(&level, from, 67.0 * 16.0, &[0, 1], 99.0 * 16.0);
+        println!("{ways} of 36 ways across");
+        assert!(ways >= 6, "only {ways} of 36 ways across");
+    }
+
+    //? Every crossing on floor 3, from the shrine before it.
+    #[test]
+    fn every_gap_in_the_shafts_can_be_crossed() {
+        let level = crate::level::Level::load(640.0, 360.0, 2);
+        assert_eq!(level.floor, Some(2));
+        let singles = level.grapple_nodes.len();
+        let from = |x: f32, floor: f32| Vec2::new(x * 16.0, level.top + floor * 16.0 - 12.5);
+        let gaps: [(&str, Vec2, f32, &[usize], f32); 4] = [
+            ("the first bell", from(99.0, 22.0), 95.0, &[0], 79.5),
+            (
+                "the counterweights",
+                from(10.0, 66.0),
+                15.0,
+                &[singles, singles + 1],
+                39.5,
+            ),
+            ("the Rigger's bells", from(46.0, 66.0), 53.0, &[1, 2], 81.5),
+            (
+                "the second counterweights",
+                from(103.0, 96.0),
+                98.0,
+                &[singles + 3, singles + 2],
+                73.5,
+            ),
+        ];
+        for (name, start, edge, order, far) in gaps {
+            let ways = ways_across(&level, start, edge * 16.0, order, far * 16.0);
+            println!("{name}: {ways} of 36 ways across");
+            assert!(ways >= 5, "{name}: only {ways} ways across");
+        }
     }
 
     #[test]

@@ -24,6 +24,7 @@ pub mod molten;
 mod player;
 pub mod projectile;
 pub mod rigger;
+pub mod rigging;
 pub mod rope;
 pub mod save;
 pub mod score;
@@ -73,6 +74,7 @@ fn floor_name(level_id: &str) -> Option<&'static str> {
     match level_id {
         "Floor1_BellTower" => Some("THE BELL TOWER"),
         "Floor2_TuningHall" => Some("THE TUNING HALL"),
+        "Floor3_ChainShafts" => Some("THE CHAIN SHAFTS"),
         _ => None,
     }
 }
@@ -295,7 +297,7 @@ pub struct JourneyGame {
     //? Chains moving in the depth of the tower, and how far each anchor's bell has swung
     //? (angle, angular speed).
     hangings: Option<art::hangings::Hangings>,
-    anchor_bells: Vec<anchor_bell::AnchorBell>,
+    rigging: rigging::Rigging,
     hammers: Vec<hammer::Hammer>,
     //? Seconds since the floor's name was stamped on screen, while it shows.
     floor_title_t: Option<f32>,
@@ -563,6 +565,7 @@ impl JourneyGame {
                 self.look_at(at, ctx);
             }
         }
+        self.face_onward();
         #[cfg(target_arch = "wasm32")]
         self.paint_next(ctx);
         self.state = GameState::Title { leave: Some(0.0) };
@@ -595,7 +598,7 @@ impl JourneyGame {
         self.returning.clear();
         self.great_bells = Self::build_great_bells(&self.level);
         self.hangings = Self::build_hangings(&self.level);
-        self.anchor_bells.clear();
+        self.rigging = rigging::Rigging::default();
         self.hammers.clear();
         self.hang_bells();
         self.projectiles = ProjectilePool::new();
@@ -613,33 +616,9 @@ impl JourneyGame {
         log::debug!("floor {} in place, top at {top}", floor + 1);
     }
 
-    //? The bells at the grapple anchors, on chains from the stone above them.
+    //? What hangs on this floor, and its hammers.
     fn hang_bells(&mut self) {
-        let nodes = &self.level.grapple_nodes;
-        let bolt = |i: usize, rest: engine::Vec2| {
-            let art = self.world_art.as_ref();
-            art.and_then(|w| w.chain_top(i, self.level.top))
-                .unwrap_or(rest.y - 64.0)
-        };
-        self.anchor_bells
-            .truncate(nodes.len() + self.level.sinkers.len());
-        for (i, node) in nodes.iter().enumerate() {
-            let top = bolt(i, node.position);
-            match self.anchor_bells.get_mut(i) {
-                Some(b) => b.place(node.position, top),
-                None => self
-                    .anchor_bells
-                    .push(anchor_bell::AnchorBell::new(node.position, top)),
-            }
-        }
-        for (k, &(bolt, bottom, turn)) in self.level.sinkers.iter().enumerate() {
-            let i = nodes.len() + k;
-            if i >= self.anchor_bells.len() {
-                self.anchor_bells
-                    .push(anchor_bell::AnchorBell::new(bolt, bolt.y));
-            }
-            self.anchor_bells[i].sink(bolt, bottom, turn, self.clock.play_tick());
-        }
+        self.rigging.place(&self.level);
         if self.hammers.len() != self.level.hammers.len() {
             let made = self.level.hammers.iter();
             self.hammers = made
@@ -742,9 +721,10 @@ impl JourneyGame {
                     enemy.phrase = enemy::HALL_PHRASE;
                 }
                 enemy.bind_to_platform(level.all_aabbs());
-                if kind == enemy::EnemyType::Rigger
-                    && let Some(m) = &level.materials
-                {
+                //* The shafts' Warden fights from a chain too.
+                let hangs = kind == enemy::EnemyType::Rigger
+                    || kind == enemy::EnemyType::Warden && level.floor == Some(2);
+                if hangs && let Some(m) = &level.materials {
                     let top = art::world::chain_top(m, pos - engine::Vec2::new(0.0, level.top));
                     let hang = rigger::Hang::new(pos, top + level.top);
                     enemy.entity.position = hang.body();
@@ -860,6 +840,7 @@ impl JourneyGame {
         }
         if self.falling_in && self.player.entity.is_grounded {
             self.falling_in = false;
+            self.face_onward();
             self.floor_title_t = Some(0.0);
             self.pending_game_audio.push(AudioEvent::Strike);
             if self.menus.settings.shake {
@@ -914,6 +895,21 @@ impl JourneyGame {
                 self.level.bell_floors[i] - config::PLAYER_HEIGHT / 2.0 - 1.0,
             ),
             None => self.test_start.unwrap_or(self.level.player_spawn),
+        }
+    }
+
+    //? She starts, and comes back, looking the way the floor goes: toward the next shrine,
+    //? or from the last one toward the way out.
+    fn face_onward(&mut self) {
+        let here = self.player.position().x;
+        let next = self.checkpoint.map_or(0, |i| i + 1);
+        let on = self
+            .level
+            .bells
+            .get(next)
+            .map_or(self.level.exit_spawn.x, |b| b.x);
+        if (on - here).abs() > 2.0 {
+            self.player.entity.facing_right = on > here;
         }
     }
 
@@ -1276,7 +1272,7 @@ impl GameApp for JourneyGame {
             title_art: art::title::TitleArt::new(ctx, art::title::TitleStyle::from_env()),
             great_bells,
             hangings,
-            anchor_bells: Vec::new(),
+            rigging: rigging::Rigging::default(),
             hammers: Vec::new(),
             floor_title_t: None,
             collected: Vec::new(),
@@ -1362,6 +1358,7 @@ impl GameApp for JourneyGame {
         }
         game.tune_in();
         game.hang_bells();
+        game.face_onward();
         game
     }
 
@@ -1454,12 +1451,11 @@ impl GameApp for JourneyGame {
                 });
                 let near = |a: engine::Vec2| (a - player_pos).length();
                 let bell = self
-                    .anchor_bells
+                    .rigging
+                    .bells
                     .iter()
                     .enumerate()
-                    .filter(|(i, b)| {
-                        Some(*i) != self.player.last_bell && !b.gone && near(b.centre()) <= range
-                    })
+                    .filter(|(i, b)| Some(*i) != self.player.last_bell && near(b.centre()) <= range)
                     .min_by(|a, b| near(a.1.centre()).total_cmp(&near(b.1.centre())));
                 let node = bell.map(|(_, b)| (b.centre(), None));
                 let target = chains
@@ -1475,7 +1471,7 @@ impl GameApp for JourneyGame {
                     .filter(|_| target.is_some() && self.player.grapple_chain.is_none());
                 //* The hook goes for the bell's lip.
                 self.player.grapple_target = match self.player.grapple_bell {
-                    Some(i) => Some(self.anchor_bells[i].hold()),
+                    Some(i) => Some(self.rigging.bells[i].hold()),
                     None => target.map(|(a, _)| a),
                 };
                 self.player.grapple_is_enemy_target = false;
@@ -1500,13 +1496,9 @@ impl GameApp for JourneyGame {
             && let Some(bell) = self
                 .player
                 .grapple_bell
-                .and_then(|i| self.anchor_bells.get(i))
+                .and_then(|i| self.rigging.bells.get(i))
         {
-            if bell.gone {
-                self.player.grapple_target = None;
-            } else {
-                self.player.follow_hook(bell.hold());
-            }
+            self.player.follow_hook(bell.hold());
         }
 
         //? Drop hammers: what is under one when it falls is crushed; who stands on one goes up
@@ -1678,6 +1670,18 @@ impl GameApp for JourneyGame {
             }
         }
 
+        if !self.player.is_dead && self.level.burns(&self.player.entity.hurtbox()) {
+            self.note_death("molten metal");
+            let feet = self.player.position() + engine::Vec2::new(0.0, 10.0);
+            self.molten.splash(feet);
+            self.pending_game_audio.push(AudioEvent::Splash);
+            self.player.enter_death();
+            self.death_respawn_timer = config::scale_ticks(60, fixed_time.tick_rate()) as u32;
+            if self.menus.settings.shake {
+                ctx.trigger_shake(4.0, 0.2);
+            }
+        }
+
         //? An enter_death() here starts the normal death -> respawn timer pipeline.
         if !self.player.is_dead
             && self.level.hatch.is_none()
@@ -1702,6 +1706,7 @@ impl GameApp for JourneyGame {
                 self.death_respawn_timer -= 1;
             } else {
                 self.player.respawn(self.respawn_point());
+                self.face_onward();
                 self.death_counted = false;
                 self.enemies = Self::build_enemies(&self.level, &self.met);
                 self.returning.clear();
@@ -1752,6 +1757,10 @@ impl GameApp for JourneyGame {
                     self.player.grapple_is_enemy_target = false;
                     self.player.entity.velocity = self.player.grapple_launch_dir * 80.0;
                     self.player.state = crate::player::PlayerState::Fall;
+                    if self.enemies[idx].hang.is_some() {
+                        let back = -self.player.grapple_launch_dir.x.signum();
+                        self.player.kick_off(back);
+                    }
                     self.player.enter_hitstop(config::scale_ticks(
                         config::HITSTOP_KILL_TICKS,
                         fixed_time.tick_rate(),
@@ -1941,29 +1950,23 @@ impl GameApp for JourneyGame {
         if let Some(h) = &mut self.hangings {
             h.step(ctx.delta_time, config::GRAVITY, self.art_time);
         }
-        //? The bells she hooks swing on their chains: in the draught, as she goes by, and under
-        //? her weight.
-        self.hang_bells();
+        //? What she hooks swings on its chain: in the draught, as she goes by, and under her
+        //? weight.
         let her = self.player.position();
-        let her_vel = self.player.entity.velocity;
         let held = self.player.grapple_bell.filter(|_| {
             matches!(
                 self.player.state,
                 player::PlayerState::GrapplePull | player::PlayerState::Swing
             )
         });
-        for (i, bell) in self.anchor_bells.iter_mut().enumerate() {
-            let draught = (self.art_time * 0.7 + i as f32 * 2.3).sin() * 22.0;
-            let mut rope = None;
-            if held == Some(i) {
-                let hands = her - engine::Vec2::new(0.0, 8.0);
-                rope = Some(hands - bell.lip());
-                bell.knock(self.player.tug);
-            } else if (bell.centre() - her).length() < 26.0 && her_vel.length() > 60.0 {
-                bell.knock(engine::Vec2::new(her_vel.x * 0.04, 0.0));
-            }
-            bell.step(ctx.delta_time, draught, rope);
-        }
+        let hands = her - engine::Vec2::new(0.0, 8.0);
+        self.rigging.step(
+            &self.level,
+            ctx.delta_time,
+            self.art_time,
+            held.map(|i| (i, self.player.tug, hands)),
+            Some((her, self.player.entity.velocity)),
+        );
 
         for e in bell_events {
             match e {
@@ -2049,7 +2052,14 @@ impl GameApp for JourneyGame {
                 } else {
                     -1.0
                 };
-                entity::apply_knockback(&mut self.player.entity, event.recoil, recoil_dir);
+                let on_rope = self.player.state == player::PlayerState::Swing;
+                if on_rope {
+                    //* She swings on.
+                } else if enemy.hang.is_some() {
+                    self.player.kick_off(-recoil_dir);
+                } else {
+                    entity::apply_knockback(&mut self.player.entity, event.recoil, recoil_dir);
+                }
                 self.clock.hitstop(event.freeze_frames);
                 if self.menus.settings.shake {
                     ctx.trigger_shake(event.shake_intensity, 0.15);
@@ -2163,8 +2173,13 @@ impl GameApp for JourneyGame {
         });
         for source in home {
             if let Some(enemy) = source.resolve_mut(&mut self.enemies) {
-                log::debug!("drop back at the caster");
-                enemy.on_parried();
+                let result = enemy.on_parried();
+                log::debug!(
+                    "PLAY {} drop back at {:?}: {:?}",
+                    self.clock.beat.tick(),
+                    enemy.enemy_type,
+                    result
+                );
                 self.pending_game_audio.push(AudioEvent::Strike);
                 self.pending_game_audio
                     .push(AudioEvent::ParryNote(enemy.strike_note.saturating_sub(3)));
@@ -2763,10 +2778,10 @@ impl GameApp for JourneyGame {
                 &self.font,
                 engine::Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y),
                 engine::Vec2::new(ctx.screen_width, ctx.screen_height),
-                if self.level.floor == Some(1) {
-                    "THE HALL WARDEN"
-                } else {
-                    "THE TOWER WARDEN"
+                match self.level.floor {
+                    Some(1) => "THE HALL WARDEN",
+                    Some(2) => "THE SHAFT WARDEN",
+                    _ => "THE TOWER WARDEN",
                 },
                 enemy::WARDEN_BLOWS.saturating_sub(w.cracks),
                 enemy::WARDEN_BLOWS,
@@ -2881,7 +2896,7 @@ impl GameApp for JourneyGame {
                     camera: engine::Vec2::new(cam_left, cam_top),
                     screen: engine::Vec2::new(ctx.screen_width, ctx.screen_height),
                     top: self.level.top,
-                    bells: &self.anchor_bells,
+                    bells: &self.rigging.bells,
                     target: self
                         .player
                         .grapple_bell
@@ -2901,6 +2916,15 @@ impl GameApp for JourneyGame {
                     embers: self.ember_depth,
                 },
             );
+            for pair in &self.rigging.pairs {
+                let (x, y) = (pair.middle.x, pair.axle);
+                if (x - cam_left - ctx.screen_width / 2.0).abs() < ctx.screen_width
+                    && y > cam_top - 60.0
+                    && y < cam_bottom + 60.0
+                {
+                    art::wheels::draw(ctx, pair, y - rigging::WHEEL - 10.0);
+                }
+            }
             for h in &self.hammers {
                 let gap = 60.0;
                 if h.foot.x > cam_left - gap
@@ -2972,7 +2996,7 @@ impl GameApp for JourneyGame {
             if let Some(bell) = self
                 .player
                 .grapple_bell
-                .and_then(|i| self.anchor_bells.get(i))
+                .and_then(|i| self.rigging.bells.get(i))
                 .filter(|_| look.grapple_target.is_some())
             {
                 look.grapple_target = Some(bell.lip());

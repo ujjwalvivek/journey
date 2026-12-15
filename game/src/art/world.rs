@@ -10,7 +10,7 @@ use super::canvas::{Canvas, Rgb, add, fbm, hash, mix, rand01, rgb, scale, value_
  *?  Props (bells at grapple anchors, checkpoint bells, the exit) and particles
  *?  are drawn per frame on top. Palette and rules: docs/steps/03-world.md.
  *--------------------------------------------------------------------------------**/
-use super::hall;
+use super::{hall, shafts};
 use crate::anchor_bell::AnchorBell;
 use crate::input::JourneyAction;
 use crate::ldtk::{LdtkLevel, Material};
@@ -41,10 +41,18 @@ const SHAFT_LIGHT: Rgb = rgb(255, 178, 122);
 //? The tuner's colour (CAST.md); used for the grapple highlight.
 pub const TUNER_BLUE: [f32; 3] = [0.62, 0.80, 1.0];
 
+//? Which back wall a floor has.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Place {
+    Tower,
+    Hall,
+    Shafts,
+}
+
 //? The colours a floor's stone and light come in.
 #[derive(Clone, Copy)]
 struct Tone {
-    hall: bool,
+    place: Place,
     stone: Rgb,
     mortar: Rgb,
     brick: Rgb,
@@ -58,7 +66,7 @@ struct Tone {
 }
 
 const TOWER: Tone = Tone {
-    hall: false,
+    place: Place::Tower,
     stone: STONE,
     mortar: MORTAR,
     brick: BRICK,
@@ -69,7 +77,7 @@ const TOWER: Tone = Tone {
 };
 //? Floor 2: lamplight on limestone gone yellow with smoke.
 const HALL: Tone = Tone {
-    hall: true,
+    place: Place::Hall,
     stone: rgb(98, 86, 64),
     mortar: rgb(42, 35, 26),
     brick: rgb(108, 66, 44),
@@ -79,9 +87,22 @@ const HALL: Tone = Tone {
     below_k: 0.16,
 };
 
+//? Floor 3: raw rock the grey of cold ash, and the only light is fire from underneath.
+const SHAFTS: Tone = Tone {
+    place: Place::Shafts,
+    stone: rgb(88, 84, 92),
+    mortar: rgb(22, 20, 25),
+    brick: rgb(70, 62, 68),
+    rim: rgb(198, 190, 188),
+    air: rgb(20, 17, 22),
+    below: rgb(255, 88, 34),
+    below_k: 0.22,
+};
+
 fn tone_of(level: &LdtkLevel) -> &'static Tone {
     match level.identifier.as_str() {
         "Floor2_TuningHall" => &HALL,
+        "Floor3_ChainShafts" | "Test_Hammers" | "Test_Rigger" => &SHAFTS,
         _ => &TOWER,
     }
 }
@@ -108,6 +129,9 @@ struct Atlas {
     texture: usize,
     //? A bell under its yoke, to be drawn turned.
     bell: Canvas,
+    //? The same small pictures again, dark, for what hangs behind the floors. Pictures from
+    //? one texture are drawn together, so these need their own to stay behind.
+    behind: usize,
 }
 //? Where the bell's middle is in that picture.
 const BELL_MIDDLE: Vec2 = Vec2::new(BELL.w / 2.0, YOKE.h - 2.0 + BELL.h / 2.0);
@@ -153,6 +177,9 @@ pub struct WorldArt {
     chain_tops: Vec<(Vec2, f32)>,
     //* Checkpoint shrines: centre x and the floor's y, in level pixels.
     shrines: Vec<Vec2>,
+    shafts: bool,
+    //* The tops of molten pools: left, right and height, in level pixels.
+    pools: Vec<(f32, f32, f32)>,
 }
 
 //? What the frame needs from the game to draw props.
@@ -185,6 +212,8 @@ pub struct Painted {
     level_h: f32,
     chain_tops: Vec<(Vec2, f32)>,
     shrines: Vec<Vec2>,
+    shafts: bool,
+    pools: Vec<(f32, f32, f32)>,
 }
 
 impl Painted {
@@ -202,14 +231,20 @@ impl Painted {
 
         let (fw, fh) = layer_size(FAR_PARALLAX);
         let (bw, bh) = layer_size(BACK_PARALLAX);
-        let (far, (back, light)) = if tone_of(level).hall {
-            (
+        let dark = || Canvas::new(1, 1);
+        let (far, (back, light)) = match tone_of(level).place {
+            Place::Hall => (
                 hall::paint_far(fw, fh, seed),
-                (hall::paint_back(bw, bh, seed), Canvas::new(1, 1)),
-            )
-        } else {
-            let windows = window_rects(bw, bh);
-            (paint_far(fw, fh, seed), paint_back(bw, bh, &windows, seed))
+                (hall::paint_back(bw, bh, seed), dark()),
+            ),
+            Place::Shafts => (
+                shafts::paint_far(fw, fh, seed),
+                (shafts::paint_back(bw, bh, seed), dark()),
+            ),
+            Place::Tower => {
+                let windows = window_rects(bw, bh);
+                (paint_far(fw, fh, seed), paint_back(bw, bh, &windows, seed))
+            }
         };
         let play = paint_play(level, seed);
 
@@ -238,6 +273,8 @@ impl Painted {
             level_h,
             chain_tops,
             shrines,
+            shafts: tone_of(level).place == Place::Shafts,
+            pools: pools(level),
         }
     }
 }
@@ -245,9 +282,18 @@ impl Painted {
 impl WorldArt {
     //? Queue a painted floor's textures.
     pub fn upload(p: Painted, ctx: &mut Context<JourneyAction>) -> Self {
+        let mut dark = p.props.px.clone();
+        for px in dark.as_chunks_mut::<4>().0 {
+            for (v, k) in px.iter_mut().zip([0.17, 0.14, 0.16]) {
+                *v = (f32::from(*v) * k) as u8;
+            }
+        }
+        let far = upload(p.far, FAR_PARALLAX, false, "world far", ctx);
+        let back = upload(p.back, BACK_PARALLAX, false, "world back", ctx);
+        let behind = ctx.create_texture_rgba(p.props.w, p.props.h, dark, "world behind");
         let layers = vec![
-            upload(p.far, FAR_PARALLAX, false, "world far", ctx),
-            upload(p.back, BACK_PARALLAX, false, "world back", ctx),
+            far,
+            back,
             upload(p.play, 1.0, false, "world play", ctx),
             upload(p.light, BACK_PARALLAX, true, "world light", ctx),
         ];
@@ -268,11 +314,17 @@ impl WorldArt {
         let texture = ctx.create_texture_rgba(p.props.w, p.props.h, p.props.px, "world props");
         Self {
             layers,
-            atlas: Atlas { texture, bell },
+            atlas: Atlas {
+                texture,
+                bell,
+                behind,
+            },
             level_w: p.level_w,
             level_h: p.level_h,
             chain_tops: p.chain_tops,
             shrines: p.shrines,
+            shafts: p.shafts,
+            pools: p.pools,
         }
     }
 
@@ -287,7 +339,11 @@ impl WorldArt {
 
     pub fn draw(&self, ctx: &mut Context<JourneyAction>, s: &DrawState) {
         let rel = Vec2::new(s.camera.x, s.camera.y - s.top);
-        for layer in &self.layers {
+        for (n, layer) in self.layers.iter().enumerate() {
+            //* Between the back wall and the floors she walks.
+            if n == 2 && self.shafts {
+                self.draw_going_down(ctx, s);
+            }
             //? A layer with parallax f is drawn at camera * (1 - f), so it scrolls f times as fast.
             let origin = Vec2::new(
                 rel.x * (1.0 - layer.parallax),
@@ -328,6 +384,7 @@ impl WorldArt {
             }
         }
         self.draw_props(ctx, s);
+        self.draw_pools(ctx, s);
         self.draw_particles(ctx, s);
     }
 
@@ -359,6 +416,176 @@ impl WorldArt {
             false,
             self.atlas.texture,
         );
+    }
+
+    //? The stolen bells, going down the shafts behind her on endless chains.
+    fn draw_going_down(&self, ctx: &mut Context<JourneyAction>, s: &DrawState) {
+        const APART: f32 = 372.0;
+        const GAP: f32 = 168.0;
+        const SPEED: f32 = 15.0;
+        let f = 1.0 - BACK_PARALLAX;
+        let off = Vec2::new(s.camera.x * f, s.top + (s.camera.y - s.top) * f);
+        let first = ((s.camera.x - off.x - 40.0) / APART).floor() as i32;
+        let picture = |ctx: &mut Context<JourneyAction>, at: Vec2, rect: Rect| {
+            ctx.draw_sprite_from_sheet_layer(
+                RenderLayer::Background,
+                at.round(),
+                Vec2::new(rect.w, rect.h),
+                [1.0; 4],
+                rect,
+                false,
+                self.atlas.behind,
+            );
+        };
+        for i in first..=first + (s.screen.x / APART) as i32 + 2 {
+            let x = off.x + (i as f32 + 0.28 + 0.3 * rand01(i, 3, 61)) * APART;
+            if i < 0 || x > s.camera.x + s.screen.x + 30.0 {
+                continue;
+            }
+            let run = off.y + s.time * SPEED + rand01(i, 1, 61) * GAP;
+            let links = (run - s.camera.y).rem_euclid(CHAIN.h);
+            let mut y = s.camera.y + links - CHAIN.h;
+            while y < s.camera.y + s.screen.y {
+                picture(ctx, Vec2::new(x - CHAIN.w * 0.5, y), CHAIN);
+                y += CHAIN.h;
+            }
+            let mut y = s.camera.y + (run - s.camera.y).rem_euclid(GAP) - GAP;
+            while y < s.camera.y + s.screen.y {
+                let at = Vec2::new(x - BELL.w * 0.5, y);
+                let yoke = Vec2::new(x - YOKE.w * 0.5, y - YOKE.h + 2.0);
+                picture(ctx, yoke, YOKE);
+                picture(ctx, at, BELL);
+                y += GAP;
+            }
+        }
+    }
+
+    //? The molten metal's surface, alive: it heaves in lumps a pixel or two at a time, slag
+    //? rides on it in plates, and bubbles swell up, burst and throw beads.
+    fn draw_pools(&self, ctx: &mut Context<JourneyAction>, s: &DrawState) {
+        const STEP: f32 = 2.0;
+        //* A bubble's place along the pool, and how long one takes from start to start.
+        const ROOM: f32 = 34.0;
+        for &(left, right, y) in &self.pools {
+            let y = (s.top + y).round();
+            if y < s.camera.y - 20.0 || y > s.camera.y + s.screen.y + 120.0 {
+                continue;
+            }
+            let from = left.max((s.camera.x / STEP).floor() * STEP - 16.0);
+            let to = right.min(s.camera.x + s.screen.x + 16.0);
+            if to <= from {
+                continue;
+            }
+            //? The bubbles in reach: middle, how far up, how wide.
+            let first = ((from - left) / ROOM).floor() as i32 - 1;
+            let last = ((to - left) / ROOM).ceil() as i32 + 1;
+            let place = y as i32;
+            let bubbles: Vec<(f32, f32, f32, i32)> = (first..=last)
+                .map(|k| {
+                    let takes = 2.2 + 3.4 * rand01(k, place, 301);
+                    let clock = s.time / takes + rand01(k, place, 302);
+                    let round = clock.floor() as i32;
+                    let x = left + (k as f32 + 0.1 + 0.8 * rand01(k, round, 303)) * ROOM;
+                    let big = 4.0 + 7.0 * rand01(k, round, 304).powi(2);
+                    (x, clock.fract(), big, k * 97 + round)
+                })
+                .filter(|b| b.0 > left + 8.0 && b.0 < right - 8.0)
+                .collect();
+            let lump = |x: f32| {
+                let t = s.time;
+                let slow = value_noise(x * 0.035 + t * 0.22, t * 0.31, 41) - 0.5;
+                let quick = value_noise(x * 0.16 - t * 0.35, t * 0.8, 42) - 0.5;
+                let mut up = slow * 11.0 + quick * 5.0;
+                for &(bx, part, big, _) in &bubbles {
+                    let d = (x - bx).abs();
+                    if part < 0.72 {
+                        //* Swelling: a dome that gets rounder as it grows.
+                        let r = big * (part / 0.72).powf(0.7);
+                        if d < r {
+                            up += (r * r - d * d).sqrt() * 1.15;
+                        }
+                    } else if part < 0.86 {
+                        //* Burst: a dent with a raised lip.
+                        let t = (part - 0.72) / 0.14;
+                        let lip = (d - big * 0.9).abs();
+                        if d < big * 0.7 {
+                            up -= 4.0 * (1.0 - t);
+                        } else if lip < 2.5 {
+                            up += 3.5 * (1.0 - t);
+                        }
+                    }
+                }
+                up.round()
+            };
+            let rect =
+                |ctx: &mut Context<JourneyAction>, x: f32, y: f32, w: f32, h: f32, c: Rgb| {
+                    let col = super::canvas::linear(c, 1.0);
+                    ctx.draw_rect_layer(RenderLayer::World, Vec2::new(x, y), Vec2::new(w, h), col);
+                };
+            let mut x = from;
+            while x < to {
+                let up = lump(x);
+                let top = y + 5.0 - up;
+                let heat = fbm(x * 0.05 + s.time * 0.12, s.time * 0.2, 51, 2);
+                //* Plates of slag, drifting.
+                let slag = value_noise(x * 0.07 - s.time * 0.16, 3.0 + s.time * 0.05, 52) > 0.66;
+                let deep = y + 18.0 - top;
+                let body = mix(rgb(198, 58, 14), rgb(255, 146, 44), heat);
+                rect(ctx, x, top, STEP, deep, body);
+                if slag {
+                    rect(ctx, x, top, STEP, 3.0, rgb(58, 24, 22));
+                    rect(ctx, x, top + 3.0, STEP, 1.0, rgb(150, 44, 16));
+                } else {
+                    rect(ctx, x, top, STEP, 1.0, rgb(255, 244, 190));
+                    rect(ctx, x, top + 1.0, STEP, 2.0, rgb(255, 204, 96));
+                    rect(
+                        ctx,
+                        x,
+                        top + 3.0,
+                        STEP,
+                        2.0,
+                        mix(body, rgb(255, 170, 60), 0.6),
+                    );
+                }
+                x += STEP;
+            }
+            for &(bx, part, big, n) in &bubbles {
+                if (0.2..0.72).contains(&part) && big > 6.0 {
+                    //* A glint on the dome.
+                    let r = big * (part / 0.72).powf(0.7);
+                    let top = y + 5.0 - lump(bx);
+                    rect(
+                        ctx,
+                        (bx - r * 0.45).round(),
+                        top + r * 0.35,
+                        2.0,
+                        2.0,
+                        rgb(255, 250, 220),
+                    );
+                } else if part >= 0.72 {
+                    let t = (part - 0.72) * 4.0;
+                    for k in 0..7 {
+                        let side = (k as f32 - 3.0) / 3.0;
+                        let up = (26.0 + 22.0 * rand01(n, k, 305)) * t - 62.0 * t * t;
+                        if up > 0.0 {
+                            let p = Vec2::new(bx + side * big * (0.6 + 2.2 * t), y - up).round();
+                            rect(ctx, p.x, p.y, 2.0, 2.0, rgb(255, 190, 84));
+                        }
+                    }
+                }
+            }
+            //? Its light on the air, thinning upward.
+            let breathe = 0.85 + 0.15 * (s.time * 1.1 + left).sin();
+            for k in 0..26 {
+                let a = 0.26 * (1.0 - k as f32 / 26.0).powi(3) * breathe;
+                ctx.draw_rect_additive_layer(
+                    RenderLayer::Effects,
+                    Vec2::new(from, y - (k + 1) as f32 * 5.0 + 4.0),
+                    Vec2::new(to - from, 5.0),
+                    [1.0, 0.30, 0.07, a],
+                );
+            }
+        }
     }
 
     //? The bell turned by `angle` (its mouth to the right, positive): each pixel looked up in
@@ -403,8 +630,7 @@ impl WorldArt {
         for (i, bell) in s.bells.iter().enumerate() {
             let t = bell.turned();
             let centre = bell.centre();
-            let seen = !bell.gone
-                && centre.x > s.camera.x - 80.0
+            let seen = centre.x > s.camera.x - 80.0
                 && centre.x < s.camera.x + s.screen.x + 80.0
                 && bell.bolt.y < s.camera.y + s.screen.y
                 && centre.y > s.camera.y - 40.0;
@@ -1485,7 +1711,7 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
                     paint_solid_cell(&mut c, level, cx, cy, m, s)
                 }
                 Some(Material::Timber) => paint_timber_cell(&mut c, level, cx, cy, s),
-                Some(Material::Molten) => paint_molten_cell(&mut c, cx, cy, s),
+                Some(Material::Molten) => paint_molten_cell(&mut c, level, cx, cy, s),
                 None => {
                     if opaque(level, cx, cy + 1) {
                         paint_debris(&mut c, cx, cy, s, tone);
@@ -1541,7 +1767,7 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
             _ => {}
         }
     }
-    if tone.hall {
+    if tone.place == Place::Hall {
         for cy in 1..level.rows as i32 {
             for cx in 0..level.cols as i32 {
                 if material(level, cx, cy) == Some(Material::Bronze) && !opaque(level, cx, cy - 1) {
@@ -1701,6 +1927,7 @@ fn paint_solid_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, m: Mate
             let mut col = match m {
                 Material::Brick => brick_pattern(x, y, s, tone),
                 Material::Bronze => bronze_pattern(x, y, s),
+                _ if tone.place == Place::Shafts => shafts::rock(x, y, s, tone.stone, tone.mortar),
                 _ => stone_pattern(x, y, s, tone),
             };
             //? Deeper inside a mass is darker.
@@ -1718,6 +1945,15 @@ fn paint_solid_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, m: Mate
                 _ => {}
             }
             match e_down.min(99) {
+                //* Lit from below: the shafts' undersides burn where others go dark.
+                d @ 0..=5 if tone.place == Place::Shafts => {
+                    //* And the deeper, the hotter.
+                    let deep = y as f32 / (level.rows as i32 * TILE) as f32;
+                    let fire = ((deep - 0.06) * 2.2).clamp(0.0, 1.0);
+                    let dark = scale(col, 0.45 + 0.1 * d as f32);
+                    let lit = mix(col, scale(tone.below, 0.85), 0.62 - 0.11 * d as f32);
+                    col = mix(dark, lit, fire);
+                }
                 0 => col = scale(col, 0.42),
                 1 => col = scale(col, 0.68),
                 _ => {}
@@ -1776,15 +2012,54 @@ fn paint_timber_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, s: u32
     }
 }
 
-fn paint_molten_cell(c: &mut Canvas, cx: i32, cy: i32, s: u32) {
+fn paint_molten_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, s: u32) {
+    let skin = material(level, cx, cy - 1) != Some(Material::Molten);
     for ly in 0..TILE {
         for lx in 0..TILE {
             let x = cx * TILE + lx;
             let y = cy * TILE + ly;
-            let n = fbm(x as f32 * 0.15, y as f32 * 0.15, s, 3);
-            c.set(x, y, mix(MOLTEN, rgb(255, 228, 140), n * 0.8), 1.0);
+            let n = fbm(x as f32 * 0.07, y as f32 * 0.16, s, 4);
+            let mut col = mix(
+                rgb(214, 74, 16),
+                rgb(255, 176, 64),
+                (n * 1.6 - 0.3).clamp(0.0, 1.0),
+            );
+            //* Slag floats on it in dark plates.
+            if fbm(x as f32 * 0.11 + 40.0, y as f32 * 0.3, s + 6, 3) > 0.62 {
+                col = scale(col, 0.42);
+            }
+            //* The live surface is drawn over the top of it.
+            if skin && ly < 12 {
+                continue;
+            }
+            c.set(x, y, col, 1.0);
         }
     }
+}
+
+//? Runs of molten cells open to the air: left, right and the height of the skin.
+fn pools(level: &LdtkLevel) -> Vec<(f32, f32, f32)> {
+    let open = |cx: i32, cy: i32| {
+        material(level, cx, cy) == Some(Material::Molten)
+            && material(level, cx, cy - 1) != Some(Material::Molten)
+    };
+    let mut out = Vec::new();
+    for cy in 1..level.rows as i32 {
+        let mut cx = 0;
+        while cx < level.cols as i32 {
+            if !open(cx, cy) {
+                cx += 1;
+                continue;
+            }
+            let from = cx;
+            while cx < level.cols as i32 && open(cx, cy) {
+                cx += 1;
+            }
+            let t = TILE as f32;
+            out.push((from as f32 * t, cx as f32 * t, cy as f32 * t + 2.0));
+        }
+    }
+    out
 }
 
 //? Rubble and the odd bronze shard on top of solid ground.
@@ -2057,6 +2332,25 @@ impl WorldArt {
                 c.set(6, 12, lit, 1.0);
                 //? A glint where the light catches the bend.
                 c.set(11, 18, scale(SKY_RIM, 1.1), 1.0);
+            }
+            crate::player::Move::Swing => {
+                //? The long cape, folded over a bar: indigo, its pale hem hanging in points.
+                line(&mut c, v(3.0, 4.0), v(21.0, 4.0), 1.6, mid);
+                line(&mut c, v(3.0, 3.4), v(21.0, 3.4), 0.7, lit);
+                let cloth = rgb(48, 70, 136);
+                for x in 5..20 {
+                    let fold = ((x as f32) * 1.15).sin();
+                    let long = 18 + ((x as f32 * 0.9).cos() * 1.6) as i32;
+                    for y in 4..long {
+                        let k = 0.85 + 0.35 * fold - 0.012 * y as f32;
+                        c.set(x, y, scale(cloth, k), 1.0);
+                    }
+                    c.set(x, long, rgb(150, 182, 236), 1.0);
+                    c.set(x, long - 1, rgb(112, 146, 210), 1.0);
+                }
+                //* Its clasp, bronze.
+                disc(&mut c, v(12.0, 5.0), 1.7, BRONZE_HI);
+                c.set(11, 4, BRONZE_EDGE, 1.0);
             }
             crate::player::Move::Dash => {
                 //? A pair of greaves side by side, the far one in shade: knee cop, shin plate

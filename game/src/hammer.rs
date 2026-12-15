@@ -13,9 +13,11 @@ pub const HEAD: Vec2 = Vec2::new(46.0, 40.0);
 const LIES: u64 = 16;
 const HANGS: u64 = 10;
 pub const SHUDDERS: u64 = 26;
-const FALLS: u64 = 13;
+const FALLS: u64 = 18;
+//? The highest the face of one goes over its plate.
+const HIGHEST: f32 = 224.0;
 //? Teeth on the ratchet that hauls it: it goes up in this many pulls.
-const PULLS: f32 = 7.0;
+const PULLS: f32 = 10.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
@@ -50,7 +52,7 @@ impl Hammer {
         Self {
             foot,
             ceiling,
-            lift: room.clamp(24.0, 128.0),
+            lift: room.clamp(24.0, HIGHEST),
             turn,
             face: foot.y,
             before: foot.y,

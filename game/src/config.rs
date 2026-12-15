@@ -85,6 +85,7 @@ pub const FLING_LIFT: f32 = 170.0;
 pub const FLING_DRAG: f32 = 90.0;
 pub const FLING_BRAKE: f32 = 1500.0;
 
+pub const KICK_OFF: engine::Vec2 = engine::Vec2::new(250.0, 470.0);
 //? Off a staggered Bearer, straight up: about eleven cells, past a gallery a jump can't reach.
 pub const BEARER_LAUNCH: f32 = 49.0 * PIXELS_PER_UNIT;
 

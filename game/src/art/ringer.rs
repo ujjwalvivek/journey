@@ -38,11 +38,11 @@ const TUNER_BLUE: [f32; 3] = [0.62, 0.80, 1.0];
 const CANVAS: u32 = 104;
 pub(super) const ORIGIN: Vec2 = Vec2::new(52.0, 90.0);
 //? The Warden's colours.
-const PLATE: Rgb = rgb(70, 70, 82);
-const PLATE_HI: Rgb = rgb(132, 132, 148);
-const PLATE_DARK: Rgb = rgb(38, 38, 46);
-const CLOAK: Rgb = rgb(84, 30, 28);
-const CLOAK_DARK: Rgb = rgb(50, 18, 18);
+pub(super) const PLATE: Rgb = rgb(70, 70, 82);
+pub(super) const PLATE_HI: Rgb = rgb(132, 132, 148);
+pub(super) const PLATE_DARK: Rgb = rgb(38, 38, 46);
+pub(super) const CLOAK: Rgb = rgb(84, 30, 28);
+pub(super) const CLOAK_DARK: Rgb = rgb(50, 18, 18);
 //? The tell heats its outline toward this.
 const TELL: Rgb = rgb(255, 150, 60);
 const HIP_Y: f32 = -13.0;
@@ -88,7 +88,7 @@ pub struct Look {
 impl Look {
     pub fn from_enemy(enemy: &Enemy, move_db: &MoveDatabase, targeted: bool) -> Self {
         let windup_t = match enemy.state {
-            EnemyState::MeleeWindup { timer } => {
+            EnemyState::MeleeWindup { timer } | EnemyState::Aim { timer } => {
                 1.0 - timer as f32 / enemy.windup_total.max(1) as f32
             }
             _ => 0.0,
@@ -619,6 +619,7 @@ pub fn picture(look: &Look, time: f32) -> Canvas {
         EnemyType::Caster => workers::caster(&mut c, look, time),
         EnemyType::Bearer => workers::bearer(&mut c, look, time),
         EnemyType::Rigger => workers::rigger(&mut c, look, time),
+        EnemyType::Warden if look.hang.is_some() => workers::shaft_warden(&mut c, look, time),
         _ => rasterise(&mut c, &pose(look, time), look),
     };
     outline(&mut c);
@@ -627,6 +628,13 @@ pub fn picture(look: &Look, time: f32) -> Canvas {
 
 //? The Caster's pot and a full ladle light the air round them: where, how wide, how strong.
 pub fn lights(look: &Look, time: f32) -> Vec<(Vec2, f32, f32)> {
+    if look.warden && look.hang.is_some() && matches!(look.state, EnemyState::Aim { .. }) {
+        //* Fire in its bell, and more of it by the moment.
+        let side = if look.facing_right { 1.0 } else { -1.0 };
+        let bell = workers::shaft_warden(&mut Canvas::new(1, 1), look, time) - ORIGIN;
+        let at = look.pos + Vec2::new(bell.x * side, 16.0 + bell.y);
+        return vec![(at, 18.0 + 26.0 * look.windup_t, 0.35 + 0.5 * look.windup_t)];
+    }
     if look.kind != EnemyType::Caster || look.state == EnemyState::Dead {
         return Vec::new();
     }
@@ -649,12 +657,23 @@ fn draw_chain(ctx: &mut Context<JourneyAction>, look: &Look) {
     };
     let along = Vec2::new(angle.sin(), angle.cos());
     let side = Vec2::new(along.y, -along.x);
-    let length = (len - workers::RIGGER_HAND).max(0.0) as i32;
+    let hand = if look.warden {
+        workers::WARDEN_HAND
+    } else {
+        workers::RIGGER_HAND
+    };
+    let length = (len - hand).max(0.0) as i32;
     for i in 0..length {
         let p = bolt + along * i as f32;
         //* Links face-on and edge-on by turns.
         let (wide, lit) = (i % 8 < 5, if i % 8 < 5 { 1.5 } else { 2.0 });
-        let spots: &[f32] = if wide { &[-1.0, 1.0] } else { &[0.0] };
+        //* A Warden's chain is twice the iron.
+        let spots: &[f32] = match (wide, look.warden) {
+            (true, false) => &[-1.0, 1.0],
+            (false, false) => &[0.0],
+            (true, true) => &[-2.0, -1.0, 1.0, 2.0],
+            (false, true) => &[-1.0, 0.0, 1.0],
+        };
         for s in spots {
             ctx.draw_rect_layer(
                 RenderLayer::World,
@@ -675,6 +694,10 @@ pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
         EnemyType::Rigger => {
             draw_chain(ctx, look);
             workers::rigger(&mut c, look, time)
+        }
+        EnemyType::Warden if look.hang.is_some() => {
+            draw_chain(ctx, look);
+            workers::shaft_warden(&mut c, look, time)
         }
         _ => rasterise(&mut c, &p, look),
     };
@@ -699,7 +722,7 @@ pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
     }
 
     let heat = match look.state {
-        EnemyState::MeleeWindup { .. } => 0.35 + 0.65 * look.windup_t,
+        EnemyState::MeleeWindup { .. } | EnemyState::Aim { .. } => 0.35 + 0.65 * look.windup_t,
         _ => 0.0,
     };
     let flash = match look.state {

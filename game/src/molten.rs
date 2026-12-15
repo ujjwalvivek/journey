@@ -12,6 +12,12 @@ use engine::{AABB, Context, RenderLayer, Vec2};
 
 const GRAVITY: f32 = 420.0;
 const SIZE: f32 = 6.0;
+const BIG: f32 = 17.0;
+//? What a big one bursts into, and how fast they fly.
+const PIECES: [f32; 4] = [-105.0, -48.0, 52.0, 110.0];
+const PIECE_UP: f32 = 150.0;
+//? A big one sent back goes straight for who threw it, wherever it has swung to.
+const HOMING: f32 = 430.0;
 const DT: f32 = 1.0 / 60.0;
 //? Back along its arc at this many times the speed.
 const RETURN: u32 = 2;
@@ -31,6 +37,8 @@ pub struct Drop {
     age: u16,
     trail: [Vec2; TRAIL],
     alive: bool,
+    //? The shafts' Warden's: a ball as big as her head that bursts where it lands.
+    pub big: bool,
 }
 
 struct Splash {
@@ -46,7 +54,7 @@ pub struct Molten {
 
 impl Drop {
     fn body(&self) -> AABB {
-        AABB::new(self.pos, Vec2::splat(SIZE))
+        AABB::new(self.pos, Vec2::splat(if self.big { BIG } else { SIZE }))
     }
 
     //? One tick of flight. Run backwards it goes through exactly the same points.
@@ -70,12 +78,14 @@ impl Molten {
             age: 0,
             trail: [t.from; TRAIL],
             alive: true,
+            big: t.big,
         });
     }
 
     //? Move everything. Returns the places where drops splashed this tick.
     pub fn update(&mut self, solids: &[AABB]) -> Vec<Vec2> {
         let mut hit = Vec::new();
+        let mut pieces = Vec::new();
         for d in &mut self.drops {
             d.trail.rotate_right(1);
             d.trail[0] = d.pos;
@@ -87,11 +97,27 @@ impl Molten {
             if !d.returned && solids.iter().any(|s| s.check_collision(&d.body())) {
                 d.alive = false;
                 hit.push(d.pos);
+                if d.big {
+                    //* Off whatever it hit, up and out.
+                    let from = d.pos - d.vel * DT * 2.0;
+                    for (k, side) in PIECES.into_iter().enumerate() {
+                        pieces.push(Drop {
+                            pos: from,
+                            vel: Vec2::new(side, -PIECE_UP - 24.0 * (k % 2) as f32),
+                            age: 0,
+                            trail: [from; TRAIL],
+                            big: false,
+                            alive: true,
+                            ..d.clone()
+                        });
+                    }
+                }
             } else if d.age > LIFE {
                 d.alive = false;
             }
         }
         self.drops.retain(|d| d.alive);
+        self.drops.extend(pieces);
         self.cool();
         for at in &hit {
             self.splash(*at);
@@ -142,6 +168,13 @@ impl Molten {
     //? Returned drops back at the ladle they left: who each came from. `place` gives where
     //? that worker is, if it still stands.
     pub fn home(&mut self, place: impl Fn(EnemyHandle) -> Option<Vec2>) -> Vec<EnemyHandle> {
+        for d in self.drops.iter_mut().filter(|d| d.returned && d.big) {
+            if let Some(p) = place(d.source) {
+                //* It is moved here, not by its arc: undo the fall it would take.
+                let to = (p - d.pos).normalize_or(Vec2::NEG_Y);
+                d.vel = to * HOMING / RETURN as f32;
+            }
+        }
         let mut back = Vec::new();
         let mut splashes = Vec::new();
         self.drops.retain(|d| {
@@ -168,7 +201,7 @@ impl Molten {
             //? A string of cooling beads behind it, white hot at the front.
             for (i, p) in d.trail.iter().enumerate().rev() {
                 let t = 1.0 - i as f32 / TRAIL as f32;
-                let s = (1.0 + 3.0 * t).round();
+                let s = ((1.0 + 3.0 * t) * if d.big { 3.2 } else { 1.0 }).round();
                 ctx.draw_rect_additive_layer(
                     RenderLayer::Effects,
                     (*p - Vec2::splat(s / 2.0)).round(),
@@ -178,17 +211,24 @@ impl Molten {
             }
             let c = d.pos.round();
             let wobble = ((time * 40.0).sin() * 0.5).round();
+            let k = if d.big { 3.3 } else { 1.0 };
             for (w, h, col) in [
                 (7.0, 5.0, [0.75, 0.10, 0.01, 1.0]),
                 (5.0, 7.0, [0.75, 0.10, 0.01, 1.0]),
                 (5.0, 5.0, [1.0, 0.32, 0.04, 1.0]),
                 (3.0, 3.0, [1.0, 0.80, 0.38, 1.0]),
             ] {
+                let (w, h): (f32, f32) = (f32::round(w * k), f32::round(h * k));
                 let size = Vec2::new(w + wobble.max(0.0), h);
                 ctx.draw_rect_layer(RenderLayer::Effects, c - Vec2::new(w, h) / 2.0, size, col);
             }
             if let Some(art) = art {
-                art.glow(ctx, c, 20.0, [1.0, 0.36, 0.08, 0.55]);
+                art.glow(
+                    ctx,
+                    c,
+                    if d.big { 58.0 } else { 20.0 },
+                    [1.0, 0.36, 0.08, 0.55],
+                );
             }
         }
         for s in &self.splashes {
@@ -232,6 +272,7 @@ mod tests {
         at: Vec2::new(120.0, 30.0),
         ticks: 50,
         note: 5,
+        big: false,
     };
 
     #[test]
@@ -282,5 +323,31 @@ mod tests {
         let hits: usize = (0..60).map(|_| m.update(&[wall]).len()).sum();
         assert_eq!(hits, 1);
         assert!(m.first().is_none());
+    }
+
+    #[test]
+    fn a_big_one_bursts_and_sent_back_finds_him_wherever_he_is() {
+        let big = Throw { big: true, ..THROW };
+        let mut m = Molten::default();
+        m.throw(big, source());
+        let floor = AABB::new(Vec2::new(120.0, 60.0), Vec2::new(400.0, 30.0));
+        let hits: usize = (0..70).map(|_| m.update(&[floor]).len()).sum();
+        assert!(hits >= 1);
+        assert_eq!(m.drops.iter().filter(|d| !d.big).count(), PIECES.len());
+
+        let mut m = Molten::default();
+        m.throw(big, source());
+        for _ in 0..THROW.ticks {
+            m.update(&[]);
+        }
+        assert!(m.parried(&AABB::new(THROW.at, Vec2::splat(20.0))).is_some());
+        //* He has swung far from where he threw it, and is still swinging.
+        let mut home = false;
+        for t in 0..90 {
+            m.update(&[]);
+            let him = Vec2::new(-60.0 + t as f32 * 2.0, -80.0);
+            home |= !m.home(|_| Some(him)).is_empty();
+        }
+        assert!(home);
     }
 }

@@ -1515,8 +1515,10 @@ mod tests {
         assert_eq!(menus.label(Item::Floor(0)).0, "THE BELL TOWER");
         assert_eq!(menus.label(Item::Floor(1)).0, "THE TUNING HALL");
         //* Not built yet.
-        menus.finished = 2;
         assert_eq!(menus.label(Item::Floor(2)).0, "- - - - -");
+        menus.finished = 3;
+        assert_eq!(menus.label(Item::Floor(2)).0, "THE CHAIN SHAFTS");
+        assert_eq!(menus.label(Item::Floor(3)).0, "- - - - -");
     }
 
     #[test]

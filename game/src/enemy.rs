@@ -235,6 +235,16 @@ const RIGGER_PATIENCE: u16 = 90;
 const RIGGER_TELL: u64 = 22;
 //? Every third pass it turns straight round at the far side: a much shorter stop.
 const RIGGER_TURN: u64 = 14;
+//? After so many passes it stops to throw: the bell comes up out of the fire full, and a
+//? ball of it is on its way. Then a second one, once its own bell is cracked.
+const BALL_EVERY: u8 = 2;
+const BALL_TELL: u16 = 44;
+const BALL_AGAIN: u16 = 34;
+const BALL_FLIGHT: (f32, f32) = (34.0, 56.0);
+//? From a ball landing to the next pass reaching her: time to parry both.
+const AFTER_BALL: u64 = 34;
+//? The stops between the passes of the shafts' Warden, in turn.
+const SWING_GAPS: [u64; 5] = [14, 24, 12, 30, 16];
 const RIGGER_STAGGER_TICKS: u16 = 120;
 const RIGGER_NOTES: [u8; 3] = [6, 4, 5];
 
@@ -245,6 +255,7 @@ pub struct Throw {
     pub at: Vec2,
     pub ticks: u16,
     pub note: u8,
+    pub big: bool,
 }
 
 //? The first 16th note at least `lead` ticks from now. Blows stay in time with the floor's
@@ -329,6 +340,11 @@ pub struct Enemy {
     //? Rigger: the chain it is on.
     pub hang: Option<Hang>,
     lost: u16,
+    //? The shafts' Warden: passes since it last threw, balls still to throw, and ticks until
+    //? the last one thrown comes down.
+    passes: u8,
+    balls: u8,
+    falling: u64,
 }
 
 //? What a parry did to an enemy, for sound and feel.
@@ -382,6 +398,9 @@ impl Enemy {
             rung_for: u16::MAX,
             hang: None,
             lost: 0,
+            passes: 0,
+            balls: 0,
+            falling: 0,
         }
     }
 
@@ -478,6 +497,14 @@ impl Enemy {
             self.death_flash_timer = self.death_flash_timer.saturating_sub(1);
             return None;
         }
+        if self.state == EnemyState::Kneeling
+            && let Some(h) = &mut self.hang
+        {
+            //* Beaten, it hangs there, barely moving.
+            h.dangle(dt, &[]);
+            self.entity.position = h.body();
+            return None;
+        }
         if self.state == EnemyState::Kneeling {
             entity::fixed_update_physics(&mut self.entity, platforms, dt, gravity, max_fall_speed);
             return None;
@@ -488,7 +515,7 @@ impl Enemy {
         self.rang_this_tick = false;
         self.threw = None;
         self.rung_for = self.rung_for.saturating_add(1);
-        if self.enemy_type == EnemyType::Rigger {
+        if self.hang.is_some() {
             self.update_rigger(dt, player_pos, platforms, move_db);
             return None;
         }
@@ -882,6 +909,7 @@ impl Enemy {
                     at: player_pos,
                     ticks: ticks as u16,
                     note: self.strike_note,
+                    big: false,
                 });
                 self.state = EnemyState::Cooldown {
                     timer: CASTER_RECOVERY,
@@ -953,6 +981,14 @@ impl Enemy {
                     EnemyState::Patrol { direction: 1 }
                 };
             }
+            EnemyState::Cooldown { timer } => {
+                h.dangle(dt, &solids);
+                self.state = if timer <= 1 {
+                    EnemyState::Approach
+                } else {
+                    EnemyState::Cooldown { timer: timer - 1 }
+                };
+            }
             //? Pumping itself up, swing by swing, until it tops an arc high enough.
             EnemyState::Approach => {
                 if !sees(&h) || !h.can_reach(player_pos, &solids) {
@@ -964,6 +1000,7 @@ impl Enemy {
                 } else {
                     self.lost = 0;
                     if h.pump(dt, player_pos, &solids) && h.aim(player_pos, &solids) {
+                        self.start_run();
                         self.state = self.rigger_tell(&h, &beat, player_pos, RIGGER_TELL);
                     }
                 }
@@ -979,12 +1016,23 @@ impl Enemy {
             }
             EnemyState::Attacking => {
                 let done = h.swoop(dt);
-                //* Its billhook is out for the fast part of the pass, not at either end.
-                let fast = h.speed.abs() * h.len > 130.0;
+                //* From letting go to coming to rest all of it hits, body and weapon, whichever
+                //* way it is going.
+                let fast = h.speed.abs() * h.len > 25.0;
                 let out = self.entity.combat.phase == CombatPhase::Active;
                 if fast && !out && !done {
                     self.entity.combat.phase = CombatPhase::Active;
                     entity::spawn_hitbox(&mut self.entity, move_db);
+                    let (reach, size) = if self.enemy_type == EnemyType::Warden {
+                        (12.0, Vec2::new(46.0, 34.0))
+                    } else {
+                        (9.0, Vec2::new(34.0, 30.0))
+                    };
+                    self.entity.hitbox_volume = Some(engine::BoxVolume::new(
+                        engine::CollisionLayer::Hitbox,
+                        Vec2::new(reach, 0.0),
+                        size,
+                    ));
                     self.struck_this_tick = true;
                 } else if !fast && out || done {
                     self.entity.combat = Default::default();
@@ -992,13 +1040,62 @@ impl Enemy {
                     entity::despawn_hitbox(&mut self.entity);
                 }
                 if done {
-                    let lead = if self.attacks.is_multiple_of(3) {
+                    //* A Warden comes on without a breath until a run is answered; a Rigger turns short now and
+                    //* then.
+                    let lead = if self.enemy_type == EnemyType::Warden {
+                        //* Only the passes she has answered count toward the run: one that
+                        //* went away from her, or that she dodged, neither helps nor breaks it.
+                        self.phrase_left = self.phrase - self.phrase_parried;
+                        SWING_GAPS[(self.attacks + usize::from(self.cracks)) % SWING_GAPS.len()]
+                    } else if self.attacks.is_multiple_of(3) {
                         RIGGER_TURN
                     } else {
                         RIGGER_TELL + 10
                     };
+                    self.passes += 1;
                     self.state = if sees(&h) && h.aim(player_pos, &solids) {
-                        self.rigger_tell(&h, &beat, player_pos, lead)
+                        if self.enemy_type == EnemyType::Warden && self.passes >= BALL_EVERY {
+                            self.passes = 0;
+                            self.balls = 1 + self.cracks.min(1);
+                            self.windup_total = BALL_TELL;
+                            EnemyState::Aim { timer: BALL_TELL }
+                        } else {
+                            self.rigger_tell(&h, &beat, player_pos, lead)
+                        }
+                    } else {
+                        EnemyState::Approach
+                    };
+                }
+            }
+            //? Throwing: it holds on at the top, flings what is in the bell, and comes down
+            //? only once the last of it has landed.
+            EnemyState::Aim { timer } => {
+                h.hold(dt);
+                if timer > 1 {
+                    self.state = EnemyState::Aim { timer: timer - 1 };
+                } else {
+                    let from = h.body() + Vec2::new(0.0, -16.0);
+                    let flight = ((player_pos - from).length() / DROP_SPEED * 45.0)
+                        .clamp(BALL_FLIGHT.0, BALL_FLIGHT.1);
+                    let ticks = next_hit_tick(&beat, flight as u64) - beat.tick();
+                    self.attacks += 1;
+                    self.strike_note = self.note();
+                    self.threw = Some(Throw {
+                        from,
+                        at: player_pos,
+                        ticks: ticks as u16,
+                        note: 4,
+                        big: true,
+                    });
+                    self.falling = ticks;
+                    self.balls = self.balls.saturating_sub(1);
+                    self.state = if self.balls > 0 {
+                        self.windup_total = BALL_AGAIN;
+                        EnemyState::Aim { timer: BALL_AGAIN }
+                    } else if h.aim(player_pos, &solids) {
+                        let way = u64::from(h.ticks_to(player_pos));
+                        let lead = (self.falling + AFTER_BALL).saturating_sub(way);
+                        self.rigger_tell(&h, &beat, player_pos, lead.max(RIGGER_TURN))
                     } else {
                         EnemyState::Approach
                     };
@@ -1023,6 +1120,17 @@ impl Enemy {
         self.entity.velocity = (body - before) / dt;
         self.entity.position = body;
         self.hang = Some(h);
+    }
+
+    //? The shafts' Warden comes in runs of passes, and every crack in its bell makes them
+    //? one longer. All of a run must be answered.
+    fn start_run(&mut self) {
+        if self.enemy_type == EnemyType::Warden {
+            self.phrase = WARDEN_PHRASE + self.cracks;
+            self.phrase_left = self.phrase;
+            self.phrase_parried = 0;
+            self.rang_this_tick = true;
+        }
     }
 
     //? Stop at the top, long enough that the pass meets her on a 16th.
@@ -1511,7 +1619,9 @@ impl Enemy {
             h.knocked();
         }
 
-        let timer = config::scale_ticks(self.config.stagger_ticks, self.tick_rate);
+        //* One on a chain swings out of reach and has to be gone after.
+        let reach = if self.hang.is_some() { 50 } else { 0 };
+        let timer = config::scale_ticks(self.config.stagger_ticks + reach, self.tick_rate);
         self.stagger_total = timer.max(1);
         self.state = EnemyState::Staggered { timer };
     }
@@ -1533,6 +1643,7 @@ impl Enemy {
                 self.state,
                 EnemyState::Approach
                     | EnemyState::Ready { .. }
+                    | EnemyState::Aim { .. }
                     | EnemyState::MeleeWindup { .. }
                     | EnemyState::Attacking
                     | EnemyState::Cooldown { .. }
@@ -1956,6 +2067,85 @@ mod tests {
         for gap in [*shortest, RINGER_DOUBLE_GAP] {
             assert!(gap * 9 + EARLY > slowest, "{gap} 16ths, {slowest} ticks");
         }
+    }
+
+    //? Every pass bites: standing anywhere in its way she is hit on the way there and on the
+    //? way back, and again after it has been stunned.
+    #[test]
+    fn a_swing_hits_both_ways_and_after_a_stagger() {
+        for kind in [EnemyType::Rigger, EnemyType::Warden] {
+            let db = if kind == EnemyType::Warden {
+                MoveDatabase::warden()
+            } else {
+                MoveDatabase::enemies()
+            };
+            let floor = AABB::new(Vec2::new(400.0, 440.0), Vec2::new(1200.0, 40.0));
+            for x in [330.0, 355.0, 380.0, 400.0, 420.0, 445.0, 470.0] {
+                let mut beat = Beat::new(75);
+                let mut e = Enemy::new(Vec2::new(400.0, 300.0), kind);
+                e.hang = Some(Hang::new(Vec2::new(400.0, 300.0), 210.0));
+                let her = Entity::new(Vec2::new(x, 408.0), Vec2::new(8.0, 24.0), 1.0);
+                let (mut hit, mut missed) = (Vec::new(), Vec::new());
+                let (mut going, mut touched) = (false, false);
+                for t in 0..2400 {
+                    beat.advance();
+                    e.beat = Some(beat);
+                    if t == 900 {
+                        e.entity.hit_landed = true;
+                        e.enter_stagger();
+                        going = false;
+                    }
+                    let dt = 1.0 / 60.0;
+                    e.fixed_update(dt, her.position, &[floor], &[], 1760.0, 640.0, &db, 60);
+                    let now = e.state == EnemyState::Attacking;
+                    if now && entity::check_hit(&e.entity, &her, &db).is_some() {
+                        touched = true;
+                    }
+                    if going && !now {
+                        if touched { &mut hit } else { &mut missed }.push(t);
+                        touched = false;
+                    }
+                    going = now;
+                }
+                assert!(hit.len() > 12, "{kind:?} at {x}: only {}", hit.len());
+                assert!(missed.is_empty(), "{kind:?} at {x}: passes at {missed:?}");
+            }
+        }
+    }
+
+    //? The shafts' Warden on its chain: runs of passes with nothing lost between them, each
+    //? crack adding one; answer all of a run and it hangs open.
+    #[test]
+    fn the_shaft_warden_swings_in_runs_that_grow() {
+        let mut beat = Beat::new(75);
+        let floor = AABB::new(Vec2::new(400.0, 420.0), Vec2::new(900.0, 40.0));
+        let mut e = Enemy::new(Vec2::new(400.0, 320.0), EnemyType::Warden);
+        e.hang = Some(Hang::new(Vec2::new(400.0, 320.0), 190.0));
+        let db = MoveDatabase::warden();
+        let her = Vec2::new(420.0, 388.0);
+        for run in 0..3u8 {
+            let mut answered = 0;
+            let mut last = None;
+            for _ in 0..3000 {
+                beat.advance();
+                e.beat = Some(beat);
+                e.fixed_update(1.0 / 60.0, her, &[floor], &[], 1760.0, 640.0, &db, 60);
+                if e.struck_this_tick {
+                    if let Some(t) = last {
+                        assert!(beat.tick() - t > 40, "no time to parry again");
+                    }
+                    last = Some(beat.tick());
+                    answered += 1;
+                    if e.on_parried() == Parried::Opened {
+                        break;
+                    }
+                }
+            }
+            assert_eq!(answered, WARDEN_PHRASE + run);
+            assert!(e.is_staggered());
+            assert_eq!(e.take_strike(), run == 2);
+        }
+        assert!(e.is_kneeling());
     }
 
     //? A Warden shrugs off blows until a phrase is answered; each opening takes one.

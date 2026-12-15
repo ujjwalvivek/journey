@@ -131,6 +131,10 @@ pub struct Look {
     pub dead: bool,
     //? The chain hook on her belt shows once she has it (gear tied to moves, CAST.md).
     pub hook: bool,
+    pub cape: bool,
+    //? Parrying or striking with one hand on the rope.
+    pub guard: bool,
+    pub slash: bool,
 }
 
 impl Look {
@@ -155,6 +159,17 @@ impl Look {
             hook_age: player.hook_age,
             dead: player.is_dead || player.state == PlayerState::Death,
             hook: player.abilities.hook,
+            cape: player.abilities.swing,
+            guard: player.state == PlayerState::Swing
+                && combat.current_move == Some(crate::combat::moves::MoveId::Parry),
+            slash: player.state == PlayerState::Swing
+                && matches!(
+                    combat.current_move,
+                    Some(
+                        crate::combat::moves::MoveId::AttackHorizontal
+                            | crate::combat::moves::MoveId::AttackUp
+                    )
+                ),
         }
     }
 }
@@ -173,6 +188,8 @@ pub struct Tuner {
     death_fade: f32,
     //* Short shoulder mantle, hanging from the back shoulder.
     mantle: Chain<4>,
+    //* The long cape, once she has it.
+    cape: Chain<9>,
     //* Landing squash (1 = full) and turn skid, both decaying.
     squash: f32,
     skid: f32,
@@ -203,6 +220,7 @@ impl Tuner {
             trail: Vec::new(),
             death_fade: 0.0,
             mantle: Chain::new(2.7, 0.0),
+            cape: Chain::new(2.5, -0.5),
             squash: 0.0,
             skid: 0.0,
             was_grounded: true,
@@ -229,7 +247,7 @@ impl Tuner {
         let striking = matches!(
             look.state,
             PlayerState::AttackHorizontal | PlayerState::AttackUp | PlayerState::AttackDown
-        );
+        ) || look.slash;
         if striking && look.move_t > 0.12 && look.move_t < 0.6 {
             self.smear
                 .push((to_world(look, shoulder), to_world(look, rod_tip)));
@@ -296,6 +314,7 @@ impl Tuner {
             self.coat.mirror();
             self.braid.mirror();
             self.mantle.mirror();
+            self.cape.mirror();
         }
         let feet = Vec2::new(look.pos.x, look.pos.y + 12.0);
         //? Landing: squash by how hard she came down, and puff dust both ways.
@@ -347,6 +366,8 @@ impl Tuner {
         self.coat.step(Vec2::new(0.0, 1.2 + flutter) + wind, 0.86);
         self.mantle
             .step(Vec2::new(0.0, 1.0 + flutter * 0.8) + wind * 1.1, 0.84);
+        self.cape
+            .step(Vec2::new(0.0, 0.95 + flutter) + wind * 1.35, 0.88);
         let sway = (self.last_time * 1.7).sin() * 0.05;
         //? Hair is heavier than the air pushing it up: only half the vertical push.
         let braid_wind = Vec2::new(wind.x * 1.3, wind.y * 0.5);
@@ -503,8 +524,19 @@ impl Tuner {
                 let trail = (look.velocity.x * side * 0.0016).clamp(-0.6, 0.6);
                 Pose {
                     lean: tilt * 0.75,
-                    front_arm: (reach, 0.0),
-                    back_arm: (reach - 0.25, 0.35),
+                    front_arm: if look.slash {
+                        let cut = ease(((t - 0.12) / 0.3).clamp(0.0, 1.0));
+                        (-2.6 + 4.8 * cut, 0.15)
+                    } else if look.guard {
+                        (1.75, 0.35)
+                    } else {
+                        (reach, 0.0)
+                    },
+                    back_arm: if look.guard || look.slash {
+                        (reach, 0.0)
+                    } else {
+                        (reach - 0.25, 0.35)
+                    },
                     front_leg: (-tilt * 0.6 - trail + 0.2, 0.5),
                     back_leg: (-tilt * 0.6 - trail - 0.15, 0.8),
                     rod: 0.0,
@@ -590,6 +622,33 @@ impl Tuner {
             let foot = knee + angle_vec(a - b) * (LIMB + 0.5);
             (knee, foot)
         };
+
+        //? The long cape, behind all of her: from the shoulders to her heels, its trailing edge
+        //? caught by the air, the near edge falling straighter.
+        if look.cape {
+            let root = shoulder + rotate(Vec2::new(-1.6, 0.0), p.lean);
+            //* It brushes the ground and goes no further.
+            let ground = |q: Vec2| Vec2::new(q.x, q.y.min(ORIGIN.y - 1.5));
+            let outer: Vec<Vec2> = self.cape.pts.iter().map(|q| ground(root + *q)).collect();
+            let inner: Vec<Vec2> = outer
+                .iter()
+                .enumerate()
+                .map(|(i, q)| {
+                    let straight = root + Vec2::new(2.4, (i + 1) as f32 * 2.3);
+                    ground(q.lerp(straight, 0.62) + Vec2::new(1.4, 0.0))
+                })
+                .collect();
+            let mut cloth = vec![root + Vec2::new(2.6, -0.5), root + Vec2::new(-0.4, -0.5)];
+            cloth.extend(&outer);
+            cloth.extend(inner.iter().rev());
+            fill_polygon(c, &cloth, scale(MANTLE, 0.8));
+            for w in outer.windows(2) {
+                line(c, w[0], w[1], 0.9, MANTLE);
+            }
+            if let (Some(a), Some(b)) = (outer.last(), inner.last()) {
+                line(c, *a, *b, 1.0, MANTLE_HI);
+            }
+        }
 
         //? Back limbs, in darker cloth.
         let back_shoulder = shoulder + Vec2::new(-0.7, 0.5);
@@ -737,9 +796,12 @@ impl Tuner {
         let forearm = (fh - fe).normalize_or(Vec2::new(0.0, 1.0));
         let rod_dir = rotate(forearm, p.rod);
         let tip = fh + rod_dir * ROD_LEN;
-        self.hand = fh;
+        self.hand = if look.guard || look.slash { bh } else { fh };
         //? With the rope in her hands the rod rides across her back.
-        if matches!(look.state, PlayerState::GrapplePull | PlayerState::Swing) {
+        if matches!(look.state, PlayerState::GrapplePull | PlayerState::Swing)
+            && !look.guard
+            && !look.slash
+        {
             let top = shoulder + lean_dir * -2.6 + Vec2::new(0.0, -1.0);
             line(
                 c,
@@ -895,7 +957,7 @@ impl Tuner {
         }
 
         //? Parry: the strike note, rings spreading from the rod.
-        if look.state == PlayerState::Parry && look.move_active {
+        if (look.state == PlayerState::Parry || look.guard) && look.move_active {
             let t = (time * 3.0).fract();
             for (k, r0) in [(0.0f32, 3.0f32), (0.5, 7.0)] {
                 let r = r0 + ((t + k).fract()) * 9.0;
@@ -1125,6 +1187,9 @@ mod tests {
             hook_age: 20,
             dead: false,
             hook: true,
+            cape: true,
+            guard: false,
+            slash: false,
         }
     }
 

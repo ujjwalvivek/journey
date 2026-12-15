@@ -8,8 +8,9 @@
  *--------------------------------------------------------------------------------**/
 use super::canvas::{Canvas, Rgb, mix, rgb, scale};
 use super::ringer::{
-    APRON, APRON_DARK, BOOTS, BRONZE, BRONZE_DARK, BRONZE_HI, HANDLE, IRON, IRON_HI, Look, ORIGIN,
-    SKIN, SKIN_DARK, SLIT, TROUSERS, WRAP, WRAP_DARK,
+    APRON, APRON_DARK, BOOTS, BRONZE, BRONZE_DARK, BRONZE_HI, CLOAK, CLOAK_DARK, HANDLE, IRON,
+    IRON_HI, Look, ORIGIN, PLATE, PLATE_DARK, PLATE_HI, SKIN, SKIN_DARK, SLIT, TROUSERS, WRAP,
+    WRAP_DARK,
 };
 use super::tuner::{angle_vec, disc, ease, fill_polygon, line, rotate};
 use crate::enemy::EnemyState;
@@ -633,4 +634,202 @@ pub(super) fn rigger(c: &mut Canvas, look: &Look, time: f32) -> Vec2 {
     }
     disc(c, hand, 1.3, SKIN_DARK);
     tip + pole * 2.0
+}
+
+//? From the shafts' Warden's middle up the chain to its fist.
+pub(super) const WARDEN_HAND: f32 = 31.0;
+
+//? The shafts' Warden: the same iron and bell helm as the others, hung by one fist from a
+//? great chain with a boot in the last link, its cloak streaming, a bell on a chain in the
+//? other hand. Returns the bell.
+pub(super) fn shaft_warden(c: &mut Canvas, look: &Look, time: f32) -> Vec2 {
+    let side = if look.facing_right { 1.0 } else { -1.0 };
+    let swing = look.hang.map_or(0.0, |(_, _, a)| a * side);
+    let middle = ORIGIN - Vec2::new(0.0, 16.0);
+    let turn = |v: Vec2| rotate(v, -swing);
+    let at = |x: f32, y: f32| middle + turn(Vec2::new(x, y));
+    //? The flail's angle (from along the body, forward positive) and how far it is let out.
+    let (mut flail, mut out, mut trail) = (0.35, 0.5, (look.speed * side * 0.25).clamp(-0.6, 0.8));
+    let mut slack = 0.0;
+    match look.state {
+        EnemyState::MeleeWindup { .. } | EnemyState::Aim { .. } => {
+            let t = ease((look.windup_t / 0.6).min(1.0));
+            flail = 0.35 - 3.1 * t;
+            out = 0.5 + 0.4 * t;
+        }
+        EnemyState::Attacking => {
+            flail = 1.45;
+            out = 1.0;
+            trail = -0.6;
+        }
+        EnemyState::Staggered { .. } | EnemyState::Cooldown { .. } => {
+            slack = 1.0;
+            flail = -0.2 + (time * 4.0).sin() * 0.2;
+            trail = 0.1;
+        }
+        EnemyState::Kneeling | EnemyState::Dead => {
+            slack = 1.6;
+            flail = 0.0;
+            out = 0.2;
+            trail = 0.05 + (time * 1.4).sin() * 0.05;
+        }
+        _ => {}
+    }
+
+    let fist = at(0.0, -WARDEN_HAND);
+    let shoulder = at(1.0 - slack * 2.4, -11.0 + slack * 2.5);
+    let hip = at(0.4 - slack * 1.5, 5.0 + slack);
+    let foot = at(0.0, 20.0);
+
+    //? Cloak, blown back by the swing.
+    let blow = (-look.speed * side * 5.0).clamp(-12.0, 12.0) + (time * 5.0).sin() * 1.5;
+    let cloak = [
+        shoulder + turn(Vec2::new(-5.5, -2.0)),
+        shoulder + turn(Vec2::new(2.0, -2.0)),
+        hip + turn(Vec2::new(-2.0 + blow * 0.5, 15.0)),
+        hip + turn(Vec2::new(-12.0 + blow, 12.0)),
+    ];
+    fill_polygon(c, &cloak, CLOAK);
+    line(c, cloak[0], cloak[3], 1.5, CLOAK_DARK);
+    line(
+        c,
+        (cloak[0] + cloak[1]) * 0.5,
+        (cloak[2] + cloak[3]) * 0.5,
+        1.2,
+        CLOAK_DARK,
+    );
+
+    //? The chain through its fist and down to the link it stands in.
+    line(c, fist, foot, 2.0, IRON);
+    line(c, at(-3.5, 20.5), at(3.5, 20.5), 1.6, IRON_HI);
+    let knee = hip + turn(rotate(Vec2::new(0.0, 8.5), trail));
+    let boot = knee + turn(rotate(Vec2::new(0.0, 8.5), trail * 1.8 + 0.3));
+    line(c, hip, knee, 4.2, scale(PLATE, 0.7));
+    line(c, knee, boot, 3.6, scale(PLATE_DARK, 0.9));
+    line(c, boot, boot + turn(Vec2::new(3.0, 0.0)), 2.6, BOOTS);
+
+    //? The flail, behind the body when it is cocked.
+    let arm = turn(angle_vec(flail));
+    let hand = shoulder + arm * (11.0 - slack);
+    let links = turn(angle_vec(flail + if out > 0.95 { 0.25 } else { -0.15 })) * (6.0 + 12.0 * out);
+    let knot = hand + links;
+    for k in 0..=7 {
+        let p = hand + links * (k as f32 / 7.0);
+        disc(
+            c,
+            p,
+            if k % 2 == 0 { 1.1 } else { 0.7 },
+            if k % 2 == 0 { IRON_HI } else { IRON },
+        );
+    }
+    let down = links.normalize_or(Vec2::Y);
+    let wide = Vec2::new(-down.y, down.x);
+    let bell = [
+        knot + wide * 2.6,
+        knot + wide * 4.2 + down * 5.0,
+        knot + wide * 7.4 + down * 12.5,
+        knot - wide * 7.4 + down * 12.5,
+        knot - wide * 4.2 + down * 5.0,
+        knot - wide * 2.6,
+    ];
+    if look.cracks < 3 {
+        fill_polygon(c, &bell, BRONZE);
+        line(c, bell[0] + down, bell[2] - down, 1.4, BRONZE_HI);
+        line(c, bell[5], bell[3], 1.3, BRONZE_DARK);
+        line(c, bell[2], bell[3], 1.8, BRONZE_DARK);
+        //* Brimming with molten metal before it throws.
+        if matches!(look.state, EnemyState::Aim { .. }) {
+            line(c, bell[2], bell[3], 3.0, WARM);
+            line(
+                c,
+                bell[2] * 0.75 + bell[3] * 0.25,
+                bell[3] * 0.75 + bell[2] * 0.25,
+                1.8,
+                HOT,
+            );
+        }
+        for k in 0..look.cracks {
+            let x = -2.0 + 4.0 * f32::from(k);
+            let (a, b) = (
+                knot + wide * x + down * 2.0,
+                knot + wide * (x + 1.5) + down * 11.0,
+            );
+            line(c, a, b, 1.0, SLIT);
+        }
+    }
+
+    //? Standing leg, plated.
+    line(c, hip, at(2.4, 12.5), 4.4, PLATE);
+    line(c, at(2.4, 12.5), foot, 3.8, PLATE_DARK);
+    line(c, at(1.6, 12.0), at(3.4, 12.0), 3.0, PLATE_HI);
+    line(c, foot, foot + turn(Vec2::new(3.6, 0.0)), 2.8, BOOTS);
+
+    //? Breastplate, belt and tassets.
+    let body = [
+        shoulder + turn(Vec2::new(-5.2, -1.0)),
+        shoulder + turn(Vec2::new(4.8, -1.0)),
+        hip + turn(Vec2::new(4.2, 2.0)),
+        hip + turn(Vec2::new(-4.6, 2.0)),
+    ];
+    fill_polygon(c, &body, PLATE);
+    line(c, body[0], body[3], 1.6, PLATE_DARK);
+    line(
+        c,
+        body[1] + turn(Vec2::new(-1.6, 1.0)),
+        body[2] + turn(Vec2::new(-1.4, -1.0)),
+        1.2,
+        PLATE_HI,
+    );
+    line(c, body[3], body[2], 2.2, BRONZE_DARK);
+    line(
+        c,
+        body[3] + turn(Vec2::new(0.0, -1.2)),
+        body[2] + turn(Vec2::new(0.0, -1.2)),
+        0.8,
+        BRONZE,
+    );
+
+    //? The arm it hangs by, with its pauldron.
+    let back = shoulder + turn(Vec2::new(-2.6, 0.5));
+    let elbow = (back + fist) * 0.5 + turn(Vec2::new(-2.4, 0.0));
+    line(c, back, elbow, 3.8, PLATE);
+    line(c, elbow, fist, 3.4, PLATE_DARK);
+    disc(c, fist, 2.6, PLATE_HI);
+    disc(c, back, 3.6, PLATE);
+    line(
+        c,
+        back + turn(Vec2::new(-2.6, -1.6)),
+        back + turn(Vec2::new(1.4, -3.0)),
+        1.1,
+        PLATE_HI,
+    );
+
+    //? The bell helm, bowed once it is beaten.
+    let head = shoulder + turn(Vec2::new(3.4 + slack, -6.4 + slack * 2.2));
+    let rim = head + turn(Vec2::new(0.0, 3.2));
+    let helm = [
+        head + turn(Vec2::new(-2.4, -5.2)),
+        head + turn(Vec2::new(2.4, -5.2)),
+        head + turn(Vec2::new(4.0, 0.5)),
+        rim + turn(Vec2::new(5.8, 0.6)),
+        rim + turn(Vec2::new(-5.8, 0.6)),
+        head + turn(Vec2::new(-4.0, 0.5)),
+    ];
+    fill_polygon(c, &helm, BRONZE);
+    line(c, helm[0], helm[5], 1.2, BRONZE_HI);
+    line(c, helm[4], helm[3], 1.4, BRONZE_DARK);
+    line(
+        c,
+        head + turn(Vec2::new(0.8, 0.2)),
+        head + turn(Vec2::new(4.2, 0.2)),
+        1.3,
+        SLIT,
+    );
+    disc(c, head + turn(Vec2::new(0.0, -5.8)), 1.3, BRONZE_HI);
+
+    //? The arm with the flail, over everything.
+    line(c, shoulder + turn(Vec2::new(2.6, 0.5)), hand, 3.4, PLATE);
+    disc(c, shoulder + turn(Vec2::new(2.8, 0.0)), 3.4, PLATE_HI);
+    disc(c, hand, 2.0, PLATE_DARK);
+    knot + down * 8.0
 }

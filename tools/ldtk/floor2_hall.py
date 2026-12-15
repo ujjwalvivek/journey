@@ -28,7 +28,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 FOUNDRY = os.path.join(ROOT, "game", "assets", "levels", "foundry.ldtk")
 NAME = "Floor2_TuningHall"
 SHAFT_X, SHAFT_W = 55, 6
-W, H = 112, 100
+W, H = 112, 108
 
 
 def build(p, world_y):
@@ -47,7 +47,7 @@ def build(p, world_y):
     mat(0, 0, W, 12, "stone")
     mat(0, 0, 2, H, "stone")
     mat(W - 2, 0, 2, H, "stone")
-    mat(0, 94, W, 6, "stone")
+    mat(0, 94, W, 14, "stone")
     mat(68, 12, 42, 64, "stone")
     mat(SHAFT_X, 0, SHAFT_W, 12, "air")
 

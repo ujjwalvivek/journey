@@ -1,5 +1,5 @@
 /**--------------------------------------------------------------------------------
- *!  The score: floor 1's music, written note by note as the floor is played.
+ *!  The score: each floor's music, written note by note as the floor is played.
  *?  The game clock asks for notes on every 16th; nothing is a recorded loop except
  *?  the drone. Out of a fight a slow, muted tune plays far off over it, with rests
  *?  where only a bell sounds. A
@@ -22,91 +22,258 @@ const LINGER: u64 = 8;
 //? The whole score against the game's own sounds: under the blows and the parry's bell.
 const MIX: f32 = 0.42;
 
-//? A minor pentatonic over two octaves: what parries and far bells ring. Every one of
-//? these sits well over every chord below, so a parry is never a wrong note.
-pub const BELLS: [f32; 8] = [220.0, 261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
+//? One floor's music: its tempo and key, the round of chords it fights to, the tune she
+//? walks to. Pitches are MIDI numbers (69 is the A at 440 Hz), so floors that share a
+//? note share its sound.
+#[derive(Debug)]
+pub struct Piece {
+    pub bpm: u32,
+    //? Two octaves of pentatonic: what parries and far bells ring. Every one of these sits
+    //? well over every chord, so a parry is never a wrong note. With each, whether the
+    //? bell's third is major: a minor one would clash with the key.
+    pub bells: [(u8, bool); 8],
+    //? The natural minor over two octaves: what the bars and the strings play.
+    bars: [u8; 15],
+    //? The eight bars of a fight, one chord each: bass note, and the root's place in `bars`.
+    chords: [(u8, usize); 8],
+    //? Two phrases of eight bars: (16th, place in `bars`, held long). The second comes home.
+    tune: [&'static [(u64, u8, bool)]; 2],
+    //? The bass under it: (16th, place in `chords`).
+    under: [&'static [(u64, usize)]; 2],
+    //? How the bars spread a chord, in places above its root.
+    spread: [usize; 8],
+    //? Drums over two bars that answer each other, as 16ths.
+    low: [[usize; 4]; 2],
+    high: [[usize; 4]; 2],
+    //? What the far bells ring over a hot fight, four bars round: (16th, place in `bells`).
+    peal: &'static [(u64, u8)],
+    toll: u8,
+    //? What the drone holds: pitch and weight.
+    drone: [(u8, f32); 3],
+}
 
-//? A natural minor from A2: what the bars play.
-const BARS: [f32; 15] = [
-    110.0, 123.47, 130.81, 146.83, 164.81, 174.61, 196.0, 220.0, 246.94, 261.63, 293.66, 329.63,
-    349.23, 392.0, 440.0,
-];
-
-//? The eight bars of a fight, one chord each: bass note, and the root's place in `BARS`.
-const CHORDS: [(f32, usize); 8] = [
-    (55.0, 0),  //* A minor
-    (55.0, 0),  //* A minor
-    (87.31, 5), //* F
-    (98.0, 6),  //* G
-    (55.0, 0),  //* A minor
-    (65.41, 2), //* C
-    (73.42, 3), //* D minor
-    (82.41, 4), //* E minor
-];
-
-//? The tune she walks to, two phrases of eight bars: (16th, place in `BARS`, held long).
-//? It climbs a little and always sinks back; the second phrase comes home to A.
 const PHRASE: u64 = BAR * 8;
 const REST: u64 = BAR * 4;
-const TUNE: [&[(u64, u8, bool)]; 2] = [
-    &[
-        (0, 11, true),
-        (12, 12, false),
-        (16, 11, true),
-        (32, 9, true),
-        (44, 10, false),
-        (48, 9, false),
-        (56, 7, false),
-        (64, 10, true),
-        (76, 11, false),
-        (80, 12, false),
-        (88, 10, false),
-        (96, 11, false),
-        (104, 8, true),
+
+//? Floor 1, the bell tower: A minor. The tune climbs a little and always sinks back.
+static TOWER: Piece = Piece {
+    bpm: 100,
+    bells: [
+        (57, false),
+        (60, true),
+        (62, false),
+        (64, false),
+        (67, true),
+        (69, false),
+        (72, true),
+        (74, false),
     ],
-    &[
-        (0, 14, true),
-        (12, 13, false),
-        (16, 11, true),
-        (32, 12, true),
-        (44, 11, false),
-        (48, 9, true),
-        (64, 10, false),
-        (72, 11, false),
-        (76, 12, false),
-        (80, 11, false),
-        (88, 10, false),
-        (92, 8, false),
-        (96, 7, true),
+    bars: [45, 47, 48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69],
+    chords: [
+        (33, 0), //* A minor
+        (33, 0), //* A minor
+        (41, 5), //* F
+        (43, 6), //* G
+        (33, 0), //* A minor
+        (36, 2), //* C
+        (38, 3), //* D minor
+        (40, 4), //* E minor
     ],
-];
-//? The bass under it: (16th, place in `CHORDS`).
-const UNDER: [&[(u64, usize)]; 2] = [
-    &[(0, 0), (32, 2), (64, 6), (96, 7)],
-    &[(0, 0), (32, 2), (64, 6), (80, 7), (96, 0)],
-];
+    tune: [
+        &[
+            (0, 11, true),
+            (12, 12, false),
+            (16, 11, true),
+            (32, 9, true),
+            (44, 10, false),
+            (48, 9, false),
+            (56, 7, false),
+            (64, 10, true),
+            (76, 11, false),
+            (80, 12, false),
+            (88, 10, false),
+            (96, 11, false),
+            (104, 8, true),
+        ],
+        &[
+            (0, 14, true),
+            (12, 13, false),
+            (16, 11, true),
+            (32, 12, true),
+            (44, 11, false),
+            (48, 9, true),
+            (64, 10, false),
+            (72, 11, false),
+            (76, 12, false),
+            (80, 11, false),
+            (88, 10, false),
+            (92, 8, false),
+            (96, 7, true),
+        ],
+    ],
+    under: [
+        &[(0, 0), (32, 2), (64, 6), (96, 7)],
+        &[(0, 0), (32, 2), (64, 6), (80, 7), (96, 0)],
+    ],
+    spread: [0, 4, 7, 2, 4, 9, 7, 4],
+    low: [[0, 3, 6, 11], [3, 6, 10, 14]],
+    high: [[5, 9, 13, 14], [1, 7, 12, 15]],
+    peal: &[
+        (0, 5),
+        (6, 4),
+        (12, 3),
+        (16, 4),
+        (22, 6),
+        (32, 5),
+        (38, 3),
+        (44, 4),
+        (48, 2),
+        (54, 1),
+    ],
+    toll: 45,
+    drone: [(33, 1.0), (40, 0.55), (45, 0.35)],
+};
+
+//? Floor 2, the tuning hall: slower, E minor, everything a fourth lower. The tune sighs,
+//? three notes at a time. Its peal is a set of five bells rung in changes, each row the
+//? one before with neighbours swapped, as sets are rung to hear whether they are in tune.
+static HALL: Piece = Piece {
+    bpm: 90,
+    bells: [
+        (52, false),
+        (55, true),
+        (57, false),
+        (59, false),
+        (62, true),
+        (64, false),
+        (67, true),
+        (69, false),
+    ],
+    bars: [40, 42, 43, 45, 47, 48, 50, 52, 54, 55, 57, 59, 60, 62, 64],
+    chords: [
+        (40, 0), //* E minor
+        (36, 5), //* C
+        (43, 2), //* G
+        (38, 6), //* D
+        (40, 0), //* E minor
+        (36, 5), //* C
+        (33, 3), //* A minor
+        (35, 4), //* B minor
+    ],
+    tune: [
+        &[
+            (0, 11, true),
+            (12, 12, false),
+            (16, 11, false),
+            (20, 9, true),
+            (32, 9, false),
+            (40, 11, false),
+            (44, 10, false),
+            (48, 7, true),
+            (64, 9, false),
+            (72, 10, false),
+            (76, 11, false),
+            (80, 13, true),
+            (96, 13, false),
+            (104, 11, false),
+            (108, 10, false),
+            (112, 8, true),
+        ],
+        &[
+            (0, 14, true),
+            (12, 13, false),
+            (16, 11, true),
+            (32, 12, false),
+            (40, 11, false),
+            (44, 9, true),
+            (64, 10, false),
+            (72, 12, false),
+            (76, 11, false),
+            (80, 10, true),
+            (96, 11, false),
+            (100, 10, false),
+            (104, 8, false),
+            (112, 7, true),
+        ],
+    ],
+    under: [
+        &[(0, 0), (32, 1), (64, 2), (96, 3)],
+        &[(0, 0), (32, 1), (64, 6), (96, 7), (112, 0)],
+    ],
+    spread: [0, 7, 4, 9, 7, 11, 9, 4],
+    low: [[0, 3, 7, 10], [2, 5, 8, 13]],
+    high: [[6, 9, 12, 15], [3, 7, 10, 14]],
+    peal: &[
+        (0, 5),
+        (3, 4),
+        (6, 3),
+        (9, 2),
+        (12, 1),
+        (16, 4),
+        (19, 5),
+        (22, 2),
+        (25, 3),
+        (28, 1),
+        (32, 4),
+        (35, 2),
+        (38, 5),
+        (41, 1),
+        (44, 3),
+        (48, 2),
+        (51, 4),
+        (54, 1),
+        (57, 5),
+        (60, 3),
+    ],
+    toll: 40,
+    drone: [(28, 0.8), (35, 0.5), (40, 0.6)],
+};
+
+static PIECES: [&Piece; 2] = [&TOWER, &HALL];
+
+//? The music of a floor; test rooms and anything past the last floor with music get floor 1's.
+pub fn piece(floor: Option<usize>) -> &'static Piece {
+    floor.and_then(|f| PIECES.get(f).copied()).unwrap_or(&TOWER)
+}
+
+pub fn pieces() -> &'static [&'static Piece] {
+    &PIECES
+}
+
+impl Piece {
+    fn bell(&self, place: u8) -> Voice {
+        let (note, major) = self.bells[usize::from(place).min(self.bells.len() - 1)];
+        Voice::Far(note, major)
+    }
+
+    fn bar(&self, place: usize) -> Voice {
+        Voice::Bar(self.bars[place])
+    }
+
+    fn bow(&self, chord: usize) -> Voice {
+        Voice::Bow(self.chords[chord].0)
+    }
+}
+
+pub fn hz(note: u8) -> f32 {
+    440.0 * 2f32.powf((f32::from(note) - 69.0) / 12.0)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Voice {
-    //? The tune's muted strings: an index into `BARS`, and whether the note is held long.
+    //? The tune's muted strings, and whether the note is held long.
     Tune(u8, bool),
-    //? A bell across the floor, padded: an index into `BELLS`.
-    Far(u8),
-    //? A bronze bar: an index into `BARS`.
+    //? A bell across the floor, padded, and whether its third is major.
+    Far(u8, bool),
+    //? A bronze bar.
     Bar(u8),
-    //? The bowed bass: an index into `CHORDS`.
+    //? The bowed bass.
     Bow(u8),
     LowDrum,
     HighDrum,
     Anvil(u8),
     //? The Warden's bell.
-    Toll,
-}
-
-//? Chords that share a bass note share its sound.
-fn bow_for(chord: usize) -> Voice {
-    let first = CHORDS.iter().position(|c| c.0 == CHORDS[chord].0);
-    Voice::Bow(first.unwrap_or(0) as u8)
+    Toll(u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -128,6 +295,7 @@ pub struct Scene {
 }
 
 pub struct Score {
+    piece: &'static Piece,
     rng: Lfsr,
     last_step: Option<u64>,
     //? The 16th the fight's first bar starts on.
@@ -146,7 +314,14 @@ pub struct Score {
 
 impl Default for Score {
     fn default() -> Self {
+        Self::new(&TOWER)
+    }
+}
+
+impl Score {
+    pub fn new(piece: &'static Piece) -> Self {
         Self {
+            piece,
             rng: Lfsr::new(0x57a1),
             last_step: None,
             fight: None,
@@ -160,9 +335,7 @@ impl Default for Score {
             scene: Scene::default(),
         }
     }
-}
 
-impl Score {
     //? How much of the score is in: 0 out of a fight, up to 1.
     pub fn intensity(&self) -> f32 {
         if self.fight.is_none() {
@@ -182,12 +355,11 @@ impl Score {
     pub fn parried(&mut self, beat: &Beat, note: u8) {
         self.heat = (self.heat + 0.3).min(1.0);
         let now = beat.step();
-        let top = BELLS.len() as u8 - 1;
         for (after, up, gain, pan) in [(3, 0, 0.34, -0.5), (6, 2, 0.22, 0.5)] {
             self.queued.push((
                 now + after,
                 Note {
-                    voice: Voice::Far((note + up).min(top)),
+                    voice: self.piece.bell(note + up),
                     gain,
                     pan,
                 },
@@ -214,7 +386,7 @@ impl Score {
         let step = beat.step();
         //* The clock started over: a new run.
         if self.last_step.is_some_and(|last| step < last) {
-            *self = Self::default();
+            *self = Self::new(self.piece);
             self.scene = scene;
         }
         if self.last_step == Some(step) {
@@ -228,7 +400,8 @@ impl Score {
                 //* The bass swells in at once; the first bar starts on the next beat.
                 self.fight = Some(step.next_multiple_of(4) + 4);
                 self.felled = false;
-                self.play(out, Voice::Bow(0), 0.5, 0.0);
+                let home = self.piece.bow(0);
+                self.play(out, home, 0.5, 0.0);
                 self.play(out, Voice::LowDrum, 0.45, 0.0);
             }
         } else if self.fight.is_some() && step >= self.last_seen + LINGER {
@@ -248,11 +421,12 @@ impl Score {
             None if step >= self.tune_at => self.tune_step(step),
             None if step >= self.next_far => {
                 let pick = self.roll(6) as u8;
-                self.play(out, Voice::Far(pick), 0.26, 0.7);
+                let far = self.piece.bell(pick);
+                self.play(out, far, 0.26, 0.7);
                 //* Sometimes another answers from the other side.
                 if self.roll(3) == 0 {
                     let answer = Note {
-                        voice: Voice::Far((pick + 2) % 6),
+                        voice: self.piece.bell((pick + 2) % 6),
                         gain: 0.16,
                         pan: -0.7,
                     };
@@ -277,24 +451,25 @@ impl Score {
     //? Its notes go through `queued`, so they come out with everything else due now.
     fn tune_step(&mut self, step: u64) {
         let at = step - self.tune_at;
-        if let Some(&(_, note, long)) = TUNE[self.phrase].iter().find(|(x, ..)| *x == at) {
+        if let Some(&(_, note, long)) = self.piece.tune[self.phrase].iter().find(|(x, ..)| *x == at)
+        {
             let note = Note {
-                voice: Voice::Tune(note, long),
+                voice: Voice::Tune(self.piece.bars[usize::from(note)], long),
                 gain: 0.5,
                 pan: -0.15,
             };
             self.queued.push((step, note));
         }
-        if let Some(&(_, chord)) = UNDER[self.phrase].iter().find(|(x, _)| *x == at) {
+        if let Some(&(_, chord)) = self.piece.under[self.phrase].iter().find(|(x, _)| *x == at) {
             let note = Note {
-                voice: bow_for(chord),
+                voice: self.piece.bow(chord),
                 gain: 0.22,
                 pan: 0.1,
             };
             self.queued.push((step, note));
         }
         if at + 1 == PHRASE {
-            self.phrase = (self.phrase + 1) % TUNE.len();
+            self.phrase = (self.phrase + 1) % self.piece.tune.len();
             self.next_far = step + BAR / 2;
             //* A breath between the phrases, a long rest after both.
             self.tune_at = step + 1 + if self.phrase == 0 { REST * 2 } else { BAR };
@@ -302,17 +477,17 @@ impl Score {
     }
 
     fn fight_step(&mut self, at: u64, out: &mut Vec<Note>) {
+        let piece = self.piece;
         let level = self.intensity();
         let bar = at / BAR;
         let s = (at % BAR) as usize;
-        let chord = (bar % CHORDS.len() as u64) as usize;
-        let root = CHORDS[chord].1;
+        let chord = (bar % piece.chords.len() as u64) as usize;
+        let root = piece.chords[chord].1;
 
         if s == 0 {
-            let bow = bow_for(chord);
-            self.play(out, bow, 0.55 + 0.25 * level, 0.0);
+            self.play(out, piece.bow(chord), 0.55 + 0.25 * level, 0.0);
             if self.scene.warden && bar.is_multiple_of(2) {
-                self.play(out, Voice::Toll, 0.6, 0.15);
+                self.play(out, Voice::Toll(piece.toll), 0.6, 0.15);
             }
         }
 
@@ -321,9 +496,8 @@ impl Score {
         let pulses = 5 + (level * 6.0) as usize;
         let figure = EuclideanPattern::<16>::new(pulses, 16, (bar as usize * 3) % 16);
         if figure.is_active(s) {
-            const SPREAD: [usize; 8] = [0, 4, 7, 2, 4, 9, 7, 4];
             let count = (0..s).filter(|&i| figure.is_active(i)).count();
-            let place = root + SPREAD[(count + bar as usize * 2) % SPREAD.len()];
+            let place = root + piece.spread[(count + bar as usize * 2) % piece.spread.len()];
             //* Clear of the bass below, and of the top of the bars above.
             let place = match place {
                 0..4 => place + 7,
@@ -333,18 +507,16 @@ impl Score {
             let accent = if count.is_multiple_of(3) { 0.5 } else { 0.32 };
             let pan = if count.is_multiple_of(2) { -0.35 } else { 0.35 };
             let gain = accent * (0.75 + 0.4 * level);
-            self.play(out, Voice::Bar(place as u8), gain, pan);
+            self.play(out, piece.bar(place), gain, pan);
         }
 
         //? Drums lean on the off-beats: two bars that answer each other.
-        const LOW: [&[usize]; 2] = [&[0, 3, 6, 11], &[3, 6, 10, 14]];
-        const HIGH: [&[usize]; 2] = [&[5, 9, 13, 14], &[1, 7, 12, 15]];
         let side = (bar % 2) as usize;
-        if let Some(i) = LOW[side].iter().position(|&x| x == s) {
+        if let Some(i) = piece.low[side].iter().position(|&x| x == s) {
             let gain = [0.75, 0.45, 0.6, 0.4][i] * (0.45 + 0.6 * level);
             self.play(out, Voice::LowDrum, gain, 0.0);
         }
-        if level >= 0.45 && HIGH[side].contains(&s) {
+        if level >= 0.45 && piece.high[side].contains(&s) {
             self.play(out, Voice::HighDrum, 0.2 + 0.25 * level, 0.3);
         }
 
@@ -358,34 +530,23 @@ impl Score {
 
         //? Three clean parries in a row and the bells take up a tune over it all.
         if self.heat >= 0.7 {
-            const PEAL: [(u64, u8); 10] = [
-                (0, 5),
-                (6, 4),
-                (12, 3),
-                (16, 4),
-                (22, 6),
-                (32, 5),
-                (38, 3),
-                (44, 4),
-                (48, 2),
-                (54, 1),
-            ];
             let place = at % (BAR * 4);
-            if let Some(&(_, n)) = PEAL.iter().find(|(x, _)| *x == place) {
-                self.play(out, Voice::Far(n), 0.42, 0.2);
+            if let Some(&(_, n)) = piece.peal.iter().find(|(x, _)| *x == place) {
+                self.play(out, piece.bell(n), 0.42, 0.2);
             }
         }
     }
 
-    //? The last worker is down: a short fall home to A.
+    //? The last worker is down: a short fall home.
     fn close(&mut self, step: u64) {
+        let p = self.piece;
         for (after, voice, gain, pan) in [
-            (0, Voice::Bow(0), 0.6, 0.0),
+            (0, p.bow(0), 0.6, 0.0),
             (0, Voice::LowDrum, 0.5, 0.0),
-            (0, Voice::Bar(11), 0.45, 0.3),
-            (2, Voice::Bar(9), 0.4, -0.3),
-            (4, Voice::Bar(7), 0.45, 0.0),
-            (6, Voice::Far(0), 0.45, 0.0),
+            (0, p.bar(11), 0.45, 0.3),
+            (2, p.bar(9), 0.4, -0.3),
+            (4, p.bar(7), 0.45, 0.0),
+            (6, p.bell(0), 0.45, 0.0),
         ] {
             self.queued.push((step + after, Note { voice, gain, pan }));
         }
@@ -403,80 +564,80 @@ impl Score {
 }
 
 //? The hall everything rings in: stone, high, open to the furnaces below.
-const HALL: Hall = Hall {
+const ECHO: Hall = Hall {
     seconds: 1.9,
     damping: 0.35,
     predelay: 0.018,
 };
 
-//? A bell whose third belongs to A minor: C and G need a major one.
-fn tuned_bell(index: usize, seconds: f32, soft: f32) -> Vec<f32> {
-    let tierce = match index {
-        1 | 4 | 6 => Tierce::Major,
-        _ => Tierce::Minor,
-    };
-    inst::bell(RATE, BELLS[index], seconds, tierce, soft)
+fn tuned_bell((note, major): (u8, bool), seconds: f32, soft: f32) -> Vec<f32> {
+    let tierce = if major { Tierce::Major } else { Tierce::Minor };
+    inst::bell(RATE, hz(note), seconds, tierce, soft)
 }
 
 fn placed(dry: &[f32], pan: f32, wet: f32, peak: f32) -> Vec<Frame> {
-    let mut out = HALL.place(RATE, dry, pan, wet);
+    let mut out = ECHO.place(RATE, dry, pan, wet);
     inst::normalize(&mut out, peak);
     out
 }
 
-//? The bell a parry rings: struck hard, close by.
-pub fn parry_bell(index: usize) -> Vec<Frame> {
-    placed(&tuned_bell(index, 2.6, 0.1), 0.0, 0.35, 0.55)
+//? The bells parries ring on a floor: struck hard, close by.
+pub fn parry_bells(piece: &Piece) -> Vec<Vec<Frame>> {
+    let ring = |&b: &(u8, bool)| placed(&tuned_bell(b, 2.6, 0.1), 0.0, 0.35, 0.55);
+    piece.bells.iter().map(ring).collect()
 }
 
-pub fn drone() -> Vec<Frame> {
-    let mut out = inst::drone(RATE, &[(55.0, 1.0), (82.41, 0.55), (110.0, 0.35)], 16);
+pub fn drone(piece: &Piece) -> Vec<Frame> {
+    let mut out = inst::drone(RATE, &piece.drone.map(|(n, w)| (hz(n), w)), 16);
     inst::normalize(&mut out, 0.3);
     out
 }
 
-//? Every sound the score can ask for.
+fn render(voice: Voice) -> Vec<Frame> {
+    match voice {
+        Voice::Far(note, major) => placed(&tuned_bell((note, major), 2.4, 0.75), 0.0, 0.9, 0.5),
+        Voice::Bar(note) => placed(&inst::bar(RATE, hz(note), 1.1), 0.0, 0.22, 0.5),
+        Voice::Bow(note) => {
+            let dry = inst::bowed(RATE, hz(note), 2.9, 0.12, 0.0);
+            placed(&dry, 0.0, 0.2, 0.42)
+        }
+        Voice::Tune(note, long) => {
+            let seconds = if long { 3.4 } else { 1.7 };
+            let dry = inst::bowed(RATE, hz(note), seconds, 0.35, 0.8);
+            placed(&dry, 0.0, 0.7, 0.4)
+        }
+        Voice::LowDrum => placed(&inst::drum(RATE, 62.0, 1.1, 0.5), 0.0, 0.3, 0.75),
+        Voice::HighDrum => placed(&inst::drum(RATE, 147.0, 0.6, 0.8), 0.0, 0.35, 0.5),
+        Voice::Anvil(i) => {
+            let f = if i == 0 { 1318.5 } else { 1760.0 };
+            placed(&inst::anvil(RATE, f, 0.5), 0.0, 0.6, 0.4)
+        }
+        Voice::Toll(note) => {
+            let dry = inst::bell(RATE, hz(note), 4.0, Tierce::Minor, 0.45);
+            placed(&dry, 0.0, 0.5, 0.6)
+        }
+    }
+}
+
+//? Every sound the pieces can ask for, each once.
 pub fn instruments() -> Vec<(Voice, Vec<Frame>)> {
-    let mut all = Vec::new();
-    for i in 0..BELLS.len() {
-        let far = placed(&tuned_bell(i, 2.4, 0.75), 0.0, 0.9, 0.5);
-        all.push((Voice::Far(i as u8), far));
-    }
-    for (i, &f) in BARS.iter().enumerate() {
-        let bar = placed(&inst::bar(RATE, f, 1.1), 0.0, 0.22, 0.5);
-        all.push((Voice::Bar(i as u8), bar));
-    }
-    for (i, &(f, _)) in CHORDS.iter().enumerate() {
-        if bow_for(i) != Voice::Bow(i as u8) {
-            continue;
-        }
-        let bow = placed(&inst::bowed(RATE, f, 2.9, 0.12, 0.0), 0.0, 0.2, 0.42);
-        all.push((Voice::Bow(i as u8), bow));
-    }
-    for &(_, note, long) in TUNE.into_iter().flatten() {
-        let voice = Voice::Tune(note, long);
-        if all.iter().any(|(v, _)| *v == voice) {
-            continue;
-        }
-        let seconds = if long { 3.4 } else { 1.7 };
-        let dry = inst::bowed(RATE, BARS[note as usize], seconds, 0.35, 0.8);
-        all.push((voice, placed(&dry, 0.0, 0.7, 0.4)));
-    }
-    all.push((
+    let mut voices = vec![
         Voice::LowDrum,
-        placed(&inst::drum(RATE, 62.0, 1.1, 0.5), 0.0, 0.3, 0.75),
-    ));
-    all.push((
         Voice::HighDrum,
-        placed(&inst::drum(RATE, 147.0, 0.6, 0.8), 0.0, 0.35, 0.5),
-    ));
-    for (i, f) in [1318.5, 1760.0].into_iter().enumerate() {
-        let hit = placed(&inst::anvil(RATE, f, 0.5), 0.0, 0.6, 0.4);
-        all.push((Voice::Anvil(i as u8), hit));
+        Voice::Anvil(0),
+        Voice::Anvil(1),
+    ];
+    for p in PIECES {
+        voices.extend((0..8).map(|i| p.bell(i)));
+        voices.extend(p.bars.map(Voice::Bar));
+        voices.extend(p.chords.map(|(bass, _)| Voice::Bow(bass)));
+        let tune = p.tune.into_iter().flatten();
+        voices.extend(tune.map(|&(_, n, long)| Voice::Tune(p.bars[usize::from(n)], long)));
+        voices.push(Voice::Toll(p.toll));
     }
-    let toll = inst::bell(RATE, 110.0, 4.0, Tierce::Minor, 0.45);
-    all.push((Voice::Toll, placed(&toll, 0.0, 0.5, 0.6)));
-    all
+    let mut seen = std::collections::HashSet::new();
+    voices.retain(|v| seen.insert(*v));
+    voices.into_iter().map(|v| (v, render(v))).collect()
 }
 
 #[cfg(test)]
@@ -522,11 +683,11 @@ mod tests {
         for (_, n) in quiet {
             assert!(matches!(
                 n.voice,
-                Voice::Tune(..) | Voice::Far(_) | Voice::Bow(_)
+                Voice::Tune(..) | Voice::Far(..) | Voice::Bow(_)
             ));
         }
         let first = run(&mut score, &mut beat, ONE, 1);
-        assert!(first.iter().any(|(_, n)| n.voice == Voice::Bow(0)));
+        assert!(first.iter().any(|(_, n)| n.voice == TOWER.bow(0)));
 
         let known: Vec<Voice> = instruments().into_iter().map(|(v, _)| v).collect();
         let warden = Scene {
@@ -559,15 +720,13 @@ mod tests {
     //? He turned down a thump on every beat: no drum may mark them all, at any heat.
     #[test]
     fn the_drums_are_not_a_metronome() {
-        for scene in [
-            ONE,
-            Scene {
-                workers: 3,
-                warden: true,
-                ..ONE
-            },
-        ] {
-            let (mut score, mut beat) = (Score::default(), Beat::new(100));
+        let crowd = Scene {
+            workers: 3,
+            warden: true,
+            ..ONE
+        };
+        for (scene, piece) in [(ONE, &TOWER), (crowd, &TOWER), (ONE, &HALL), (crowd, &HALL)] {
+            let (mut score, mut beat) = (Score::new(piece), Beat::new(piece.bpm));
             run(&mut score, &mut beat, scene, 8);
             let notes = run(&mut score, &mut beat, scene, 64);
             for voice in [Voice::LowDrum, Voice::HighDrum] {
@@ -600,7 +759,7 @@ mod tests {
         };
         let end = run(&mut score, &mut beat, cleared, 24);
         assert_eq!(score.intensity(), 0.0);
-        assert!(end.iter().any(|(_, n)| n.voice == Voice::Bar(7)));
+        assert!(end.iter().any(|(_, n)| n.voice == TOWER.bar(7)));
     }
 
     #[test]
@@ -620,5 +779,47 @@ mod tests {
             ..NOBODY
         };
         assert!(run(&mut score, &mut beat, down, 8).is_empty());
+    }
+
+    //? A parry's bell rings over whatever chord is sounding: never a semitone over
+    //? its bass. Everything played is in the floor's own scale.
+    #[test]
+    fn every_piece_keeps_to_its_key() {
+        for p in PIECES {
+            assert!(crate::beat::ticks_per_step(p.bpm).is_some());
+            let scale: Vec<u8> = p.bars.iter().map(|n| n % 12).collect();
+            for (bell, _) in p.bells {
+                assert!(scale.contains(&(bell % 12)));
+            }
+            for (bass, root) in p.chords {
+                assert_eq!(bass % 12, p.bars[root] % 12, "bass and root differ");
+                for (bell, _) in p.bells {
+                    let gap = (12 + bell % 12 - bass % 12) % 12;
+                    assert!(gap != 1, "{bell} grinds on {bass}");
+                }
+            }
+            for phrase in p.tune {
+                assert!(phrase.windows(2).all(|w| w[0].0 < w[1].0));
+                assert!(phrase.iter().all(|n| n.0 < PHRASE));
+            }
+        }
+    }
+
+    #[test]
+    fn the_hall_has_its_own_sounds_for_everything() {
+        let known: Vec<Voice> = instruments().into_iter().map(|(v, _)| v).collect();
+        let (mut score, mut beat) = (Score::new(&HALL), Beat::new(HALL.bpm));
+        let mut notes = run(&mut score, &mut beat, NOBODY, 600);
+        let warden = Scene {
+            workers: 3,
+            warden: true,
+            ..ONE
+        };
+        for _ in 0..16 {
+            score.parried(&beat, 7);
+            notes.extend(run(&mut score, &mut beat, warden, 16));
+        }
+        assert!(notes.iter().all(|(_, n)| known.contains(&n.voice)));
+        assert!(notes.iter().any(|(_, n)| n.voice == Voice::Toll(HALL.toll)));
     }
 }

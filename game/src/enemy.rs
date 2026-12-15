@@ -33,6 +33,11 @@ pub enum EnemyType {
     Ringer,
     //? One per floor (CAST.md): phrases of three strikes; answer a whole phrase to crack its bell.
     Warden,
+    //? Ranged (CAST.md): lobs molten drops from a ladle; a drop sent back staggers it.
+    Caster,
+    //? Heavy (CAST.md): its bell is a shield. Open from behind, or once a whole phrase of
+    //? three is answered.
+    Bearer,
 }
 
 //? Per-type tuning parameters. Mirrors the `MoveDatabase` pattern.
@@ -83,6 +88,22 @@ impl EnemyConfig {
                 aim_ticks: 0,
                 accent_color: [0.85, 0.62, 0.30, 0.9],
             },
+            EnemyType::Caster => Self {
+                patrol_speed: ENEMY_PATROL_SPEED,
+                aggro_range: CASTER_SIGHT,
+                melee_range: CASTER_SIGHT,
+                stagger_ticks: ENEMY_STAGGER_TICKS,
+                aim_ticks: 0,
+                accent_color: [1.0, 0.55, 0.2, 0.9],
+            },
+            EnemyType::Bearer => Self {
+                patrol_speed: ENEMY_PATROL_SPEED,
+                aggro_range: BEARER_AGGRO,
+                melee_range: BEARER_REACH,
+                stagger_ticks: BEARER_STAGGER_TICKS,
+                aim_ticks: 0,
+                accent_color: [0.6, 0.45, 0.3, 0.9],
+            },
             EnemyType::Ronin => Self {
                 patrol_speed: ENEMY_PATROL_SPEED,
                 aggro_range: 80.0, //* Shorter range melee only
@@ -109,6 +130,8 @@ pub enum EnemyState {
     Attacking,
     Cooldown { timer: u16 },
     Staggered { timer: u16 },
+    //? A Warden beaten by her blade: its bell broken, on one knee, out of the fight, alive.
+    Kneeling,
     Dead,
 }
 
@@ -151,12 +174,55 @@ const WARDEN_TELL: u64 = 30;
 const WARDEN_RECOVERY: u16 = 27;
 //? Gaps between a phrase's three blows, in 16ths; the phrases take turns, so it is read
 //? from the flail and not counted.
-const WARDEN_GAPS: [[u64; 2]; 4] = [[3, 3], [5, 3], [3, 5], [4, 3]];
+const WARDEN_GAPS: [[u64; 3]; 4] = [[3, 3, 0], [5, 3, 0], [3, 5, 0], [4, 3, 0]];
+//? The tuning hall's Warden strikes four times a phrase.
+pub const HALL_PHRASE: u8 = 4;
+const HALL_GAPS: [[u64; 3]; 4] = [[3, 3, 4], [4, 3, 3], [3, 5, 3], [5, 3, 4]];
 //? Blows it takes to bring it down, one for each phrase answered.
 pub const WARDEN_BLOWS: u8 = 3;
 const WARDEN_STAGGER_TICKS: u16 = 90;
 //? Its phrase answered rings low: the floor's lowest notes, falling.
 const WARDEN_NOTES: [u8; 3] = [2, 1, 0];
+const HALL_NOTES: [u8; 4] = [3, 2, 1, 0];
+
+//? The Caster (CAST.md). It sees far, up and down as well, and never closes in.
+const CASTER_SIGHT: f32 = 216.0;
+const CASTER_VERTICAL: f32 = 150.0;
+//? Nearer than this it backs away, as far as its platform goes.
+const CASTER_SHY: f32 = 72.0;
+const CASTER_BACKING: f32 = 42.0;
+//? The ladle dips, comes up glowing, and is flung.
+const CASTER_TELL: u16 = 40;
+const CASTER_RECOVERY: u16 = 46;
+//? How long a drop flies: by distance, between these, rounded so that it lands on a 16th.
+const DROP_SPEED: f32 = 175.0;
+const DROP_FLIGHT: (f32, f32) = (30.0, 72.0);
+const CASTER_NOTES: [u8; 3] = [5, 6, 4];
+//? Where the ladle lets go, from the middle of its body: ahead and up.
+pub const LADLE: Vec2 = Vec2::new(11.0, -14.0);
+
+//? The Bearer (CAST.md).
+const BEARER_AGGRO: f32 = 110.0;
+const BEARER_REACH: f32 = 24.0;
+const BEARER_VERTICAL: f32 = 36.0;
+const BEARER_SPEED: f32 = 52.0;
+const BEARER_PHRASE: u8 = 3;
+const BEARER_TELL: u64 = 32;
+const BEARER_RECOVERY: u16 = 34;
+const BEARER_GAPS: [[u64; 3]; 3] = [[3, 3, 0], [4, 3, 0], [3, 5, 0]];
+const BEARER_STAGGER_TICKS: u16 = 130;
+//? With that bell on its arm it is slow to turn: this long with its back to her.
+const BEARER_TURN: u16 = 24;
+const BEARER_NOTES: [u8; 3] = [3, 2, 0];
+
+//? A drop leaving a Caster's ladle: from where, at whom, and the ticks it has to get there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Throw {
+    pub from: Vec2,
+    pub at: Vec2,
+    pub ticks: u16,
+    pub note: u8,
+}
 
 //? The first 16th note at least `lead` ticks from now. Blows stay in time with the floor's
 //? music without anyone waiting for it.
@@ -213,6 +279,8 @@ pub struct Enemy {
     pub windup_total: u16,
     //? Warden: strikes left in the current phrase, how many of them were parried,
     //? the blows it has taken (cracks in its bell), and the tick of the last strike.
+    //? Warden, Bearer: blows in a phrase.
+    pub phrase: u8,
     pub phrase_left: u8,
     pub phrase_parried: u8,
     pub cracks: u8,
@@ -227,6 +295,14 @@ pub struct Enemy {
     pub stagger_total: u16,
     //? Crushed under a falling bell (drawn flattened, no corpse animation).
     pub crushed: bool,
+    //? She has answered one of its blows since it last took its place (met.rs).
+    pub answered: bool,
+    //? Caster: the drop it let go this tick.
+    pub threw: Option<Throw>,
+    //? Bearer: how long she has been behind it.
+    behind: u16,
+    //? Bearer: ticks since its bell was last hit, for the shiver that goes through it.
+    pub rung_for: u16,
 }
 
 //? What a parry did to an enemy, for sound and feel.
@@ -260,6 +336,11 @@ impl Enemy {
             strike_note: 0,
             struck_this_tick: false,
             windup_total: 1,
+            phrase: match enemy_type {
+                EnemyType::Warden => WARDEN_PHRASE,
+                EnemyType::Bearer => BEARER_PHRASE,
+                _ => 1,
+            },
             phrase_left: 0,
             phrase_parried: 0,
             cracks: 0,
@@ -269,6 +350,10 @@ impl Enemy {
             patrol_wait: 0,
             stagger_total: 1,
             crushed: false,
+            answered: false,
+            threw: None,
+            behind: 0,
+            rung_for: u16::MAX,
         }
     }
 
@@ -365,15 +450,27 @@ impl Enemy {
             self.death_flash_timer = self.death_flash_timer.saturating_sub(1);
             return None;
         }
+        if self.state == EnemyState::Kneeling {
+            entity::fixed_update_physics(&mut self.entity, platforms, dt, gravity, max_fall_speed);
+            return None;
+        }
 
         //? Update AI state (needs platforms for ledge detection, walls for LOS)
         self.struck_this_tick = false;
         self.rang_this_tick = false;
+        self.threw = None;
+        self.rung_for = self.rung_for.saturating_add(1);
         let shoot_event = if self.enemy_type == EnemyType::Ringer {
             self.update_ringer(player_pos, walls, wall_grid, move_db);
             None
         } else if self.enemy_type == EnemyType::Warden {
             self.update_warden(player_pos, move_db);
+            None
+        } else if self.enemy_type == EnemyType::Caster {
+            self.update_caster(player_pos, platforms);
+            None
+        } else if self.enemy_type == EnemyType::Bearer {
+            self.update_bearer(player_pos, walls, move_db);
             None
         } else {
             self.update_ai(player_pos, platforms, walls, wall_grid, move_db)
@@ -393,19 +490,28 @@ impl Enemy {
                         self.entity.hit_landed = false;
                         if new_phase == CombatPhase::Idle {
                             //? More blows to come: straight into the next one.
-                            if matches!(self.enemy_type, EnemyType::Warden | EnemyType::Ringer)
-                                && self.phrase_left > 1
-                            {
+                            if self.phrase_left > 1 {
                                 self.phrase_left -= 1;
                                 if let Some(beat) = self.beat {
                                     let startup =
                                         move_db.get(MoveId::AttackHorizontal).startup_frames as u64;
-                                    let gap = if self.enemy_type == EnemyType::Warden {
-                                        let n = (WARDEN_PHRASE - 1 - self.phrase_left) as usize;
-                                        WARDEN_GAPS[self.attacks % WARDEN_GAPS.len()][n.min(1)]
-                                    } else {
-                                        RINGER_DOUBLE_GAP
+                                    let gaps = match self.enemy_type {
+                                        EnemyType::Warden if self.phrase == HALL_PHRASE => {
+                                            HALL_GAPS[self.attacks % HALL_GAPS.len()]
+                                        }
+                                        EnemyType::Warden => {
+                                            WARDEN_GAPS[self.attacks % WARDEN_GAPS.len()]
+                                        }
+                                        EnemyType::Bearer => {
+                                            BEARER_GAPS[self.attacks % BEARER_GAPS.len()]
+                                        }
+                                        _ => [RINGER_DOUBLE_GAP; 3],
                                     };
+                                    let gap = gaps[if self.enemy_type == EnemyType::Ringer {
+                                        0
+                                    } else {
+                                        usize::from(self.phrase - 1 - self.phrase_left).min(2)
+                                    }];
                                     self.last_hit_tick += gap * beat.ticks_per_step() as u64;
                                     self.strike_note = self.note();
                                     let timer = (self.last_hit_tick + 1)
@@ -420,14 +526,12 @@ impl Enemy {
                                 return shoot_event;
                             }
                             //? A short breath, then it comes again.
-                            let cooldown = if self.enemy_type == EnemyType::Ringer {
-                                self.phrase_left = 0;
-                                RINGER_RECOVERY
-                            } else if self.enemy_type == EnemyType::Warden {
-                                self.phrase_left = 0;
-                                WARDEN_RECOVERY
-                            } else {
-                                config::scale_ticks(SHOOT_COOLDOWN, self.tick_rate)
+                            self.phrase_left = 0;
+                            let cooldown = match self.enemy_type {
+                                EnemyType::Ringer => RINGER_RECOVERY,
+                                EnemyType::Warden => WARDEN_RECOVERY,
+                                EnemyType::Bearer => BEARER_RECOVERY,
+                                _ => config::scale_ticks(SHOOT_COOLDOWN, self.tick_rate),
                             };
                             self.state = EnemyState::Cooldown { timer: cooldown };
                         }
@@ -506,7 +610,10 @@ impl Enemy {
                     self.entity.velocity.x = 0.0;
                     self.state = EnemyState::Ready {
                         //? Neighbours land a 16th apart, so two blows never fall together.
-                        hit_tick: next_hit_tick(&beat, RINGER_TELL + self.beat_offset % 2 * 9),
+                        hit_tick: next_hit_tick(
+                            &beat,
+                            RINGER_TELL + self.beat_offset % 2 * beat.ticks_per_step() as u64,
+                        ),
                     };
                 }
             }
@@ -566,7 +673,7 @@ impl Enemy {
                     EnemyState::Staggered { timer: timer - 1 }
                 };
             }
-            EnemyState::Aim { .. } | EnemyState::Dead => {}
+            EnemyState::Aim { .. } | EnemyState::Kneeling | EnemyState::Dead => {}
         }
     }
 
@@ -617,7 +724,7 @@ impl Enemy {
                     self.rang_this_tick = true;
                     log::debug!("warden phrase: bell at tick {now}, strikes from tick {hit_tick}");
                     self.attacks += 1;
-                    self.phrase_left = WARDEN_PHRASE;
+                    self.phrase_left = self.phrase;
                     self.strike_note = self.note();
                     self.phrase_parried = 0;
                     self.last_hit_tick = hit_tick;
@@ -658,7 +765,228 @@ impl Enemy {
                     EnemyState::Staggered { timer: timer - 1 }
                 };
             }
-            EnemyState::Aim { .. } | EnemyState::Dead => {}
+            EnemyState::Aim { .. } | EnemyState::Kneeling | EnemyState::Dead => {}
+        }
+    }
+
+    //? The Caster (CAST.md): sees her from afar, dips its ladle, flings what is in it at
+    //? where she stands. It backs off when she comes near and has nothing else to fight with.
+    fn update_caster(&mut self, player_pos: Vec2, platforms: &[AABB]) {
+        let Some(beat) = self.beat else {
+            return;
+        };
+        let to_her = player_pos - self.entity.position;
+        let distance = to_her.x.abs();
+        let vertical = to_her.y.abs();
+        //* A drop falls through a timber walk (thin), not through a gallery.
+        let solid: Vec<AABB> = match self.state {
+            EnemyState::Patrol { .. }
+            | EnemyState::Idle
+            | EnemyState::Approach
+            | EnemyState::Cooldown { timer: 1 }
+                if distance < CASTER_SIGHT * 1.3 && vertical < CASTER_VERTICAL * 1.2 =>
+            {
+                platforms
+                    .iter()
+                    .filter(|p| p.size.y > 5.0)
+                    .copied()
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        let eyes = self.entity.position - Vec2::new(0.0, 8.0);
+        let clear = || check_line_of_sight(eyes, player_pos, &solid);
+        let turn = match self.state {
+            EnemyState::MeleeWindup { timer } => timer > RINGER_COMMIT_TICKS,
+            _ => self.fighting(),
+        };
+        if turn {
+            self.entity.facing_right = to_her.x > 0.0;
+        }
+        match self.state {
+            EnemyState::Idle | EnemyState::Patrol { .. } => {
+                self.patrol();
+                let ahead = (to_her.x > 0.0) == self.entity.facing_right;
+                if distance < CASTER_SIGHT
+                    && vertical < CASTER_VERTICAL
+                    && (ahead || to_her.length() < HEAR_RANGE * 1.5)
+                    && clear()
+                {
+                    self.entity.velocity.x = 0.0;
+                    self.entity.facing_right = to_her.x > 0.0;
+                    self.state = EnemyState::Approach;
+                }
+            }
+            EnemyState::Approach => {
+                self.entity.velocity.x = 0.0;
+                if distance > CASTER_SIGHT * 1.25 || vertical > CASTER_VERTICAL * 1.15 || !clear() {
+                    self.patrol_wait = PATROL_PAUSE;
+                    self.state = EnemyState::Patrol {
+                        direction: if self.entity.facing_right { 1 } else { -1 },
+                    };
+                } else {
+                    self.attacks += 1;
+                    self.strike_note = self.note();
+                    //* Two Casters side by side take turns.
+                    let timer = CASTER_TELL + (self.beat_offset % 3) as u16 * 5;
+                    self.windup_total = timer;
+                    self.state = EnemyState::MeleeWindup { timer };
+                }
+            }
+            EnemyState::MeleeWindup { timer } => {
+                self.entity.velocity.x *= 0.8;
+                if timer > 1 {
+                    self.state = EnemyState::MeleeWindup { timer: timer - 1 };
+                    return;
+                }
+                let ahead = if self.entity.facing_right { 1.0 } else { -1.0 };
+                let from = self.entity.position + Vec2::new(LADLE.x * ahead, LADLE.y);
+                let flight = ((player_pos - from).length() / DROP_SPEED * 60.0)
+                    .clamp(DROP_FLIGHT.0, DROP_FLIGHT.1);
+                let ticks = next_hit_tick(&beat, flight as u64) - beat.tick();
+                log::debug!("caster throws at tick {}, {ticks} in the air", beat.tick());
+                self.threw = Some(Throw {
+                    from,
+                    at: player_pos,
+                    ticks: ticks as u16,
+                    note: self.strike_note,
+                });
+                self.state = EnemyState::Cooldown {
+                    timer: CASTER_RECOVERY,
+                };
+            }
+            EnemyState::Cooldown { timer } => {
+                //? Filled with nothing yet: it gives ground if she is close.
+                self.entity.velocity.x = if distance < CASTER_SHY && timer < CASTER_RECOVERY - 14 {
+                    -to_her.x.signum() * CASTER_BACKING
+                } else {
+                    0.0
+                };
+                self.keep_on_platform();
+                self.state = if timer <= 1 {
+                    EnemyState::Approach
+                } else {
+                    EnemyState::Cooldown { timer: timer - 1 }
+                };
+            }
+            EnemyState::Staggered { timer } => self.reel(timer),
+            EnemyState::Attacking
+            | EnemyState::Ready { .. }
+            | EnemyState::Aim { .. }
+            | EnemyState::Kneeling
+            | EnemyState::Dead => {}
+        }
+    }
+
+    //? Reeling from a parry, then back into the fight.
+    fn reel(&mut self, timer: u16) {
+        self.entity.velocity.x *= 0.9;
+        self.keep_on_platform();
+        self.state = if timer <= 1 {
+            EnemyState::Approach
+        } else {
+            EnemyState::Staggered { timer: timer - 1 }
+        };
+    }
+
+    //? The Bearer (CAST.md): walks her down behind its bell, plants its feet and drives the
+    //? bell at her three times. It does not turn once it has started, and is slow to turn
+    //? before that.
+    fn update_bearer(&mut self, player_pos: Vec2, walls: &[AABB], move_db: &MoveDatabase) {
+        let Some(beat) = self.beat else {
+            return;
+        };
+        let dx = player_pos.x - self.entity.position.x;
+        let distance = dx.abs();
+        let vertical = (player_pos.y - self.entity.position.y).abs();
+        let now = beat.tick();
+        let planted = matches!(
+            self.state,
+            EnemyState::Attacking | EnemyState::MeleeWindup { .. }
+        );
+        let ahead = (dx > 0.0) == self.entity.facing_right;
+        if ahead || !self.fighting() {
+            self.behind = 0;
+        } else if !planted {
+            self.behind += 1;
+            if self.behind >= BEARER_TURN {
+                self.behind = 0;
+                self.entity.facing_right = dx > 0.0;
+            }
+        }
+        match self.state {
+            EnemyState::Idle | EnemyState::Patrol { .. } => {
+                self.patrol();
+                if vertical < BEARER_VERTICAL
+                    && (distance < HEAR_RANGE || ahead && distance < BEARER_AGGRO)
+                    && check_line_of_sight(self.entity.position, player_pos, walls)
+                {
+                    self.state = EnemyState::Approach;
+                }
+            }
+            EnemyState::Approach => {
+                self.entity.velocity.x = 0.0;
+                if distance > BEARER_AGGRO * 1.7 || vertical > BEARER_VERTICAL * 2.5 {
+                    self.patrol_wait = PATROL_PAUSE;
+                    self.state = EnemyState::Patrol {
+                        direction: if self.entity.facing_right { 1 } else { -1 },
+                    };
+                } else if !ahead {
+                    //* Turning: feet still.
+                } else if distance > BEARER_REACH {
+                    self.entity.velocity.x = dx.signum() * BEARER_SPEED;
+                    self.keep_on_platform();
+                } else if vertical < BEARER_VERTICAL {
+                    self.state = EnemyState::Ready {
+                        hit_tick: next_hit_tick(&beat, BEARER_TELL),
+                    };
+                }
+            }
+            EnemyState::Ready { hit_tick } => {
+                self.entity.velocity.x = 0.0;
+                self.attacks += 1;
+                self.phrase_left = self.phrase;
+                self.phrase_parried = 0;
+                self.strike_note = self.note();
+                self.last_hit_tick = hit_tick;
+                let startup = move_db.get(MoveId::AttackHorizontal).startup_frames as u64;
+                let timer = (hit_tick + 1)
+                    .saturating_sub(startup)
+                    .saturating_sub(now)
+                    .max(1) as u16;
+                log::debug!("bearer plants its feet at tick {now}, blows from tick {hit_tick}");
+                self.windup_total = timer;
+                self.state = EnemyState::MeleeWindup { timer };
+            }
+            EnemyState::MeleeWindup { timer } => {
+                self.entity.velocity.x = 0.0;
+                if timer <= 1 {
+                    fsm::begin_move(&mut self.entity.combat, MoveId::AttackHorizontal, move_db);
+                    self.state = EnemyState::Attacking;
+                } else {
+                    self.state = EnemyState::MeleeWindup { timer: timer - 1 };
+                }
+            }
+            //? It steps in behind each blow, so backing off one pace is not enough.
+            EnemyState::Attacking => {
+                let on = if self.entity.facing_right { 1.0 } else { -1.0 };
+                self.entity.velocity.x = if distance > BEARER_REACH - 4.0 && ahead {
+                    on * BEARER_SPEED
+                } else {
+                    0.0
+                };
+                self.keep_on_platform();
+            }
+            EnemyState::Cooldown { timer } => {
+                self.entity.velocity.x = 0.0;
+                self.state = if timer <= 1 {
+                    EnemyState::Approach
+                } else {
+                    EnemyState::Cooldown { timer: timer - 1 }
+                };
+            }
+            EnemyState::Staggered { timer } => self.reel(timer),
+            EnemyState::Aim { .. } | EnemyState::Kneeling | EnemyState::Dead => {}
         }
     }
 
@@ -669,6 +997,7 @@ impl Enemy {
             EnemyState::Idle
                 | EnemyState::Patrol { .. }
                 | EnemyState::Staggered { .. }
+                | EnemyState::Kneeling
                 | EnemyState::Dead
         )
     }
@@ -689,10 +1018,9 @@ impl Enemy {
             self.entity.velocity.x = 0.0;
             return;
         }
-        let speed = if self.enemy_type == EnemyType::Warden {
-            PATROL_SPEED * 0.8
-        } else {
-            PATROL_SPEED
+        let speed = match self.enemy_type {
+            EnemyType::Warden | EnemyType::Bearer => PATROL_SPEED * 0.8,
+            _ => PATROL_SPEED,
         };
         self.entity.facing_right = direction > 0;
         self.entity.velocity.x = direction as f32 * speed;
@@ -716,12 +1044,14 @@ impl Enemy {
 
     //? The player's parry met this enemy's strike.
     pub fn on_parried(&mut self) -> Parried {
-        if self.enemy_type != EnemyType::Warden {
+        self.answered = true;
+        self.rung_for = 0;
+        if !matches!(self.enemy_type, EnemyType::Warden | EnemyType::Bearer) {
             self.enter_stagger();
             return Parried::Staggered;
         }
         self.phrase_parried += 1;
-        if self.phrase_parried < WARDEN_PHRASE {
+        if self.phrase_parried < self.phrase {
             return Parried::InPhrase;
         }
         //? A whole phrase answered.
@@ -730,14 +1060,61 @@ impl Enemy {
         Parried::Opened
     }
 
-    //? Whether a strike from the player bites: always on a Ringer, on a Warden only while
-    //? it is staggered.
+    //? Whether a strike from the player bites wherever she stands: always on a Ringer or a
+    //? Caster, on a Warden or a Bearer only while it is staggered.
     pub fn can_be_struck(&self) -> bool {
-        self.enemy_type != EnemyType::Warden || self.is_staggered()
+        !matches!(self.enemy_type, EnemyType::Warden | EnemyType::Bearer) || self.is_staggered()
+    }
+
+    //? The same, struck from `x`: a Bearer's back is bare.
+    pub fn can_be_struck_from(&self, x: f32) -> bool {
+        let behind = (x > self.entity.position.x) != self.entity.facing_right;
+        self.can_be_struck() || self.enemy_type == EnemyType::Bearer && behind
+    }
+
+    //? Whether a strike from `x` carries her to it: staggered, or a Bearer she has dashed
+    //? behind while it was driving at where she had been.
+    pub fn is_open_to(&self, x: f32) -> bool {
+        self.can_be_struck_from(x)
+            && (self.is_staggered()
+                || self.enemy_type == EnemyType::Bearer
+                    && matches!(
+                        self.state,
+                        EnemyState::Attacking | EnemyState::MeleeWindup { .. }
+                    ))
+    }
+
+    //? One of the foundry's workers (not an enemy from the old game).
+    pub fn is_worker(&self) -> bool {
+        matches!(
+            self.enemy_type,
+            EnemyType::Ringer | EnemyType::Caster | EnemyType::Bearer | EnemyType::Warden
+        )
+    }
+
+    //? How wide the drawn body is, for what she cannot walk through.
+    pub fn body_width(&self) -> f32 {
+        match self.enemy_type {
+            EnemyType::Warden => 28.0,
+            EnemyType::Bearer => 24.0,
+            _ => 20.0,
+        }
+    }
+
+    //? Beaten and left alive: nothing more to fight.
+    pub fn is_kneeling(&self) -> bool {
+        self.state == EnemyState::Kneeling
+    }
+
+    //? A Warden gives up: back where she left it, or as its last blow lands.
+    pub fn kneel(&mut self) {
+        self.kill();
+        self.cracks = WARDEN_BLOWS;
+        self.state = EnemyState::Kneeling;
     }
 
     //? A strike that bites. A Ringer falls; a Warden takes a crack and is back on guard,
-    //? until the last one. Returns whether it died.
+    //? until the last one brings it to its knees. Returns whether that ended it.
     pub fn take_strike(&mut self) -> bool {
         if self.enemy_type == EnemyType::Warden && self.cracks + 1 < WARDEN_BLOWS {
             self.cracks += 1;
@@ -746,17 +1123,23 @@ impl Enemy {
             };
             return false;
         }
-        self.cracks += 1;
-        self.kill();
+        if self.enemy_type == EnemyType::Warden {
+            self.kneel();
+        } else {
+            self.kill();
+        }
         true
     }
 
     //? The note the blow now starting rings if it is parried.
     fn note(&self) -> u8 {
-        if self.enemy_type == EnemyType::Warden {
-            WARDEN_NOTES[(WARDEN_PHRASE.saturating_sub(self.phrase_left) as usize).min(2)]
-        } else {
-            RINGER_NOTES[self.attacks % RINGER_NOTES.len()]
+        let place = usize::from(self.phrase.saturating_sub(self.phrase_left));
+        match self.enemy_type {
+            EnemyType::Warden if self.phrase == HALL_PHRASE => HALL_NOTES[place.min(3)],
+            EnemyType::Warden => WARDEN_NOTES[place.min(2)],
+            EnemyType::Bearer => BEARER_NOTES[place.min(2)],
+            EnemyType::Caster => CASTER_NOTES[self.attacks % CASTER_NOTES.len()],
+            _ => RINGER_NOTES[self.attacks % RINGER_NOTES.len()],
         }
     }
 
@@ -902,7 +1285,10 @@ impl Enemy {
                 }
             }
 
-            EnemyState::Dead | EnemyState::Approach | EnemyState::Ready { .. } => {}
+            EnemyState::Dead
+            | EnemyState::Kneeling
+            | EnemyState::Approach
+            | EnemyState::Ready { .. } => {}
         }
         None
     }
@@ -941,10 +1327,10 @@ impl Enemy {
         entity::despawn_hitbox(&mut self.entity);
         //? Thrown back, away from where it faces (the player).
         let back = if self.entity.facing_right { -1.0 } else { 1.0 };
-        let knock = if self.enemy_type == EnemyType::Warden {
-            STAGGER_KNOCKBACK * 0.5
-        } else {
-            STAGGER_KNOCKBACK
+        let knock = match self.enemy_type {
+            EnemyType::Warden => STAGGER_KNOCKBACK * 0.5,
+            EnemyType::Bearer => STAGGER_KNOCKBACK * 0.3,
+            _ => STAGGER_KNOCKBACK,
         };
         self.entity.velocity.x = back * knock;
         self.phrase_left = 0;
@@ -964,9 +1350,9 @@ impl Enemy {
         self.death_flash_timer = config::scale_ticks(6, self.tick_rate);
     }
 
-    //? A Ringer that has noticed the player and is fighting.
+    //? A worker that has noticed the player and is fighting.
     pub fn in_fight(&self) -> bool {
-        matches!(self.enemy_type, EnemyType::Ringer | EnemyType::Warden)
+        self.is_worker()
             && matches!(
                 self.state,
                 EnemyState::Approach
@@ -1307,9 +1693,96 @@ mod tests {
         assert!(hits[3] - hits[2] <= 100, "stood waiting: {hits:?}");
     }
 
+    //? The hall's Warden: four blows to a phrase, and all four must be answered.
+    #[test]
+    fn the_hall_warden_strikes_four_times_a_phrase() {
+        let mut beat = Beat::new(90);
+        let floor = AABB::new(Vec2::new(100.0, 200.0), Vec2::new(400.0, 16.0));
+        let mut e = Enemy::new(Vec2::new(100.0, 176.0), EnemyType::Warden);
+        e.phrase = HALL_PHRASE;
+        e.bind_to_platform(&[floor]);
+        let db = MoveDatabase::warden();
+        let mut blows = Vec::new();
+        let mut bells = 0;
+        while bells < 3 {
+            beat.advance();
+            e.beat = Some(beat);
+            let her = e.entity.position + Vec2::new(30.0, 0.0);
+            e.fixed_update(1.0 / 60.0, her, &[floor], &[], 2000.0, 800.0, &db, 60);
+            bells += usize::from(e.rang_this_tick);
+            if e.struck_this_tick {
+                blows.push(beat.tick());
+            }
+        }
+        assert_eq!(blows.len(), 8);
+        assert!(blows.iter().all(|t| t % 10 == 0), "{blows:?}");
+        for _ in 0..3 {
+            assert_eq!(e.on_parried(), Parried::InPhrase);
+        }
+        assert_eq!(e.on_parried(), Parried::Opened);
+    }
+
+    //? The parry window, measured against a Ringer's real swing: pressed on any of the 8
+    //? ticks up to the blow it answers; earlier, or after, it does not.
+    #[test]
+    fn a_parry_answers_a_blow_for_eight_ticks() {
+        let floor = AABB::new(Vec2::new(100.0, 200.0), Vec2::new(400.0, 16.0));
+        let (workers, hers) = (MoveDatabase::enemies(), MoveDatabase::default());
+        let answered = |early: i64| {
+            let mut e = Enemy::new(Vec2::new(100.0, 176.0), EnemyType::Ringer);
+            e.bind_to_platform(&[floor]);
+            e.entity.facing_right = true;
+            e.state = EnemyState::Approach;
+            let mut her = Entity::new(e.entity.position + Vec2::new(20.0, 0.0), Vec2::ONE, 1.0);
+            let mut beat = Beat::new(100);
+            let mut until = None;
+            for _ in 0..200 {
+                beat.advance();
+                e.beat = Some(beat);
+                if let EnemyState::Ready { hit_tick } = e.state {
+                    until = Some(hit_tick as i64);
+                }
+                if until.is_some_and(|hit| beat.tick() as i64 == hit - early) {
+                    fsm::begin_move(&mut her.combat, MoveId::Parry, &hers);
+                } else if !her.combat.is_idle() {
+                    fsm::advance_combat_fsm(&mut her.combat, &hers);
+                }
+                let at = her.position;
+                e.fixed_update(1.0 / 60.0, at, &[floor], &[], 2000.0, 800.0, &workers, 60);
+                let guard = her.combat.current_move == Some(MoveId::Parry)
+                    && her.combat.phase == CombatPhase::Active;
+                if guard && entity::swing_meets_parry(&e.entity, &projectile::parry_aabb(&her)) {
+                    return true;
+                }
+                if e.struck_this_tick {
+                    return false; //* it landed
+                }
+            }
+            panic!("no blow came");
+        };
+        let caught: Vec<i64> = (-3..14).filter(|&t| answered(t)).collect();
+        assert_eq!(caught, (0..8).collect::<Vec<_>>());
+    }
+
+    //? Every blow can be answered: the next never comes before she is out of her last parry,
+    //? the freeze of meeting it included.
+    #[test]
+    fn no_blow_comes_faster_than_she_can_parry() {
+        const PARRY_HITSTOP: u64 = 5;
+        const EARLY: u64 = 4;
+        let parry = MoveDatabase::default().get(MoveId::Parry).total_frames() as u64;
+        let slowest = parry + PARRY_HITSTOP;
+        let gaps = WARDEN_GAPS.iter().chain(&BEARER_GAPS).chain(&HALL_GAPS);
+        let shortest = gaps.flatten().filter(|g| **g > 0).min().unwrap();
+        //* At the fastest tempo a floor has so far: 100 BPM, 9 ticks to a 16th.
+        for gap in [*shortest, RINGER_DOUBLE_GAP] {
+            assert!(gap * 9 + EARLY > slowest, "{gap} 16ths, {slowest} ticks");
+        }
+    }
+
     //? A Warden shrugs off blows until a phrase is answered; each opening takes one.
     #[test]
-    fn warden_takes_one_blow_per_opening_and_falls_to_the_third() {
+    fn warden_takes_one_blow_per_opening_and_kneels_at_the_third() {
         let mut e = Enemy::new(Vec2::new(100.0, 176.0), EnemyType::Warden);
         for blow in 1..=WARDEN_BLOWS {
             assert!(!e.can_be_struck());
@@ -1321,7 +1794,85 @@ mod tests {
             assert_eq!(e.take_strike(), blow == WARDEN_BLOWS);
             e.phrase_parried = 0;
         }
+        //? On its knees, not dead; a falling bell still kills it.
+        assert!(e.is_alive() && e.is_kneeling() && !e.in_fight());
+        e.kill();
         assert!(!e.is_alive());
+    }
+
+    //? CAST.md: a Bearer's three blows land on 16ths; its front turns a blade, its back and
+    //? a broken stance do not; it keeps its back turned to her for a moment.
+    #[test]
+    fn bearer_is_open_from_behind_or_after_a_whole_phrase() {
+        let db = MoveDatabase::enemies();
+        let (tells, hits) = fight(EnemyType::Bearer, &db, 20.0, 600);
+        assert!(hits[0] - tells[0] >= BEARER_TELL - 1, "{tells:?} {hits:?}");
+        assert!(
+            hits.len() >= 9 && hits.iter().all(|h| h % 9 == 0),
+            "{hits:?}"
+        );
+
+        let mut e = Enemy::new(Vec2::new(100.0, 176.0), EnemyType::Bearer);
+        e.entity.facing_right = true;
+        assert!(!e.can_be_struck_from(120.0) && e.can_be_struck_from(80.0));
+        assert_eq!(e.on_parried(), Parried::InPhrase);
+        assert_eq!(e.on_parried(), Parried::InPhrase);
+        assert!(!e.can_be_struck_from(120.0));
+        assert_eq!(e.on_parried(), Parried::Opened);
+        assert!(e.can_be_struck_from(120.0) && e.is_staggered());
+
+        //? She slips behind one that is coming for her.
+        let floor = AABB::new(Vec2::new(100.0, 200.0), Vec2::new(400.0, 16.0));
+        let mut e = Enemy::new(Vec2::new(100.0, 176.0), EnemyType::Bearer);
+        e.bind_to_platform(&[floor]);
+        e.entity.facing_right = true;
+        e.state = EnemyState::Approach;
+        let mut beat = Beat::new(90);
+        let mut turned = None;
+        for t in 1..60u16 {
+            beat.advance();
+            e.beat = Some(beat);
+            let her = Vec2::new(60.0, e.entity.position.y);
+            e.fixed_update(1.0 / 60.0, her, &[floor], &[], 2000.0, 800.0, &db, 60);
+            if !e.entity.facing_right {
+                turned = Some(t);
+                break;
+            }
+        }
+        assert_eq!(turned, Some(BEARER_TURN));
+    }
+
+    //? CAST.md: a Caster throws from where it stands, again and again, each drop due on a
+    //? 16th, and not through a gallery.
+    #[test]
+    fn caster_lobs_drops_that_land_on_sixteenths() {
+        let floor = AABB::new(Vec2::new(100.0, 200.0), Vec2::new(400.0, 16.0));
+        let throws = |solids: &[AABB], gap: Vec2| {
+            let mut beat = Beat::new(90);
+            let mut e = Enemy::new(Vec2::new(100.0, 176.0), EnemyType::Caster);
+            e.bind_to_platform(&[floor]);
+            let mut out = Vec::new();
+            for _ in 0..600 {
+                beat.advance();
+                e.beat = Some(beat);
+                let her = e.entity.position + gap;
+                let db = MoveDatabase::enemies();
+                e.fixed_update(1.0 / 60.0, her, solids, &[], 2000.0, 800.0, &db, 60);
+                if let Some(t) = e.threw {
+                    out.push((beat.tick(), t));
+                }
+            }
+            out
+        };
+        let thrown = throws(&[floor], Vec2::new(150.0, 0.0));
+        assert!(thrown.len() >= 5, "{} in ten seconds", thrown.len());
+        assert!(
+            thrown
+                .iter()
+                .all(|(t, d)| (t + d.ticks as u64).is_multiple_of(10))
+        );
+        let gallery = AABB::new(Vec2::new(100.0, 110.0), Vec2::new(400.0, 32.0));
+        assert!(throws(&[floor, gallery], Vec2::new(60.0, -110.0)).is_empty());
     }
 
     #[test]

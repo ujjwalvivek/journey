@@ -1,6 +1,7 @@
 //! Writes the score to a WAV file without running the game:
 //! `cargo run --release --example score -- out.wav`
-//! A made-up visit to floor 1: quiet, one Ringer, three Ringers, then the Warden.
+//! `... -- out.wav 2` writes floor 2's.
+//! A made-up visit to a floor: quiet, one Ringer, three Ringers, then the Warden.
 use game::beat::Beat;
 use game::score::{self, Frame, RATE, Scene, Score};
 use std::collections::HashMap;
@@ -30,8 +31,12 @@ fn main() -> std::io::Result<()> {
     let path = std::env::args().nth(1).unwrap_or("score.wav".into());
     let started = std::time::Instant::now();
     let voices: HashMap<_, _> = score::instruments().into_iter().collect();
-    let bells: Vec<_> = (0..score::BELLS.len()).map(score::parry_bell).collect();
-    let drone = score::drone();
+    let floor = std::env::args()
+        .nth(2)
+        .and_then(|f| f.parse::<usize>().ok());
+    let piece = score::piece(floor.map(|f| f.saturating_sub(1)));
+    let bells = score::parry_bells(piece);
+    let drone = score::drone(piece);
     let held: usize = voices.values().map(Vec::len).sum::<usize>() * size_of::<Frame>();
     println!(
         "{} sounds, {} MB, {:?}",
@@ -43,8 +48,9 @@ fn main() -> std::io::Result<()> {
     let per_tick = RATE as usize / 60;
     let total: u64 = VISIT.iter().map(|v| v.0).sum::<u64>() + 5;
     let mut out = vec![[0.0; 2]; total as usize * RATE as usize];
-    let (mut beat, mut score) = (Beat::new(100), Score::default());
+    let (mut beat, mut score) = (Beat::new(piece.bpm), Score::new(piece));
     let (mut notes, mut drone_gain) = (Vec::new(), 0.4f32);
+    let step = u64::from(beat.ticks_per_step());
     let mut tick = 0;
     for (n, (seconds, workers, warden, parries)) in VISIT.into_iter().enumerate() {
         for t in 0..seconds * 60 {
@@ -56,8 +62,8 @@ fn main() -> std::io::Result<()> {
                 she_is_down: false,
             };
             let at = tick * per_tick;
-            if parries > 0 && beat.on_step() && t / 9 % (parries * 60 / 9) == 12 {
-                let note = [4, 3, 1][(t / 9 / (parries * 60 / 9)) as usize % 3];
+            if parries > 0 && beat.on_step() && t / step % (parries * 60 / step) == 12 {
+                let note = [4, 3, 1][(t / step / (parries * 60 / step)) as usize % 3];
                 score.parried(&beat, note);
                 mix(&mut out, at, &bells[note as usize], 0.9, 0.0);
             }

@@ -162,6 +162,42 @@ pub fn hit() -> Vec<Frame> {
     placed(&out, 0.4, 0.5)
 }
 
+//? A ladle flung: iron on the pot's rim and the hot metal leaving it.
+pub fn fling() -> Vec<Frame> {
+    let mut out = silence(0.7);
+    lay(&mut out, 0.0, &inst::anvil(RATE, 587.33, 0.3), 0.3);
+    lay(
+        &mut out,
+        0.02,
+        &grit(0.45, 900.0, 3600.0, 0.16, 0x71a3),
+        0.9,
+    );
+    placed(&out, 0.3, 0.26)
+}
+
+//? Molten metal on stone: a wet slap, then it spits and cools.
+pub fn splash() -> Vec<Frame> {
+    let mut out = silence(1.0);
+    lay(&mut out, 0.0, &inst::drum(RATE, 110.0, 0.2, 0.7), 0.35);
+    lay(&mut out, 0.0, &grit(0.1, 1800.0, 600.0, 0.03, 0x5b1a), 0.8);
+    lay(
+        &mut out,
+        0.02,
+        &grit(0.9, 7000.0, 3000.0, 0.22, 0x5b1b),
+        0.45,
+    );
+    placed(&out, 0.25, 0.24)
+}
+
+//? A bell cast for a shield turning a blade: the dull clank of one held by the arm.
+pub fn turned() -> Vec<Frame> {
+    let mut out = silence(0.8);
+    lay(&mut out, 0.0, &inst::anvil(RATE, 246.94, 0.35), 0.6);
+    lay(&mut out, 0.0, &inst::bar(RATE, 164.81, 0.6), 0.6);
+    lay(&mut out, 0.0, &inst::drum(RATE, 98.0, 0.2, 0.9), 0.4);
+    placed(&out, 0.3, 0.4)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,6 +216,9 @@ mod tests {
             ("grab", wall_grab()),
             ("slide", wall_slide()),
             ("land", land()),
+            ("fling", fling()),
+            ("splash", splash()),
+            ("turned", turned()),
         ] {
             let level = start(s);
             assert!(level > 0.01, "{name} is silent");

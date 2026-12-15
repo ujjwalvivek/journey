@@ -218,8 +218,10 @@ impl Default for MoveDatabase {
                 MoveData {
                     id: MoveId::Parry,
                     startup_frames: 0,
-                    active_frames: 6,
-                    recovery_frames: 14,
+                    //* 133 ms to meet a blow. With the recovery it must stay 20 in all: the
+                    //* spacing of blows in a phrase is set by it.
+                    active_frames: 8,
+                    recovery_frames: 12,
                     damage: 0,
                     knockback: Vec2::ZERO,
                     recoil: Vec2::ZERO,

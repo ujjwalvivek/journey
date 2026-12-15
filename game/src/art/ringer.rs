@@ -10,32 +10,33 @@
  *--------------------------------------------------------------------------------**/
 use super::canvas::{Canvas, Rgb, rgb, scale};
 use super::tuner::{OUTLINE, angle_vec, disc, ease, fill_polygon, line, linear, outline, rotate};
+use super::workers;
 use crate::combat::moves::MoveDatabase;
 use crate::enemy::{Enemy, EnemyState, EnemyType};
 use crate::input::JourneyAction;
 use engine::{Context, RenderLayer, Vec2};
 
-const SKIN: Rgb = rgb(150, 104, 80);
-const SKIN_DARK: Rgb = rgb(104, 70, 54);
-const WRAP: Rgb = rgb(186, 176, 156);
-const WRAP_DARK: Rgb = rgb(132, 122, 104);
-const SLIT: Rgb = rgb(30, 22, 20);
-const APRON: Rgb = rgb(78, 54, 38);
-const APRON_DARK: Rgb = rgb(54, 36, 26);
-const BRONZE: Rgb = rgb(170, 118, 60);
-const BRONZE_HI: Rgb = rgb(226, 176, 102);
-const BRONZE_DARK: Rgb = rgb(96, 62, 32);
-const TROUSERS: Rgb = rgb(62, 50, 44);
-const BOOTS: Rgb = rgb(30, 24, 24);
-const HANDLE: Rgb = rgb(122, 88, 54);
-const IRON: Rgb = rgb(78, 76, 82);
-const IRON_HI: Rgb = rgb(150, 148, 156);
+pub(super) const SKIN: Rgb = rgb(150, 104, 80);
+pub(super) const SKIN_DARK: Rgb = rgb(104, 70, 54);
+pub(super) const WRAP: Rgb = rgb(186, 176, 156);
+pub(super) const WRAP_DARK: Rgb = rgb(132, 122, 104);
+pub(super) const SLIT: Rgb = rgb(30, 22, 20);
+pub(super) const APRON: Rgb = rgb(78, 54, 38);
+pub(super) const APRON_DARK: Rgb = rgb(54, 36, 26);
+pub(super) const BRONZE: Rgb = rgb(170, 118, 60);
+pub(super) const BRONZE_HI: Rgb = rgb(226, 176, 102);
+pub(super) const BRONZE_DARK: Rgb = rgb(96, 62, 32);
+pub(super) const TROUSERS: Rgb = rgb(62, 50, 44);
+pub(super) const BOOTS: Rgb = rgb(30, 24, 24);
+pub(super) const HANDLE: Rgb = rgb(122, 88, 54);
+pub(super) const IRON: Rgb = rgb(78, 76, 82);
+pub(super) const IRON_HI: Rgb = rgb(150, 148, 156);
 //? Bronze rings when its armour is struck by a parry.
 const RING: [f32; 3] = [1.0, 0.78, 0.45];
 const TUNER_BLUE: [f32; 3] = [0.62, 0.80, 1.0];
 
 const CANVAS: u32 = 104;
-const ORIGIN: Vec2 = Vec2::new(52.0, 90.0);
+pub(super) const ORIGIN: Vec2 = Vec2::new(52.0, 90.0);
 //? The Warden's colours.
 const PLATE: Rgb = rgb(70, 70, 82);
 const PLATE_HI: Rgb = rgb(132, 132, 148);
@@ -71,7 +72,10 @@ pub struct Look {
     pub targeted: bool,
     pub dead_fade: f32,
     //? A Warden, and the cracks in its bell.
+    pub kind: EnemyType,
     pub warden: bool,
+    //? A Bearer's bell still shivering from a blow, 1 to 0.
+    pub ring: f32,
     pub cracks: u8,
     //? How far into its stagger it is, 0..1.
     pub stagger_t: f32,
@@ -102,7 +106,9 @@ impl Look {
             walking: enemy.entity.velocity.x.abs() > 5.0,
             targeted,
             dead_fade: 1.0 - (enemy.death_flash_timer as f32 / 6.0).clamp(0.0, 1.0),
+            kind: enemy.enemy_type,
             warden: enemy.enemy_type == EnemyType::Warden,
+            ring: (1.0 - f32::from(enemy.rung_for) / 24.0).max(0.0),
             cracks: enemy.cracks,
             stagger_t: match enemy.state {
                 EnemyState::Staggered { timer } => {
@@ -199,6 +205,15 @@ fn pose(look: &Look, time: f32) -> Pose {
             front_leg: (0.7, 0.3),
             back_leg: (-0.1, 0.9),
         },
+        //? A beaten Warden: down on one knee, head bowed, breathing hard.
+        EnemyState::Kneeling => Pose {
+            lean: 0.5 + (time * 2.2).sin() * 0.03,
+            crouch: 8.0,
+            hammer: 0.9,
+            reach: 0.9,
+            front_leg: (1.45, 1.45),
+            back_leg: (-0.2, 1.3),
+        },
         EnemyState::Dead => Pose {
             lean: 0.8,
             crouch: 6.0,
@@ -244,6 +259,8 @@ fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
             hip + Vec2::new(-2.0 * k, 11.0 * k),
             hip + Vec2::new(-9.0 * k + swing, 10.0 * k),
         ];
+        //* On its knees the cloak pools on the floor.
+        let cloak = cloak.map(|q| Vec2::new(q.x, q.y.min(ORIGIN.y - 1.0)));
         fill_polygon(c, &cloak, CLOAK);
         line(c, cloak[0], cloak[3], 1.4, CLOAK_DARK);
     }
@@ -458,10 +475,174 @@ fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
     weapon_head
 }
 
+//? A worker up in the tower at the end: wraps off and round the neck, no weapon, both hands
+//? on a bell rope.
+pub struct Freed {
+    pub warden: bool,
+    //? How far the rope is pulled down, 0 to 1.
+    pub pull: f32,
+    //? Which of them it is, for hair and build.
+    pub look: usize,
+}
+
+//? Height of their hands over the floor when the rope is up.
+pub const FREED_HANDS: f32 = 31.0;
+
+pub fn draw_freed(ctx: &mut Context<JourneyAction>, feet: Vec2, f: &Freed) {
+    const HAIR: [Rgb; 4] = [
+        rgb(52, 40, 34),
+        rgb(128, 122, 118),
+        rgb(96, 60, 38),
+        rgb(34, 30, 34),
+    ];
+    let mut c = Canvas::new(CANVAS, CANVAS);
+    let k = if f.warden { 1.35 } else { 1.0 };
+    let bend = f.pull * 2.0;
+    let hip = ORIGIN + Vec2::new(0.0, HIP_Y * k + bend);
+    let shoulder = hip + Vec2::new(1.0 + f.pull, (SHOULDER_Y - HIP_Y) * k);
+    let head = shoulder + Vec2::new(0.6, -4.2 * k);
+    let hands = ORIGIN + Vec2::new(9.0 * k, -FREED_HANDS * k + f.pull * 5.0);
+    let (plate, plate_hi, plate_dark) = if f.warden {
+        (PLATE, PLATE_HI, PLATE_DARK)
+    } else {
+        (BRONZE, BRONZE_HI, BRONZE_DARK)
+    };
+    for (x, tone) in [(-2.0, 0.75), (2.0, 1.0)] {
+        let knee = hip + Vec2::new(x * k + 0.8, 6.0 * k - bend * 0.5);
+        let foot = ORIGIN + Vec2::new(x * 1.3 * k, -1.0);
+        line(
+            &mut c,
+            hip + Vec2::new(x * 0.7, 0.0),
+            knee,
+            2.8 * k,
+            scale(TROUSERS, tone),
+        );
+        line(&mut c, knee, foot, 2.4 * k, scale(TROUSERS, tone));
+        line(&mut c, foot, foot + Vec2::new(2.0 * k, 0.0), 2.0, BOOTS);
+    }
+    line(
+        &mut c,
+        shoulder - Vec2::new(2.0, 0.0),
+        hands + Vec2::new(0.0, 3.0),
+        2.2 * k,
+        SKIN_DARK,
+    );
+    let waist = hip - Vec2::new(0.0, 2.0);
+    let side = Vec2::new(3.4 * k, 0.0);
+    fill_polygon(
+        &mut c,
+        &[shoulder - side, shoulder + side, waist + side, waist - side],
+        plate,
+    );
+    line(&mut c, shoulder - side, waist - side, 1.2, plate_dark);
+    line(
+        &mut c,
+        shoulder + side * 0.7,
+        waist + side * 0.6,
+        1.0,
+        plate_hi,
+    );
+    let hem = Vec2::new(0.0, 8.0 * k);
+    fill_polygon(
+        &mut c,
+        &[
+            waist - side,
+            waist + side,
+            hip + side * 1.15 + hem,
+            hip - side + hem,
+        ],
+        APRON,
+    );
+    //? The wraps, loose round the neck; a bare head, looking up at the bell.
+    disc(&mut c, head, 3.2 * k, SKIN);
+    let hair = HAIR[f.look % HAIR.len()];
+    disc(&mut c, head + Vec2::new(-1.2, -1.2) * k, 2.6 * k, hair);
+    line(
+        &mut c,
+        head + Vec2::new(-2.0, -2.6) * k,
+        head + Vec2::new(1.6, -2.8) * k,
+        1.4 * k,
+        hair,
+    );
+    line(
+        &mut c,
+        shoulder + Vec2::new(-2.4, -1.0) * k,
+        shoulder + Vec2::new(3.0, -1.0) * k,
+        2.0,
+        WRAP,
+    );
+    line(
+        &mut c,
+        shoulder + Vec2::new(-2.4, -0.6) * k,
+        shoulder + Vec2::new(-4.4, 4.0) * k,
+        1.0,
+        WRAP_DARK,
+    );
+    line(&mut c, shoulder + Vec2::new(2.0, 0.5), hands, 2.4 * k, SKIN);
+    disc(&mut c, hands, 1.2 * k, SKIN);
+    outline(&mut c);
+    blit(ctx, &c, feet - ORIGIN, RenderLayer::Debug);
+}
+
+//? Draw a small canvas as rects, its top left at `at`: rows of equal pixels become one each.
+pub(super) fn blit(ctx: &mut Context<JourneyAction>, c: &Canvas, at: Vec2, layer: RenderLayer) {
+    for y in 0..c.h as i32 {
+        let mut x = 0;
+        while let Some((col, a)) = c.get(x, y) {
+            let mut end = x + 1;
+            while c.get(end, y) == Some((col, a)) {
+                end += 1;
+            }
+            if a > 0.0 {
+                ctx.draw_rect_layer(
+                    layer,
+                    at.round() + Vec2::new(x as f32, y as f32),
+                    Vec2::new((end - x) as f32, 1.0),
+                    linear(col, 1.0),
+                );
+            }
+            x = end;
+        }
+    }
+}
+
+//? One worker as a picture, for looking at poses without playing (examples/poses.rs).
+pub fn picture(look: &Look, time: f32) -> Canvas {
+    let mut c = Canvas::new(CANVAS, CANVAS);
+    match look.kind {
+        EnemyType::Caster => workers::caster(&mut c, look, time),
+        EnemyType::Bearer => workers::bearer(&mut c, look, time),
+        _ => rasterise(&mut c, &pose(look, time), look),
+    };
+    outline(&mut c);
+    c
+}
+
+//? The Caster's pot and a full ladle light the air round them: where, how wide, how strong.
+pub fn lights(look: &Look, time: f32) -> Vec<(Vec2, f32, f32)> {
+    if look.kind != EnemyType::Caster || look.state == EnemyState::Dead {
+        return Vec::new();
+    }
+    let side = if look.facing_right { 1.0 } else { -1.0 };
+    let at = |q: Vec2| look.pos + Vec2::new(q.x * side, 16.0 + q.y);
+    let flick = 0.85 + 0.15 * (time * 9.0 + look.pos.x).sin();
+    let mut out = vec![(at(workers::POT - Vec2::new(0.0, 3.0)), 22.0, 0.4 * flick)];
+    if matches!(look.state, EnemyState::MeleeWindup { .. }) && look.windup_t > 0.4 {
+        let up = (look.windup_t - 0.4) / 0.6;
+        let ladle = workers::caster(&mut Canvas::new(1, 1), look, time) - ORIGIN;
+        out.push((at(ladle), 12.0 + 8.0 * up, 0.3 + 0.35 * up));
+    }
+    out
+}
+
 pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
     let mut c = Canvas::new(CANVAS, CANVAS);
     let p = pose(look, time);
-    let hammer_head = rasterise(&mut c, &p, look);
+    let hammer_head = match look.kind {
+        EnemyType::Caster => workers::caster(&mut c, look, time),
+        EnemyType::Bearer => workers::bearer(&mut c, look, time),
+        _ => rasterise(&mut c, &p, look),
+    };
     outline(&mut c);
 
     //? Feet sit at the bottom of the hitbox.
@@ -598,7 +779,9 @@ mod tests {
             walking: false,
             targeted: false,
             dead_fade: 0.0,
+            kind: EnemyType::Ringer,
             warden: false,
+            ring: 0.0,
             cracks: 0,
             stagger_t: 0.0,
         };

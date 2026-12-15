@@ -1,3 +1,4 @@
+use super::canvas::{Canvas, Rgb, add, fbm, hash, mix, rand01, rgb, scale, value_noise};
 /**--------------------------------------------------------------------------------
  *!  The world drawn in code (step 3, ADR D-006).
  *?  A floor is painted once when it loads into layers of pixels, uploaded as
@@ -9,7 +10,7 @@
  *?  Props (bells at grapple anchors, checkpoint bells, the exit) and particles
  *?  are drawn per frame on top. Palette and rules: docs/steps/03-world.md.
  *--------------------------------------------------------------------------------**/
-use super::canvas::{Canvas, Rgb, add, fbm, hash, mix, rand01, rgb, scale, value_noise};
+use super::hall;
 use crate::input::JourneyAction;
 use crate::ldtk::{LdtkLevel, Material};
 use engine::{Context, Rect, RenderLayer, Vec2};
@@ -38,6 +39,51 @@ const WARM_HAZE: Rgb = rgb(96, 48, 30);
 const SHAFT_LIGHT: Rgb = rgb(255, 178, 122);
 //? The tuner's colour (CAST.md); used for the grapple highlight.
 pub const TUNER_BLUE: [f32; 3] = [0.62, 0.80, 1.0];
+
+//? The colours a floor's stone and light come in.
+#[derive(Clone, Copy)]
+struct Tone {
+    hall: bool,
+    stone: Rgb,
+    mortar: Rgb,
+    brick: Rgb,
+    //* Top edges catch this light.
+    rim: Rgb,
+    //* What things set back from the play plane fade toward.
+    air: Rgb,
+    //* The light from below and how much of it there is at the bottom.
+    below: Rgb,
+    below_k: f32,
+}
+
+const TOWER: Tone = Tone {
+    hall: false,
+    stone: STONE,
+    mortar: MORTAR,
+    brick: BRICK,
+    rim: SKY_RIM,
+    air: BACK_FOG,
+    below: WARM_GLOW,
+    below_k: 0.45,
+};
+//? Floor 2: lamplight on limestone gone yellow with smoke.
+const HALL: Tone = Tone {
+    hall: true,
+    stone: rgb(98, 86, 64),
+    mortar: rgb(42, 35, 26),
+    brick: rgb(108, 66, 44),
+    rim: rgb(240, 206, 142),
+    air: rgb(40, 31, 24),
+    below: rgb(255, 170, 84),
+    below_k: 0.16,
+};
+
+fn tone_of(level: &LdtkLevel) -> &'static Tone {
+    match level.identifier.as_str() {
+        "Floor2_TuningHall" => &HALL,
+        _ => &TOWER,
+    }
+}
 
 const FAR_PARALLAX: f32 = 0.3;
 pub const BACK_PARALLAX: f32 = 0.82;
@@ -151,10 +197,16 @@ impl Painted {
         };
 
         let (fw, fh) = layer_size(FAR_PARALLAX);
-        let far = paint_far(fw, fh, seed);
         let (bw, bh) = layer_size(BACK_PARALLAX);
-        let windows = window_rects(bw, bh);
-        let (back, light) = paint_back(bw, bh, &windows, seed);
+        let (far, (back, light)) = if tone_of(level).hall {
+            (
+                hall::paint_far(fw, fh, seed),
+                (hall::paint_back(bw, bh, seed), Canvas::new(1, 1)),
+            )
+        } else {
+            let windows = window_rects(bw, bh);
+            (paint_far(fw, fh, seed), paint_back(bw, bh, &windows, seed))
+        };
         let play = paint_play(level, seed);
 
         let chain_tops = level
@@ -1304,18 +1356,18 @@ fn depth_in_cells(level: &LdtkLevel, cx: i32, cy: i32) -> i32 {
     4
 }
 
-fn stone_pattern(x: i32, y: i32, s: u32) -> Rgb {
+fn stone_pattern(x: i32, y: i32, s: u32, tone: &Tone) -> Rgb {
     let row = y.div_euclid(12);
     let off = if row % 2 == 0 { 0 } else { 12 };
     let in_x = (x + off).rem_euclid(24);
     let in_y = y.rem_euclid(12);
     if in_x == 0 || in_y == 0 {
-        return scale(MORTAR, 0.9 + 0.2 * rand01(x, y, s));
+        return scale(tone.mortar, 0.9 + 0.2 * rand01(x, y, s));
     }
     let block = (x + off).div_euclid(24);
     let k = 0.80 + 0.32 * rand01(block, row, s);
     let grain = fbm(x as f32 * 0.22, y as f32 * 0.22, s, 3) * 0.24 - 0.12;
-    let mut c = scale(STONE, k + grain);
+    let mut c = scale(tone.stone, k + grain);
     match in_y {
         1 => c = scale(c, 1.14),
         11 => c = scale(c, 0.84),
@@ -1329,7 +1381,7 @@ fn stone_pattern(x: i32, y: i32, s: u32) -> Rgb {
     c
 }
 
-fn brick_pattern(x: i32, y: i32, s: u32) -> Rgb {
+fn brick_pattern(x: i32, y: i32, s: u32, tone: &Tone) -> Rgb {
     let row = y.div_euclid(5);
     let off = if row % 2 == 0 { 0 } else { 5 };
     let in_x = (x + off).rem_euclid(10);
@@ -1339,7 +1391,7 @@ fn brick_pattern(x: i32, y: i32, s: u32) -> Rgb {
     }
     let k = 0.78 + 0.36 * rand01((x + off).div_euclid(10), row, s);
     let mut c = scale(
-        BRICK,
+        tone.brick,
         k + fbm(x as f32 * 0.4, y as f32 * 0.4, s, 2) * 0.16 - 0.08,
     );
     if in_y == 1 {
@@ -1383,6 +1435,7 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
     let h = level.rows as u32 * TILE as u32;
     let mut c = Canvas::new(w, h);
     let s = seed.wrapping_add(3);
+    let tone = tone_of(level);
 
     for cy in 0..level.rows as i32 {
         for cx in 0..level.cols as i32 {
@@ -1394,7 +1447,7 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
                 Some(Material::Molten) => paint_molten_cell(&mut c, cx, cy, s),
                 None => {
                     if opaque(level, cx, cy + 1) {
-                        paint_debris(&mut c, cx, cy, s);
+                        paint_debris(&mut c, cx, cy, s, tone);
                     }
                 }
             }
@@ -1429,6 +1482,33 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
     for e in level.entities.iter().filter(|e| e.identifier == "Column") {
         paint_column(&mut c, level, e.px[0] as i32, e.px[1] as i32, s);
     }
+    //? The hall's tools, and the rails and handrails along its floors.
+    for e in &level.entities {
+        let x = e.px[0] as i32;
+        let cy = (e.px[1] as i32 - 1).div_euclid(TILE) + 1;
+        match e.identifier.as_str() {
+            "Lathe" => hall::paint_lathe(&mut c, x, cy * TILE),
+            "Cart" => {
+                let walkable = |cx: &i32| opaque(level, *cx, cy) && !opaque(level, *cx, cy - 1);
+                let here = x.div_euclid(TILE);
+                let left = (0..here).rev().take_while(walkable);
+                for cx in left.chain((here..level.cols as i32).take_while(walkable)) {
+                    hall::paint_rail(&mut c, cx * TILE, cy * TILE);
+                }
+                hall::paint_cart(&mut c, x, cy * TILE);
+            }
+            _ => {}
+        }
+    }
+    if tone.hall {
+        for cy in 1..level.rows as i32 {
+            for cx in 0..level.cols as i32 {
+                if material(level, cx, cy) == Some(Material::Bronze) && !opaque(level, cx, cy - 1) {
+                    hall::paint_handrail(&mut c, cx * TILE, cy * TILE);
+                }
+            }
+        }
+    }
     //? Great bells are not painted: they hang live, so they can be cut down (hanging_bell.rs).
 
     //? Contact shadows: air next to a surface darkens, so ledges stand off the wall behind.
@@ -1462,14 +1542,14 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
     for y in 0..h as i32 {
         let v = y as f32 / h as f32;
         let bright = 1.0 - 0.28 * v;
-        let warm = v.powi(3) * 0.45;
+        let warm = v.powi(3) * tone.below_k;
         for x in 0..w as i32 {
             if let Some((col, a)) = c.get(x, y)
                 && a > 0.0
             {
                 let lit = add(
                     scale(col, bright),
-                    scale(WARM_GLOW, warm * (col[0] / 255.0)),
+                    scale(tone.below, warm * (col[0] / 255.0)),
                 );
                 c.set(x, y, lit, a);
             }
@@ -1482,6 +1562,7 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
 //? behind her. Capital, shaft, base, from the underside of whatever is over `placed` down to
 //? the first solid cell, so it always carries something.
 fn paint_column(c: &mut Canvas, level: &LdtkLevel, x: i32, placed: i32, s: u32) {
+    let tone = tone_of(level);
     let top = column_top(level, x, placed);
     let mut bottom = top;
     while bottom < c.h as i32 && !opaque(level, x.div_euclid(TILE), bottom.div_euclid(TILE)) {
@@ -1513,7 +1594,7 @@ fn paint_column(c: &mut Canvas, level: &LdtkLevel, x: i32, placed: i32, s: u32) 
         };
         for dx in -half..half {
             let col = if k > 0.0 {
-                scale(STONE, k * back * if dx < 0 { 1.1 } else { 0.85 })
+                scale(tone.stone, k * back * if dx < 0 { 1.1 } else { 0.85 })
             } else {
                 //? The shaft: drums of stone, lit from the left.
                 let u = (dx + half) as f32 / (2 * half) as f32;
@@ -1521,20 +1602,20 @@ fn paint_column(c: &mut Canvas, level: &LdtkLevel, x: i32, placed: i32, s: u32) 
                 let drum = (y - top).rem_euclid(28) == 0;
                 let grain = fbm(x as f32 * 0.2 + dx as f32 * 0.3, y as f32 * 0.15, s, 2) * 0.12;
                 if drum {
-                    scale(MORTAR, 0.8)
+                    scale(tone.mortar, 0.8)
                 } else {
-                    scale(STONE, back * (light + grain))
+                    scale(tone.stone, back * (light + grain))
                 }
             };
-            c.set(x + dx, y, mix(col, BACK_FOG, 0.08), 1.0);
+            c.set(x + dx, y, mix(col, tone.air, 0.08), 1.0);
         }
     }
     //? The stone above has a chipped underside: the capital shows through the chips.
     for y in top - 4..top {
         for dx in -CAP / 2..CAP / 2 {
             if c.get(x + dx, y).is_some_and(|(_, a)| a == 0.0) {
-                let col = scale(STONE, 0.7 * back * if dx < 0 { 1.1 } else { 0.85 });
-                c.set(x + dx, y, mix(col, BACK_FOG, 0.08), 1.0);
+                let col = scale(tone.stone, 0.7 * back * if dx < 0 { 1.1 } else { 0.85 });
+                c.set(x + dx, y, mix(col, tone.air, 0.08), 1.0);
             }
         }
     }
@@ -1550,6 +1631,7 @@ fn column_top(level: &LdtkLevel, x: i32, placed: i32) -> i32 {
 }
 
 fn paint_solid_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, m: Material, s: u32) {
+    let tone = tone_of(level);
     let up = !opaque(level, cx, cy - 1);
     let down = !opaque(level, cx, cy + 1);
     let left = !opaque(level, cx - 1, cy);
@@ -1576,9 +1658,9 @@ fn paint_solid_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, m: Mate
             }
 
             let mut col = match m {
-                Material::Brick => brick_pattern(x, y, s),
+                Material::Brick => brick_pattern(x, y, s, tone),
                 Material::Bronze => bronze_pattern(x, y, s),
-                _ => stone_pattern(x, y, s),
+                _ => stone_pattern(x, y, s, tone),
             };
             //? Deeper inside a mass is darker.
             col = scale(col, 1.0 - 0.11 * depth.min(3) as f32);
@@ -1586,7 +1668,7 @@ fn paint_solid_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, m: Mate
             let rim = if m == Material::Bronze {
                 BRONZE_EDGE
             } else {
-                SKY_RIM
+                tone.rim
             };
             match e_up {
                 0 => col = mix(col, rim, 0.7),
@@ -1611,6 +1693,7 @@ fn paint_solid_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, m: Mate
 }
 
 fn paint_timber_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, s: u32) {
+    let tone = tone_of(level);
     let is_timber = |dx: i32| matches!(material(level, cx + dx, cy), Some(Material::Timber));
     for lx in 0..TILE {
         let x = cx * TILE + lx;
@@ -1618,7 +1701,7 @@ fn paint_timber_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, s: u32
             let y = cy * TILE + ly;
             let grain = value_noise(x as f32 * 0.35, ly as f32 * 1.7 + cy as f32, s);
             let mut col = match ly {
-                0 => mix(TIMBER_HI, SKY_RIM, 0.35),
+                0 => mix(TIMBER_HI, tone.rim, 0.35),
                 1 => TIMBER_HI,
                 4 => scale(TIMBER_DARK, 0.7),
                 _ => mix(TIMBER, TIMBER_DARK, grain * 0.6),
@@ -1664,7 +1747,7 @@ fn paint_molten_cell(c: &mut Canvas, cx: i32, cy: i32, s: u32) {
 }
 
 //? Rubble and the odd bronze shard on top of solid ground.
-fn paint_debris(c: &mut Canvas, cx: i32, cy: i32, s: u32) {
+fn paint_debris(c: &mut Canvas, cx: i32, cy: i32, s: u32, tone: &Tone) {
     let base_y = cy * TILE + TILE - 1;
     for lx in 0..TILE {
         let x = cx * TILE + lx;
@@ -1672,7 +1755,12 @@ fn paint_debris(c: &mut Canvas, cx: i32, cy: i32, s: u32) {
         if r < 0.07 {
             let tall = if r < 0.025 { 2 } else { 1 };
             for k in 0..tall {
-                c.set(x, base_y - k, mix(scale(STONE, 1.15), SKY_RIM, 0.25), 1.0);
+                c.set(
+                    x,
+                    base_y - k,
+                    mix(scale(tone.stone, 1.15), tone.rim, 0.25),
+                    1.0,
+                );
             }
         }
     }

@@ -17,7 +17,9 @@ pub mod input;
 pub mod ldtk;
 pub mod level;
 pub mod level_editor;
-pub mod player;
+pub mod met;
+pub mod molten;
+mod player;
 pub mod projectile;
 pub mod rope;
 pub mod save;
@@ -68,6 +70,14 @@ fn floor_name(level_id: &str) -> Option<&'static str> {
         "Floor2_TuningHall" => Some("THE TUNING HALL"),
         _ => None,
     }
+}
+
+#[derive(Default)]
+struct FrameLog {
+    count: u32,
+    total: f32,
+    worst: f32,
+    slow: u32,
 }
 
 struct VfxBurst {
@@ -233,6 +243,7 @@ pub struct JourneyGame {
     pub(crate) physics_config: PhysicsConfig,
     enemy_move_db: MoveDatabase,
     warden_move_db: MoveDatabase,
+    molten: molten::Molten,
     initial_screen_height: f32,
     screen_initialized: bool,
     init_frame_count: u32,
@@ -248,6 +259,12 @@ pub struct JourneyGame {
     painting: Option<(usize, std::thread::JoinHandle<art::world::Painted>)>,
     //? The descent CONTINUE picks up (saved).
     run: Option<save::Run>,
+    //? Who she has met this descent, and how it ended.
+    met: met::Met,
+    //? Fallen workers on their way back to their places, once those are out of sight.
+    returning: Vec<usize>,
+    //? The tower behind the credits, while they show.
+    tower: Option<art::tower::Tower>,
     //? Seconds since the hatch fell open.
     hatch_t: f32,
     //? Between floors: from leaving one until her feet touch the next.
@@ -299,6 +316,9 @@ pub struct JourneyGame {
     score_notes: Vec<score::Note>,
     //? The drone loudness last asked for, so it is only changed when it must.
     drone_level: f64,
+    //? She has come to a floor with another drone: one gives way to the other.
+    new_drone: bool,
+    frame_log: FrameLog,
     audio_music_state: AudioMusicState,
     audio_options_ducked: bool,
     pending_game_audio: Vec<AudioEvent>,
@@ -515,6 +535,8 @@ impl JourneyGame {
             self.load_floor(floor, ctx);
         }
         self.reset_run();
+        self.met = run.met;
+        self.enemies = Self::build_enemies(&self.level, &self.met);
         if self.level.floor.is_some() {
             for i in run.taken {
                 if let Some((_, mv)) = self.level.unlocks.get(i) {
@@ -559,11 +581,13 @@ impl JourneyGame {
         }
         self.level.reload_from_ldtk(source, ctx.screen_height);
         self.level.shift(top - self.level.top);
-        self.enemies = Self::build_enemies(&self.level);
+        self.enemies = Self::build_enemies(&self.level, &self.met);
+        self.returning.clear();
         self.great_bells = Self::build_great_bells(&self.level);
         self.hangings = Self::build_hangings(&self.level);
         self.anchor_swing = vec![(0.0, 0.0); self.level.grapple_nodes.len()];
         self.projectiles = ProjectilePool::new();
+        self.molten = molten::Molten::default();
         self.player.grapple_target = None;
         self.player.grapple_chain = None;
         self.player.last_anchor = None;
@@ -571,7 +595,24 @@ impl JourneyGame {
         self.rung.clear();
         self.checkpoint = None;
         self.test_start = None;
+        self.tune_in();
         log::debug!("floor {} in place, top at {top}", floor + 1);
+    }
+
+    //? The floor's own tempo, key and music.
+    fn tune_in(&mut self) {
+        let piece = score::piece(self.level.floor);
+        let place = score::pieces()
+            .iter()
+            .position(|p| std::ptr::eq(*p, piece))
+            .unwrap_or(0);
+        if self.audio_assets.piece != place {
+            self.audio_assets.piece = place;
+            self.new_drone = true;
+        }
+        self.clock.set_bpm(piece.bpm);
+        self.score = score::Score::new(piece);
+        self.score_notes.clear();
     }
 
     //? A floor's art: painted before, being painted, or painted now.
@@ -636,18 +677,81 @@ impl JourneyGame {
         }
     }
 
-    fn build_enemies(level: &Level) -> Vec<Enemy> {
+    //? Everyone in their places, but for a Warden already beaten: on its knees, or gone.
+    fn build_enemies(level: &Level, met: &met::Met) -> Vec<Enemy> {
         //? JOURNEY_EMPTY=1: nobody home, to look at a floor or test the way down.
         #[cfg(not(target_arch = "wasm32"))]
         if std::env::var_os("JOURNEY_EMPTY").is_some() {
             return Vec::new();
         }
-        let spawn = |&(pos, kind): &(engine::Vec2, enemy::EnemyType)| {
-            let mut enemy = Enemy::new(pos, kind);
-            enemy.bind_to_platform(level.all_aabbs());
-            enemy
-        };
-        level.enemy_spawns.iter().map(spawn).collect()
+        let places = level.enemy_spawns.iter().enumerate();
+        places
+            .map(|(i, &(pos, kind))| {
+                let mut enemy = Enemy::new(pos, kind);
+                //* The hall's Warden adds a blow to the tower's three.
+                if kind == enemy::EnemyType::Warden && level.floor == Some(1) {
+                    enemy.phrase = enemy::HALL_PHRASE;
+                }
+                enemy.bind_to_platform(level.all_aabbs());
+                if kind == enemy::EnemyType::Warden {
+                    match level.floor.and_then(|f| met.get(f, i)) {
+                        Some(true) => enemy.kneel(),
+                        Some(false) => {
+                            enemy.kill();
+                            enemy.death_flash_timer = 0;
+                        }
+                        None => {}
+                    }
+                }
+                enemy
+            })
+            .collect()
+    }
+
+    //? She has rung a shrine: the fallen get up again, each once its place is out of sight.
+    fn bring_back(&mut self, ctx: &Context<JourneyAction>) {
+        if self.returning.is_empty() {
+            return;
+        }
+        let margin = 48.0;
+        let (left, top) = (self.camera_x - margin, self.camera_y - margin);
+        let (right, bottom) = (
+            self.camera_x + ctx.screen_width + margin,
+            self.camera_y + ctx.screen_height + margin,
+        );
+        let seen = |p: engine::Vec2| p.x > left && p.x < right && p.y > top && p.y < bottom;
+        let spawns = &self.level.enemy_spawns;
+        let (here, back): (Vec<usize>, Vec<usize>) = self
+            .returning
+            .iter()
+            .partition(|i| spawns.get(**i).is_some_and(|s| seen(s.0)));
+        self.returning = here;
+        if !back.is_empty() {
+            let mut fresh = Self::build_enemies(&self.level, &self.met);
+            for i in back {
+                if i < fresh.len() && i < self.enemies.len() {
+                    std::mem::swap(&mut self.enemies[i], &mut fresh[i]);
+                    log::debug!("worker {i} is back in its place");
+                }
+            }
+        }
+    }
+
+    //? A place in the tower for every worker there is, and who has come.
+    fn tower_places(&self) -> Vec<art::tower::Place> {
+        (0..level::FLOORS.len())
+            .filter_map(|f| Some((f, Level::read_floor(f)?)))
+            .flat_map(|(f, source)| {
+                let workers = source.entities.iter().filter(|e| e.identifier == "Enemy");
+                workers
+                    .enumerate()
+                    .map(|(i, e)| art::tower::Place {
+                        warden: ldtk::LdtkLevel::field(e, "kind").as_deref() == Some("Warden"),
+                        came: self.met.get(f, i) == Some(true),
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
     }
 
     //? Remember where she has got to. Test stretches are not part of a descent.
@@ -657,6 +761,7 @@ impl JourneyGame {
                 floor,
                 rung: self.rung.clone(),
                 taken: self.collected.clone(),
+                met: self.met.clone(),
             });
             self.menus.can_continue = true;
             self.save();
@@ -729,6 +834,8 @@ impl JourneyGame {
     }
 
     fn reset_run(&mut self) {
+        self.met = met::Met::default();
+        self.tower = None;
         self.player
             .respawn(self.test_start.unwrap_or(self.level.player_spawn));
         self.respawn_after_level_edit();
@@ -772,8 +879,10 @@ impl JourneyGame {
         );
         self.prev_camera_x = self.camera_x;
         self.prev_camera_y = self.camera_y;
-        self.enemies = Self::build_enemies(&self.level);
+        self.enemies = Self::build_enemies(&self.level, &self.met);
+        self.returning.clear();
         self.great_bells = Self::build_great_bells(&self.level);
+        self.molten = molten::Molten::default();
     }
 
     fn update_music_state(&mut self, ctx: &mut Context<JourneyAction>) {
@@ -869,10 +978,68 @@ impl JourneyGame {
         }
     }
 
+    //? Play by play, for working out why she dies (RUST_LOG=game=debug): every press that
+    //? matters in a fight and what she was doing when it came.
+    fn note_presses(&self, ctx: &Context<JourneyAction>) {
+        for (action, name) in [
+            (JourneyAction::Block, "parry"),
+            (JourneyAction::Attack, "attack"),
+            (JourneyAction::Dash, "dash"),
+        ] {
+            if ctx.input.is_action_just_pressed(action) {
+                let combat = &self.player.entity.combat;
+                log::debug!(
+                    "PLAY {} press {name} busy={:?}/{:?}/{} dead={}",
+                    self.clock.beat.tick(),
+                    combat.current_move,
+                    combat.phase,
+                    combat.frame_timer,
+                    self.player.is_dead
+                );
+            }
+        }
+    }
+
+    //? Frame times in play, for the same log: each slow frame and where she was, and a
+    //? line every ten seconds.
+    fn note_frame(&mut self, dt: f32) {
+        let ms = dt * 1000.0;
+        let f = &mut self.frame_log;
+        f.count += 1;
+        f.total += ms;
+        f.worst = f.worst.max(ms);
+        if ms > 25.0 {
+            f.slow += 1;
+            log::debug!("FRAME {ms:.1} ms at {}", self.player.position());
+        }
+        if f.total >= 10_000.0 {
+            log::debug!(
+                "FRAMES {} in 10 s, mean {:.2} ms, worst {:.1} ms, slow {}",
+                f.count,
+                f.total / f.count as f32,
+                f.worst,
+                f.slow
+            );
+            *f = FrameLog::default();
+        }
+    }
+
+    fn note_death(&self, by: &str) {
+        let combat = &self.player.entity.combat;
+        log::debug!(
+            "PLAY {} died by={by} doing={:?}/{:?}/{} at {}",
+            self.clock.beat.tick(),
+            combat.current_move,
+            combat.phase,
+            combat.frame_timer,
+            self.player.position()
+        );
+    }
+
     //? The floors have the score's drone under them; old ASCII levels keep their loop.
     fn floor_music(&self) -> Option<&engine::StaticSoundData> {
         if self.level.materials.is_some() {
-            self.audio_assets.drone.as_ref()
+            self.audio_assets.drones[self.audio_assets.piece].as_ref()
         } else {
             self.audio_assets.bg_music.as_ref()
         }
@@ -887,7 +1054,8 @@ impl JourneyGame {
             she_is_down: self.player.is_dead,
             ..Default::default()
         };
-        for e in self.enemies.iter().filter(|e| e.is_alive()) {
+        let up = |e: &&Enemy| e.is_alive() && !e.is_kneeling();
+        for e in self.enemies.iter().filter(up) {
             scene.standing += 1;
             if e.in_fight() && !scene.she_is_down {
                 scene.workers = scene.workers.saturating_add(1);
@@ -910,9 +1078,18 @@ impl JourneyGame {
             self.drone_level = -1.0;
             return;
         }
+        if std::mem::take(&mut self.new_drone)
+            && let Some(data) = self.floor_music()
+        {
+            ctx.audio.play_music(data, 3.0);
+            self.drone_level = -1.0;
+        }
         //? The drone rises for a fight and sinks behind the menus.
         let part = if self.state == GameState::InGame {
             self.score.drone()
+        } else if self.tower.as_ref().is_some_and(|t| t.is_empty()) {
+            //* Nobody came up: not a sound.
+            0.0
         } else {
             0.3
         };
@@ -980,7 +1157,7 @@ impl GameApp for JourneyGame {
         player.abilities = Self::start_abilities(&level, Self::dev_requested());
 
         //? Spawn enemies from level data and bind each to its platform.
-        let enemies = Self::build_enemies(&level);
+        let enemies = Self::build_enemies(&level, &met::Met::default());
 
         //? Derive initial camera position directly from spawn so there is no lerp on frame 1.
         let init_camera_x = (start_pos.x - ctx.screen_width / 2.0).max(0.0);
@@ -1004,6 +1181,7 @@ impl GameApp for JourneyGame {
             physics_config: PhysicsConfig::default(),
             enemy_move_db: MoveDatabase::enemies(),
             warden_move_db: MoveDatabase::warden(),
+            molten: molten::Molten::default(),
             initial_screen_height: ctx.screen_height,
             screen_initialized: false,
             init_frame_count: 0,
@@ -1015,6 +1193,9 @@ impl GameApp for JourneyGame {
             #[cfg(not(target_arch = "wasm32"))]
             painting: None,
             run: saved.run.clone(),
+            met: met::Met::default(),
+            returning: Vec::new(),
+            tower: None,
             hatch_t: art::shaft::HATCH_SECONDS,
             falling_in: false,
             ember_depth: 0.0,
@@ -1063,6 +1244,8 @@ impl GameApp for JourneyGame {
             score: score::Score::default(),
             score_notes: Vec::new(),
             drone_level: -1.0,
+            new_drone: false,
+            frame_log: FrameLog::default(),
             audio_music_state: AudioMusicState::None,
             audio_options_ducked: false,
             pending_game_audio: Vec::new(),
@@ -1116,6 +1299,7 @@ impl GameApp for JourneyGame {
             game.prev_camera_x = game.camera_x;
             game.prev_camera_y = game.camera_y;
         }
+        game.tune_in();
         game
     }
 
@@ -1254,13 +1438,8 @@ impl GameApp for JourneyGame {
                     && !matches!(e.state, enemy::EnemyState::Staggered { .. })
             }) {
                 //? As wide as the drawn body, not the narrower box they walk the level with.
-                let width = if enemy.enemy_type == enemy::EnemyType::Warden {
-                    28.0
-                } else {
-                    20.0
-                };
                 let body = enemy.entity.position;
-                let size = engine::Vec2::new(width, enemy.entity.pushbox_size.y);
+                let size = engine::Vec2::new(enemy.body_width(), enemy.entity.pushbox_size.y);
                 if dashing {
                     continue;
                 } else if phasing {
@@ -1300,7 +1479,7 @@ impl GameApp for JourneyGame {
             let target = self
                 .enemies
                 .iter()
-                .filter(|e| e.is_staggered() && e.can_be_struck())
+                .filter(|e| e.is_open_to(her.x))
                 .map(|e| e.entity.position)
                 .filter(|p| (p.x - her.x).abs() < SNAP_RANGE && (p.y - her.y).abs() < 20.0)
                 .filter(|p| enemy::check_line_of_sight(her, *p, walls))
@@ -1340,13 +1519,16 @@ impl GameApp for JourneyGame {
 
         //? Respawn player and reset all enemies + projectiles
         if self.player.is_dead {
+            self.molten.cool();
             if self.death_respawn_timer > 0 {
                 self.death_respawn_timer -= 1;
             } else {
                 self.player.respawn(self.respawn_point());
-                self.enemies = Self::build_enemies(&self.level);
+                self.enemies = Self::build_enemies(&self.level, &self.met);
+                self.returning.clear();
                 self.great_bells = Self::build_great_bells(&self.level);
                 self.projectiles = ProjectilePool::new();
+                self.molten = molten::Molten::default();
             }
 
             //? Collapse prev/cur gap so interpolation_alpha can't jitter the camera while dead.
@@ -1419,10 +1601,16 @@ impl GameApp for JourneyGame {
                     } else {
                         -1.0
                     };
-                    self.player.entity.velocity = engine::Vec2::new(
-                        bounce_dir * self.physics_config.grapple_bounce_velocity_x,
-                        self.physics_config.grapple_bounce_velocity_y,
-                    );
+                    //? A Bearer is too heavy to be swung past: she goes straight up off it.
+                    let heavy = self.enemies[idx].enemy_type == enemy::EnemyType::Bearer;
+                    if heavy {
+                        self.player.launch(config::BEARER_LAUNCH);
+                    } else {
+                        self.player.entity.velocity = engine::Vec2::new(
+                            bounce_dir * self.physics_config.grapple_bounce_velocity_x,
+                            self.physics_config.grapple_bounce_velocity_y,
+                        );
+                    }
                     self.player.state = crate::player::PlayerState::Fall;
                 }
             } else {
@@ -1479,7 +1667,18 @@ impl GameApp for JourneyGame {
                     );
                     self.pending_game_audio.push(AudioEvent::Projectile);
                 }
+                if let Some(throw) = enemy.threw {
+                    self.molten.throw(throw, enemy.handle(idx));
+                    self.pending_game_audio.push(AudioEvent::Fling);
+                }
                 if enemy.struck_this_tick {
+                    log::debug!(
+                        "PLAY {} blow {:?}#{idx} left={} gap={:.0}",
+                        self.clock.beat.tick(),
+                        enemy.enemy_type,
+                        enemy.phrase_left,
+                        (self.player.position() - enemy.entity.position).length()
+                    );
                     self.pending_game_audio.push(AudioEvent::Strike);
                 }
                 //? A Warden's bell rings a beat before each phrase.
@@ -1626,7 +1825,7 @@ impl GameApp for JourneyGame {
 
         //? Hit detection: player → enemies
         for enemy in &mut self.enemies {
-            if !enemy.is_alive() {
+            if !enemy.is_alive() || enemy.is_kneeling() {
                 continue;
             }
             if let Some(event) =
@@ -1636,10 +1835,12 @@ impl GameApp for JourneyGame {
                 log::debug!(
                     "hit {:?} (can be struck: {})",
                     enemy.enemy_type,
-                    enemy.can_be_struck()
+                    enemy.can_be_struck_from(self.player.entity.position.x)
                 );
-                //? A Warden's armour turns the blade unless it is staggered.
-                if !enemy.can_be_struck() {
+                //? A Warden's armour turns the blade unless it is staggered; so does a
+                //? Bearer's bell, from the front.
+                if !enemy.can_be_struck_from(self.player.entity.position.x) {
+                    enemy.rung_for = 0;
                     let away = if self.player.facing_right() {
                         -1.0
                     } else {
@@ -1650,11 +1851,16 @@ impl GameApp for JourneyGame {
                         engine::Vec2::new(120.0, -40.0),
                         away,
                     );
-                    self.pending_game_audio.push(AudioEvent::Strike);
+                    let sound = if enemy.enemy_type == enemy::EnemyType::Bearer {
+                        AudioEvent::Turned
+                    } else {
+                        AudioEvent::Strike
+                    };
+                    self.pending_game_audio.push(sound);
                     break;
                 }
                 //? A Warden that lives through it: its bell cracks, loud.
-                if !enemy.take_strike() {
+                if !enemy.take_strike() || enemy.is_kneeling() {
                     self.pending_game_audio.push(AudioEvent::ParryNote(0));
                     self.pending_game_audio.push(AudioEvent::Strike);
                 }
@@ -1692,7 +1898,8 @@ impl GameApp for JourneyGame {
                     self.player.entity.facing_right =
                         enemy.entity.position.x >= self.player.entity.position.x;
                     log::debug!(
-                        "parried {:?}: {:?}, cracks {}",
+                        "PLAY {} parried {:?}: {:?}, cracks {}",
+                        self.clock.beat.tick(),
                         enemy.enemy_type,
                         result,
                         enemy.cracks
@@ -1718,6 +1925,7 @@ impl GameApp for JourneyGame {
 
         //? Hit detection: enemies → player (1-hit kill, respects i-frames)
         let untouchable = self.player.entity.combat.invincible || self.player.phase_timer > 0;
+        let mut killer = None;
         if !untouchable {
             for enemy in &mut self.enemies {
                 if !enemy.is_alive() {
@@ -1727,6 +1935,7 @@ impl GameApp for JourneyGame {
                     entity::check_hit(&enemy.entity, &self.player.entity, &self.enemy_move_db)
                 {
                     enemy.entity.hit_landed = true;
+                    killer = Some(enemy.enemy_type);
                     self.player.enter_death();
                     self.death_respawn_timer =
                         config::scale_ticks(60, fixed_time.tick_rate()) as u32;
@@ -1739,6 +1948,53 @@ impl GameApp for JourneyGame {
                     }
                     break;
                 }
+            }
+        }
+
+        if let Some(kind) = killer {
+            self.note_death(&format!("{kind:?}"));
+        }
+
+        //? Molten drops: answered, they go back to the Caster that flung them.
+        if !self.molten.update(self.level.solid_aabbs()).is_empty() {
+            self.pending_game_audio.push(AudioEvent::Splash);
+        }
+        if self.player.entity.combat.current_move == Some(combat::moves::MoveId::Parry)
+            && self.player.entity.combat.phase == combat::fsm::CombatPhase::Active
+            && let Some((note, from)) = self
+                .molten
+                .parried(&projectile::parry_aabb(&self.player.entity))
+        {
+            self.player.entity.facing_right = from.x >= 0.0;
+            log::debug!("PLAY {} parried drop", self.clock.beat.tick());
+            self.clock.hitstop(5);
+            if self.menus.settings.shake {
+                ctx.trigger_shake(3.0, 0.1);
+            }
+            self.pending_game_audio.push(AudioEvent::ParryNote(note));
+            self.score.parried(&self.clock.beat, note);
+        }
+        let home = self.molten.home(|h| {
+            h.resolve(&self.enemies)
+                .filter(|e| e.is_alive())
+                .map(|e| e.entity.position)
+        });
+        for source in home {
+            if let Some(enemy) = source.resolve_mut(&mut self.enemies) {
+                log::debug!("drop back at the caster");
+                enemy.on_parried();
+                self.pending_game_audio.push(AudioEvent::Strike);
+                self.pending_game_audio
+                    .push(AudioEvent::ParryNote(enemy.strike_note.saturating_sub(3)));
+            }
+        }
+        if !untouchable && !self.player.is_dead && self.molten.hits(&self.player.entity.hurtbox()) {
+            self.note_death("drop");
+            self.player.enter_death();
+            self.death_respawn_timer = config::scale_ticks(60, fixed_time.tick_rate()) as u32;
+            self.clock.hitstop(5);
+            if self.menus.settings.shake {
+                ctx.trigger_shake(5.0, 0.15);
             }
         }
 
@@ -1797,6 +2053,11 @@ impl GameApp for JourneyGame {
                 self.rung.push(i);
                 self.checkpoint = Some(i);
                 progress = true;
+                let fallen = self.enemies.iter().enumerate();
+                self.returning = fallen
+                    .filter(|(_, e)| !e.is_alive() && e.enemy_type != enemy::EnemyType::Warden)
+                    .map(|(i, _)| i)
+                    .collect();
                 self.pending_game_audio.push(AudioEvent::ParryNote(5));
                 self.pending_game_audio.push(AudioEvent::MenuNote(2));
             }
@@ -1815,6 +2076,15 @@ impl GameApp for JourneyGame {
             }
         }
 
+        //? How each worker was left. Saved at once, except before the first shrine of a new
+        //? descent, which must not replace the saved one yet.
+        if let Some(floor) = self.level.floor
+            && self.met.look(floor, &self.enemies)
+        {
+            progress |= floor > 0 || !self.rung.is_empty();
+        }
+        self.bring_back(ctx);
+
         if progress {
             self.record_run();
         }
@@ -1823,7 +2093,7 @@ impl GameApp for JourneyGame {
         let warden_standing = self
             .enemies
             .iter()
-            .any(|e| e.enemy_type == enemy::EnemyType::Warden && e.is_alive());
+            .any(|e| e.enemy_type == enemy::EnemyType::Warden && e.is_alive() && !e.is_kneeling());
         self.descend(warden_standing, ctx);
         //? The last floor built has no shaft yet: reaching its exit ends the descent.
         if self.level.materials.is_some()
@@ -1839,6 +2109,9 @@ impl GameApp for JourneyGame {
             self.save();
             self.menus.index = 0;
             self.menus.ignore_held_stick();
+            let places = self.tower_places();
+            log::debug!("the tower: {places:?}");
+            self.tower = Some(art::tower::Tower::new(ctx, places));
             self.state = GameState::End;
             return;
         }
@@ -1967,6 +2240,11 @@ impl GameApp for JourneyGame {
             ctx.camera_offset_y = self.camera_y.round();
             //? Menus keep their own clock: behind a pause the world and everyone in it hold still.
             self.menu_time += ctx.delta_time;
+            if let (GameState::End, Some(tower)) = (&self.state, &mut self.tower)
+                && let Some(note) = tower.update(ctx.delta_time)
+            {
+                self.pending_game_audio.push(AudioEvent::MenuNote(note));
+            }
             if let GameState::Title { leave: Some(t) } = &mut self.state {
                 *t += ctx.delta_time;
                 if *t >= TITLE_FADE_SECONDS {
@@ -1986,6 +2264,10 @@ impl GameApp for JourneyGame {
         }
 
         //? Global Input Handling (Escape, F12, Gamepad Start)
+        if self.state == GameState::InGame {
+            self.note_presses(ctx);
+            self.note_frame(ctx.delta_time);
+        }
         let pause_pressed = ctx.input.is_key_just_pressed(engine::Key::Escape)
             || ctx.input.is_gamepad_start_just_pressed();
 
@@ -2210,6 +2492,11 @@ impl GameApp for JourneyGame {
             if behind_title {
                 self.title_art.draw(ctx, camera, self.menu_time, alpha);
             }
+            let tower = self.tower.as_ref().filter(|_| self.state == GameState::End);
+            if let Some(tower) = tower {
+                tower.draw(ctx, camera);
+            }
+            let covered = behind_title && alpha >= 1.0 || tower.is_some();
             self.menus.draw(
                 ctx,
                 &self.font,
@@ -2220,7 +2507,7 @@ impl GameApp for JourneyGame {
                 self.menu_time,
             );
             //? While the scene covers the screen, the world behind it is not drawn.
-            if behind_title && alpha >= 1.0 {
+            if covered {
                 return;
             }
         }
@@ -2261,7 +2548,9 @@ impl GameApp for JourneyGame {
                     && e.is_alive()
                     && !matches!(
                         e.state,
-                        enemy::EnemyState::Idle | enemy::EnemyState::Patrol { .. }
+                        enemy::EnemyState::Idle
+                            | enemy::EnemyState::Patrol { .. }
+                            | enemy::EnemyState::Kneeling
                     )
             })
         {
@@ -2519,16 +2808,18 @@ impl GameApp for JourneyGame {
 
         //? Render enemies: Ringers drawn in code, the old types as before.
         for enemy in &self.enemies {
-            if matches!(
-                enemy.enemy_type,
-                enemy::EnemyType::Ringer | enemy::EnemyType::Warden
-            ) {
+            if enemy.is_worker() {
                 let targeted = self
                     .player
                     .grapple_target
                     .is_some_and(|t| (t - enemy.entity.position).length() < 4.0);
                 let look = art::ringer::Look::from_enemy(enemy, &self.enemy_move_db, targeted);
                 art::ringer::draw(ctx, &look, self.art_time);
+                if let Some(world) = &self.world_art {
+                    for (at, r, a) in art::ringer::lights(&look, self.art_time) {
+                        world.glow(ctx, at, r, [1.0, 0.40, 0.10, a]);
+                    }
+                }
             } else {
                 enemy::render_enemy(ctx, enemy);
             }
@@ -2536,6 +2827,8 @@ impl GameApp for JourneyGame {
 
         //? Render projectiles
         projectile::render_projectiles(ctx, &self.projectiles);
+        self.molten
+            .draw(ctx, self.art_time, self.world_art.as_ref());
 
         //? Render VFX bursts (expanding neon squares on kill)
         //? Kill bursts: the armour shatters. A bronze ring and shards flung out and falling.

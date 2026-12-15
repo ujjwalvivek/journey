@@ -304,6 +304,8 @@ def add_decor_defs(project):
 
     GreatBell: a great bell hanging on chains from the ceiling above; placed by its crown.
     Column: a column standing back from the play plane, from the stone above it down to the floor.
+    Lathe: a bell mouth up on a tuning lathe, stopped; stands on the floor.
+    Cart: a bell lashed to a cart, and the rails it stands on as far as the floor goes.
     Safe to run on an existing project.
     """
     defs = project["defs"]
@@ -315,6 +317,14 @@ def add_decor_defs(project):
     if "Column" not in names:
         defs["entities"].append(
             _entity_def(project, "Column", "#807870", 16, 16, (0.5, 0))
+        )
+    if "Lathe" not in names:
+        defs["entities"].append(
+            _entity_def(project, "Lathe", "#708070", 48, 48, (0.5, 1))
+        )
+    if "Cart" not in names:
+        defs["entities"].append(
+            _entity_def(project, "Cart", "#806040", 48, 48, (0.5, 1))
         )
 
 

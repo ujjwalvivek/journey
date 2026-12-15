@@ -64,6 +64,8 @@ pub const GRAPPLE_SLINGSHOT_FORCE: f32 = 37.5 * PIXELS_PER_UNIT;
 pub const GRAPPLE_SLINGSHOT_TICKS: u16 = 6;
 pub const GRAPPLE_BOUNCE_VELOCITY_X: f32 = 37.5 * PIXELS_PER_UNIT;
 pub const GRAPPLE_BOUNCE_VELOCITY_Y: f32 = -15.625 * PIXELS_PER_UNIT;
+//? Off a staggered Bearer, straight up: about eleven cells, past a gallery a jump can't reach.
+pub const BEARER_LAUNCH: f32 = 49.0 * PIXELS_PER_UNIT;
 
 //* Hitstop parameters.
 pub const HITSTOP_PARRY_TICKS: u16 = 3;

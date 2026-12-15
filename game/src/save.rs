@@ -5,6 +5,7 @@
  *?  on the web in localStorage. A missing or broken file means defaults.
  *?  JOURNEY_SAVE=path points it elsewhere (native).
  *--------------------------------------------------------------------------------**/
+use crate::met::Met;
 use crate::screens::Settings;
 
 //? A descent under way: where CONTINUE picks it up.
@@ -16,6 +17,8 @@ pub struct Run {
     pub rung: Vec<usize>,
     //? Moves picked up on it. Those of the floors above come with the floor.
     pub taken: Vec<usize>,
+    //? The workers met so far, on every floor of this descent.
+    pub met: Met,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -36,10 +39,12 @@ impl Saved {
         if let Some(run) = &self.run {
             let list = |v: &[usize]| v.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
             text += &format!(
-                "floor={}\nrung={}\ntaken={}\n",
+                "floor={}\nrung={}\ntaken={}\nspared={}\nkilled={}\n",
                 run.floor,
                 list(&run.rung),
-                list(&run.taken)
+                list(&run.taken),
+                run.met.to_text(true),
+                run.met.to_text(false)
             );
         }
         text
@@ -49,6 +54,7 @@ impl Saved {
     pub fn from_text(text: &str) -> Self {
         let mut saved = Self::default();
         let (mut floor, mut rung, mut taken) = (None, Vec::new(), Vec::new());
+        let mut met = Met::default();
         for line in text.lines() {
             let Some((key, value)) = line.split_once('=') else {
                 continue;
@@ -74,10 +80,17 @@ impl Saved {
                 "floor" => floor = value.parse::<usize>().ok(),
                 "rung" => rung = list(),
                 "taken" => taken = list(),
+                "spared" => met.read(value, true),
+                "killed" => met.read(value, false),
                 _ => {}
             }
         }
-        saved.run = floor.map(|floor| Run { floor, rung, taken });
+        saved.run = floor.map(|floor| Run {
+            floor,
+            rung,
+            taken,
+            met,
+        });
         saved
     }
 }
@@ -156,6 +169,13 @@ mod tests {
             floor: 1,
             rung: vec![0, 2],
             taken: Vec::new(),
+            met: {
+                let mut met = Met::default();
+                met.set(0, 3, true);
+                met.set(1, 0, true);
+                met.set(1, 2, false);
+                met
+            },
         });
         assert_eq!(Saved::from_text(&saved.to_text()), saved);
     }

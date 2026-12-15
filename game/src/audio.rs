@@ -54,6 +54,10 @@ pub enum AudioEvent {
     Beat,
     //? Menus: a plate's bell, quieter, on the UI track.
     MenuNote(u8),
+    //? A Caster's ladle, a molten drop going out, a blade turned by a Bearer's bell.
+    Fling,
+    Splash,
+    Turned,
 }
 
 pub struct AudioAssets {
@@ -82,9 +86,15 @@ pub struct AudioAssets {
     pub sfx_projectile: Option<StaticSoundData>,
     pub sfx_projectile_bounce: Option<StaticSoundData>,
     //? Bell notes for parries, one per step of the floor's scale.
-    pub bell_notes: Vec<Option<StaticSoundData>>,
+    pub bell_notes: Vec<Vec<Option<StaticSoundData>>>,
     //? The score (score.rs): its drone, and a sound for every note it can ask for.
-    pub drone: Option<StaticSoundData>,
+    pub sfx_fling: Option<StaticSoundData>,
+    pub sfx_splash: Option<StaticSoundData>,
+    pub sfx_turned: Option<StaticSoundData>,
+    //* One per floor's piece, like `bell_notes`.
+    pub drones: Vec<Option<StaticSoundData>>,
+    //? Which floor's piece is playing.
+    pub piece: usize,
     pub score_voices: std::collections::HashMap<score::Voice, StaticSoundData>,
     pub sfx_strike: Option<StaticSoundData>,
     pub sfx_beat: Option<StaticSoundData>,
@@ -117,6 +127,9 @@ impl AudioAssets {
             sfx_death: render_sfx_sound(sfx_death_spec()),
             sfx_respawn: load_sound_data(include_bytes!("../assets/audio/sfx_respawn.ogg")),
 
+            sfx_fling: rendered(foley::fling()),
+            sfx_splash: rendered(foley::splash()),
+            sfx_turned: rendered(foley::turned()),
             sfx_grapple_static: rendered(foley::grapple_anchor()),
             sfx_grapple_enemy: rendered(foley::grapple_worker()),
 
@@ -124,10 +137,15 @@ impl AudioAssets {
             sfx_projectile_bounce: load_sound_data(include_bytes!(
                 "../assets/audio/sfx_projectile_bounce.ogg"
             )),
-            bell_notes: (0..score::BELLS.len())
-                .map(|i| sound_data_from_stereo_frames(score::RATE, &score::parry_bell(i)))
+            bell_notes: score::pieces()
+                .iter()
+                .map(|p| score::parry_bells(p).into_iter().map(rendered).collect())
                 .collect(),
-            drone: sound_data_from_stereo_frames(score::RATE, &score::drone()),
+            drones: score::pieces()
+                .iter()
+                .map(|p| rendered(score::drone(p)))
+                .collect(),
+            piece: 0,
             score_voices: score::instruments()
                 .into_iter()
                 .filter_map(|(v, f)| Some((v, sound_data_from_stereo_frames(score::RATE, &f)?)))
@@ -153,13 +171,13 @@ impl AudioAssets {
                 return;
             }
             AudioEvent::ParryNote(n) => {
-                if let Some(Some(sound)) = self.bell_notes.get(n as usize) {
+                if let Some(Some(sound)) = self.bell_notes[self.piece].get(n as usize) {
                     audio.play_oneshot(sound, AudioTrack::Sfx);
                 }
                 return;
             }
             AudioEvent::MenuNote(n) => {
-                if let Some(Some(sound)) = self.bell_notes.get(n as usize) {
+                if let Some(Some(sound)) = self.bell_notes[0].get(n as usize) {
                     audio.play_oneshot_at(sound, AudioTrack::Ui, 0.4, 0.0);
                 }
                 return;
@@ -180,6 +198,9 @@ impl AudioAssets {
             AudioEvent::Respawn => (&self.sfx_respawn, AudioTrack::Sfx),
             AudioEvent::GrappleStatic => (&self.sfx_grapple_static, AudioTrack::Sfx),
             AudioEvent::GrappleEnemy => (&self.sfx_grapple_enemy, AudioTrack::Sfx),
+            AudioEvent::Fling => (&self.sfx_fling, AudioTrack::Sfx),
+            AudioEvent::Splash => (&self.sfx_splash, AudioTrack::Sfx),
+            AudioEvent::Turned => (&self.sfx_turned, AudioTrack::Sfx),
             AudioEvent::Projectile => (&self.sfx_projectile, AudioTrack::Sfx),
             AudioEvent::ProjectileBounce => (&self.sfx_projectile_bounce, AudioTrack::Sfx),
             AudioEvent::Strike => (&self.sfx_strike, AudioTrack::Sfx),

@@ -397,7 +397,8 @@ impl Menus {
 
         let banded = screen == Screen::End;
         let board_top = if banded {
-            104.0
+            //* High, clear of the bells in the tower.
+            80.0
         } else {
             ((size.y - board_h) / 2.0).round()
         };
@@ -676,7 +677,8 @@ impl Menus {
         }
         let dim = match screen {
             Screen::Title => 0.30,
-            Screen::End => 0.55,
+            //* The tower stands behind the credits (art/tower.rs).
+            Screen::End => 0.0,
             _ => 0.50,
         };
         ctx.draw_rect_layer(
@@ -685,15 +687,6 @@ impl Menus {
             size,
             [0.0, 0.0, 0.0, dim * alpha],
         );
-        if screen == Screen::End {
-            //? Night over the tower for the credits.
-            ctx.draw_rect_layer(
-                RenderLayer::Debug,
-                camera,
-                size,
-                [0.02, 0.03, 0.10, 0.35 * alpha],
-            );
-        }
 
         let l = self.layout(screen, size);
         if let Some(y) = l.title_band {

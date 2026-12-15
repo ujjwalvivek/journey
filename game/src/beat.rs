@@ -117,6 +117,11 @@ impl GameClock {
         }
     }
 
+    //? Another tempo, from its first beat. Gameplay's own timers run on.
+    pub fn set_bpm(&mut self, bpm: u32) {
+        self.beat = Beat::new(bpm);
+    }
+
     //? Hold gameplay for `ticks` fixed ticks. Overlapping hitstops keep the longer one.
     pub fn hitstop(&mut self, ticks: u16) {
         self.hitstop = self.hitstop.max(ticks);

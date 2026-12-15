@@ -366,7 +366,8 @@ impl Level {
                 "Enemy" => {
                     let kind = match LdtkLevel::field(entity, "kind").as_deref() {
                         Some("Ringer") => EnemyType::Ringer,
-                        Some("Caster") => EnemyType::Sniper,
+                        Some("Caster") => EnemyType::Caster,
+                        Some("Bearer") => EnemyType::Bearer,
                         Some("Warden") => EnemyType::Warden,
                         _ => EnemyType::Grunt,
                     };
@@ -401,7 +402,7 @@ impl Level {
                 }
                 "Exit" => self.exit_spawn = Vec2::new(pivot.x, pivot.y - half_tile),
                 //* Decor, painted with the level by the world art.
-                "GreatBell" | "Column" => {}
+                "GreatBell" | "Column" | "Lathe" | "Cart" => {}
                 other => log::warn!("Level {}: unknown entity {other}", source.identifier),
             }
         }

@@ -173,6 +173,8 @@ pub struct Player {
     jump_to_consume: bool,
     buffered_jump_usable: bool,
     ended_jump_early: bool,
+    //? Thrown upward by something other than her legs: letting go of jump doesn't cut it short.
+    launched: bool,
     coyote_usable: bool,
     //? None once spent, or if jump was never pressed.
     tick_jump_was_pressed: Option<u64>,
@@ -249,6 +251,7 @@ impl Player {
             jump_to_consume: false,
             buffered_jump_usable: false,
             ended_jump_early: false,
+            launched: false,
             coyote_usable: false,
             tick_jump_was_pressed: None,
             tick_left_grounded: 0,
@@ -363,7 +366,11 @@ impl Player {
     }
 
     fn handle_jump(&mut self) {
+        if self.entity.velocity.y >= 0.0 {
+            self.launched = false;
+        }
         if !self.ended_jump_early
+            && !self.launched
             && !self.entity.is_grounded
             && !self.frame_input.jump_held
             && self.entity.velocity.y < 0.0
@@ -382,7 +389,15 @@ impl Player {
         self.jump_to_consume = false;
     }
 
+    //? Straight up off a Bearer, all the way, whatever she is holding.
+    pub fn launch(&mut self, speed: f32) {
+        self.entity.velocity = Vec2::new(0.0, -speed);
+        self.ended_jump_early = false;
+        self.launched = true;
+    }
+
     fn execute_jump(&mut self) {
+        self.launched = false;
         log::debug!("jump at tick {}", self.current_tick);
         self.ended_jump_early = false;
         self.tick_jump_was_pressed = None;
@@ -881,6 +896,7 @@ impl Player {
         match move_id {
             MoveId::Dash => self.enter_dash(),
             MoveId::Parry => {
+                log::debug!("PLAY guard up, tick {}", self.current_tick);
                 fsm::begin_move(&mut self.entity.combat, MoveId::Parry, &self.move_db);
                 self.state = PlayerState::Parry;
             }

@@ -40,6 +40,9 @@ pub struct Drop {
     //? The shafts' Warden's: a ball as big as her head that bursts where it lands.
     pub big: bool,
     lump: bool,
+    //? On her hook; and after it, on its way to someone wherever they go.
+    held: bool,
+    homing: bool,
 }
 
 struct Splash {
@@ -56,6 +59,57 @@ pub struct Molten {
 impl Drop {
     fn body(&self) -> AABB {
         AABB::new(self.pos, Vec2::splat(if self.big { BIG } else { SIZE }))
+    }
+
+    fn looks(&self) -> f32 {
+        if self.big { 3.3 } else { 1.0 }
+    }
+
+    //? On her hook, and off it: it draws air and burns, a round ball with one long tongue of
+    //? fire after it all the way it has come.
+    fn draw_whirled(&self, ctx: &mut Context<JourneyAction>, time: f32, art: Option<&WorldArt>) {
+        let r = if self.big { 8.0 } else { 5.0 };
+        let mut points = vec![self.pos];
+        points.extend(self.trail);
+        let whole = points.len() as f32 - 1.0;
+        for (i, w) in points.windows(2).enumerate().rev() {
+            let steps = ((w[1] - w[0]).length() / 1.5).ceil().max(1.0) as i32;
+            for k in (0..steps).rev() {
+                let t = 1.0 - (i as f32 + k as f32 / steps as f32) / whole;
+                let p = w[0] + (w[1] - w[0]) * (k as f32 / steps as f32);
+                let wide = (r * 1.7 * t).max(1.0).round();
+                let lick =
+                    ((time * 50.0 + (i as i32 * 7 + k) as f32).sin() * 1.2 * (1.0 - t)).round();
+                ctx.draw_rect_additive_layer(
+                    RenderLayer::Effects,
+                    (p - Vec2::splat(wide / 2.0)).round() + Vec2::new(0.0, lick),
+                    Vec2::splat(wide),
+                    [0.55, 0.10 + 0.16 * t, 0.02, 0.12 + 0.22 * t],
+                );
+            }
+        }
+        let c = self.pos.round();
+        let reach = r as i32;
+        for y in -reach..=reach {
+            for x in -reach..=reach {
+                let off = ((x * x + y * y) as f32).sqrt() / (r + 0.4);
+                if off > 1.0 {
+                    continue;
+                }
+                let col = if off < 0.42 {
+                    [1.0, 0.90, 0.58, 1.0]
+                } else if off < 0.74 {
+                    [1.0, 0.46, 0.07, 1.0]
+                } else {
+                    [0.70, 0.09, 0.01, 1.0]
+                };
+                let at = c + Vec2::new(x as f32, y as f32);
+                ctx.draw_rect_layer(RenderLayer::Effects, at, Vec2::ONE, col);
+            }
+        }
+        if let Some(art) = art {
+            art.glow(ctx, c, r * 8.0, [1.0, 0.40, 0.10, 0.6]);
+        }
     }
 
     //? One tick of flight. Run backwards it goes through exactly the same points.
@@ -88,6 +142,8 @@ impl Molten {
             alive: true,
             big: t.big,
             lump: t.lump,
+            held: false,
+            homing: false,
         });
     }
 
@@ -98,6 +154,9 @@ impl Molten {
         for d in &mut self.drops {
             d.trail.rotate_right(1);
             d.trail[0] = d.pos;
+            if d.held {
+                continue;
+            }
             for _ in 0..if d.returned { RETURN } else { 1 } {
                 d.step();
             }
@@ -168,12 +227,74 @@ impl Molten {
         answer
     }
 
+    //? The nearest drop on its way to somewhere, within reach of her hook.
+    pub fn nearest(&self, her: Vec2, reach: f32) -> Option<Vec2> {
+        let coming = self.drops.iter().filter(|d| !d.returned).map(|d| d.pos);
+        coming
+            .filter(|p| (*p - her).length() < reach)
+            .min_by(|a, b| (*a - her).length().total_cmp(&(*b - her).length()))
+    }
+
+    //? Her hook takes that one out of the air: it stays on it until it is let go.
+    pub fn catch(&mut self, her: Vec2, reach: f32) -> Option<(Vec2, EnemyHandle)> {
+        let at = self.nearest(her, reach)?;
+        let d = self.drops.iter_mut().find(|d| !d.returned && d.pos == at)?;
+        d.returned = true;
+        d.held = true;
+        d.age = 0;
+        Some((at, d.source))
+    }
+
+    //? The one on her hook, if there is one.
+    pub fn held(&self) -> Option<Vec2> {
+        self.drops.iter().find(|d| d.held).map(|d| d.pos)
+    }
+
+    //? Where it goes this tick.
+    pub fn carry(&mut self, to: Vec2) {
+        for d in self.drops.iter_mut().filter(|d| d.held) {
+            d.pos = to;
+        }
+    }
+
+    //? Off the hook, at whoever it is for; or, for nobody, straight on.
+    pub fn let_fly(&mut self, at: Option<EnemyHandle>, on: Vec2) {
+        for d in self.drops.iter_mut().filter(|d| d.held) {
+            d.held = false;
+            d.homing = at.is_some();
+            d.source = at.unwrap_or(d.source);
+            d.vel = on;
+            d.age = if at.is_some() { 0 } else { LIFE - 40 };
+        }
+    }
+
+    //? Whether a drop is going through her, without spending it.
+    pub fn touches(&self, her: &AABB) -> bool {
+        let mut coming = self.drops.iter().filter(|d| !d.returned);
+        coming.any(|d| d.body().check_collision(her))
+    }
+
+    //? Put out the drops that are in a place.
+    pub fn put_out(&mut self, there: impl Fn(Vec2) -> bool) {
+        let mut out = Vec::new();
+        self.drops.retain(|d| {
+            let gone = !d.returned && there(d.pos);
+            if gone {
+                out.push(d.pos);
+            }
+            !gone
+        });
+        for at in out {
+            self.splash(at);
+        }
+    }
+
     //? Her blade comes down on a drop in the air: it is spent under her.
     pub fn struck(&mut self, blade: &AABB) -> bool {
         let found = self
             .drops
             .iter()
-            .position(|d| d.body().check_collision(blade));
+            .position(|d| !d.held && d.body().check_collision(blade));
         if let Some(i) = found {
             let d = self.drops.remove(i);
             self.splash(d.pos);
@@ -197,7 +318,11 @@ impl Molten {
     //? Returned drops back at the ladle they left: who each came from. `place` gives where
     //? that worker is, if it still stands.
     pub fn home(&mut self, place: impl Fn(EnemyHandle) -> Option<Vec2>) -> Vec<EnemyHandle> {
-        for d in self.drops.iter_mut().filter(|d| d.returned && d.big) {
+        for d in self
+            .drops
+            .iter_mut()
+            .filter(|d| d.returned && !d.held && (d.big || d.homing))
+        {
             if let Some(p) = place(d.source) {
                 //* It is moved here, not by its arc: undo the fall it would take.
                 let to = (p - d.pos).normalize_or(Vec2::NEG_Y);
@@ -207,7 +332,9 @@ impl Molten {
         let mut back = Vec::new();
         let mut splashes = Vec::new();
         self.drops.retain(|d| {
-            let there = d.returned && place(d.source).is_some_and(|p| (p - d.pos).length() < CATCH);
+            let there = d.returned
+                && !d.held
+                && place(d.source).is_some_and(|p| (p - d.pos).length() < CATCH);
             if there {
                 back.push(d.source);
                 splashes.push(d.pos);
@@ -227,10 +354,14 @@ impl Molten {
 
     pub fn draw(&self, ctx: &mut Context<JourneyAction>, time: f32, art: Option<&WorldArt>) {
         for d in &self.drops {
+            if d.held || d.homing && !d.big {
+                d.draw_whirled(ctx, time, art);
+                continue;
+            }
             //? A string of cooling beads behind it, white hot at the front.
             for (i, p) in d.trail.iter().enumerate().rev() {
                 let t = 1.0 - i as f32 / TRAIL as f32;
-                let s = ((1.0 + 3.0 * t) * if d.big { 3.2 } else { 1.0 }).round();
+                let s = ((1.0 + 3.0 * t) * d.looks()).round();
                 ctx.draw_rect_additive_layer(
                     RenderLayer::Effects,
                     (*p - Vec2::splat(s / 2.0)).round(),
@@ -243,7 +374,7 @@ impl Molten {
                 crate::art::wader::lump(ctx, RenderLayer::Effects, d.pos, 11.0, time);
             }
             let wobble = ((time * 40.0).sin() * 0.5).round();
-            let k = if d.big { 3.3 } else { 1.0 };
+            let k = d.looks();
             for (w, h, col) in [
                 (7.0, 5.0, [0.75, 0.10, 0.01, 1.0]),
                 (5.0, 7.0, [0.75, 0.10, 0.01, 1.0]),
@@ -258,12 +389,7 @@ impl Molten {
                 ctx.draw_rect_layer(RenderLayer::Effects, c - Vec2::new(w, h) / 2.0, size, col);
             }
             if let Some(art) = art {
-                art.glow(
-                    ctx,
-                    c,
-                    if d.big { 58.0 } else { 20.0 },
-                    [1.0, 0.36, 0.08, 0.55],
-                );
+                art.glow(ctx, c, 16.0 + 12.0 * d.looks(), [1.0, 0.36, 0.08, 0.55]);
             }
         }
         for s in &self.splashes {
@@ -310,6 +436,32 @@ mod tests {
         big: false,
         lump: false,
     };
+
+    #[test]
+    fn a_slung_drop_goes_back_where_it_came_from() {
+        let mut m = Molten::default();
+        m.throw(THROW, source());
+        for _ in 0..20 {
+            m.update(&[]);
+        }
+        let her = THROW.at;
+        assert!(m.catch(her, 10.0).is_none());
+        assert!(m.catch(her, 192.0).is_some());
+        //* Only once, and on the hook it goes nowhere by itself and burns nobody.
+        assert!(m.catch(her, 192.0).is_none());
+        m.carry(her);
+        m.update(&[]);
+        assert_eq!(m.first().unwrap().pos, her);
+        assert!(!m.hits(&AABB::new(her, Vec2::splat(20.0))));
+        assert!(m.home(|_| Some(her)).is_empty());
+        m.let_fly(Some(source()), Vec2::ZERO);
+        let mut home = Vec::new();
+        for _ in 0..40 {
+            home.extend(m.home(|_| Some(THROW.from)));
+            m.update(&[]);
+        }
+        assert_eq!(home.len(), 1);
+    }
 
     #[test]
     fn a_drop_comes_down_where_she_stood_when_it_is_due() {

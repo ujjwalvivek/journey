@@ -38,6 +38,12 @@ pub enum PlayerState {
     ChainHang,
     //? Hanging from the hook on a taut chain, swinging under the anchor.
     Swing,
+    //? Her rod planted, the long note gathering in it.
+    Note,
+    //? A blow has just missed her: she spins out of the dash behind it.
+    Through,
+    //? Back through whoever struck it, rod first.
+    Cut,
     Death,
 }
 
@@ -48,6 +54,7 @@ struct FrameInput {
     jump_down: bool,
     jump_held: bool,
     grapple_held: bool,
+    note_held: bool,
 }
 
 //? Per-frame combat input snapshot -> sampled in update() -> consumed in fixed_update().
@@ -57,6 +64,7 @@ struct CombatInputSnapshot {
     block_pressed: bool,
     dash_pressed: bool,
     grapple_pressed: bool,
+    note_pressed: bool,
 }
 
 //? Moves gained on the way down (LEVELS.md). A move she doesn't have yet does nothing.
@@ -68,6 +76,10 @@ pub struct Abilities {
     pub down_strike: bool,
     //? Keep hold of the grapple and the hook holds her: she swings on it.
     pub swing: bool,
+    //? Bought for what they are, not needed anywhere (PROGRESSION.md).
+    pub through: bool,
+    pub sling: bool,
+    pub note: bool,
 }
 
 //? The uses of a move she holds, coming back one at a time.
@@ -136,10 +148,33 @@ pub enum Move {
     Dash,
     DownStrike,
     Swing,
+    //? A dash through a blow gives itself back.
+    Through,
+    //? The hook takes flung metal out of the air and throws it back.
+    Sling,
+    //? The long note (ripple.rs).
+    Note,
 }
 
 impl Move {
-    pub const ALL: [Self; 4] = [Self::Hook, Self::Dash, Self::DownStrike, Self::Swing];
+    pub const ALL: [Self; 7] = [
+        Self::Hook,
+        Self::Dash,
+        Self::DownStrike,
+        Self::Swing,
+        Self::Through,
+        Self::Sling,
+        Self::Note,
+    ];
+
+    //? What it is a way of using: nothing without it.
+    pub fn needs(self) -> Option<Self> {
+        match self {
+            Self::Swing | Self::Sling => Some(Self::Hook),
+            Self::Through => Some(Self::Dash),
+            _ => None,
+        }
+    }
 
     //? As in the maps and the save.
     pub fn name(self) -> &'static str {
@@ -148,6 +183,9 @@ impl Move {
             Self::Dash => "Dash",
             Self::DownStrike => "DownStrike",
             Self::Swing => "Swing",
+            Self::Through => "Through",
+            Self::Sling => "Sling",
+            Self::Note => "Note",
         }
     }
 
@@ -157,6 +195,9 @@ impl Move {
             "Dash" => Some(Self::Dash),
             "DownStrike" => Some(Self::DownStrike),
             "Swing" => Some(Self::Swing),
+            "Through" => Some(Self::Through),
+            "Sling" => Some(Self::Sling),
+            "Note" => Some(Self::Note),
             _ => None,
         }
     }
@@ -173,6 +214,9 @@ impl Abilities {
             Move::Dash => self.dash = on,
             Move::DownStrike => self.down_strike = on,
             Move::Swing => self.swing = on,
+            Move::Through => self.through = on,
+            Move::Sling => self.sling = on,
+            Move::Note => self.note = on,
         }
     }
 
@@ -182,6 +226,9 @@ impl Abilities {
             Move::Dash => self.dash,
             Move::DownStrike => self.down_strike,
             Move::Swing => self.swing,
+            Move::Through => self.through,
+            Move::Sling => self.sling,
+            Move::Note => self.note,
         }
     }
 
@@ -194,12 +241,18 @@ impl Abilities {
         dash: true,
         down_strike: true,
         swing: true,
+        through: true,
+        sling: true,
+        note: true,
     };
     pub const NONE: Self = Self {
         hook: false,
         dash: false,
         down_strike: false,
         swing: false,
+        through: false,
+        sling: false,
+        note: false,
     };
 }
 
@@ -248,6 +301,28 @@ pub struct Player {
     tick_left_grounded: u64,
     pub dash_charge: Charges,
     pub grapple_charges: Charges,
+    //? The long note: one, and only a shrine gives it back.
+    pub note_charge: Charges,
+    //? Ticks it has been gathering, then ticks since it was let go.
+    note_t: u16,
+    note_gone: u16,
+    //? Ticks into the spin or the cut, how long the cut can still be had after a spin, and
+    //? whether it was asked for during one.
+    through_t: u16,
+    cut_open: u16,
+    cut_wanted: bool,
+    //? Whose blow it was, and whether the cut has met them.
+    pub cut_at: Option<usize>,
+    pub cut_met: bool,
+    //? How far it carries her.
+    through_far: f32,
+    //? Where the spin or the cut began.
+    pub streak_from: Vec2,
+    //? It was let go this tick (lib.rs sends the ripple).
+    pub note_rung: bool,
+    //? Flung metal within reach of the hook, and that the hook went out for it this tick.
+    pub sling_target: Option<Vec2>,
+    pub slung: bool,
     has_air_dashed: bool,
     //? Workers' bodies and blows pass through her while this runs: held up by a dash, then
     //? counting down while she slides clear of a body she ended in.
@@ -346,6 +421,19 @@ impl Player {
             tick_left_grounded: 0,
             dash_charge: Charges::new(1, DASH_COOLDOWN_TICKS),
             grapple_charges: Charges::new(GRAPPLE_CHARGES, GRAPPLE_RECHARGE_TICKS),
+            note_charge: Charges::new(1, u16::MAX),
+            note_t: 0,
+            note_gone: 0,
+            through_t: 0,
+            cut_open: 0,
+            cut_wanted: false,
+            cut_at: None,
+            cut_met: false,
+            through_far: 0.0,
+            streak_from: start_pos,
+            note_rung: false,
+            sling_target: None,
+            slung: false,
             has_air_dashed: false,
             phase_timer: 0,
             dash_direction: 0.0,
@@ -444,6 +532,7 @@ impl Player {
                 || ctx.input.is_action_just_pressed(JourneyAction::Jump),
             jump_held: ctx.input.is_action_pressed(JourneyAction::Jump),
             grapple_held: ctx.input.is_action_pressed(JourneyAction::Grapple),
+            note_held: ctx.input.is_action_pressed(JourneyAction::Note),
         };
 
         //? Accumulate between fixed steps
@@ -454,6 +543,7 @@ impl Player {
         self.combat_snapshot.dash_pressed |= ctx.input.is_action_just_pressed(JourneyAction::Dash);
         self.combat_snapshot.grapple_pressed |=
             ctx.input.is_action_just_pressed(JourneyAction::Grapple);
+        self.combat_snapshot.note_pressed |= ctx.input.is_action_just_pressed(JourneyAction::Note);
 
         if ctx.input.is_action_just_pressed(JourneyAction::Jump) {
             self.jump_to_consume = true;
@@ -733,6 +823,15 @@ impl Player {
         self.state = PlayerState::Idle;
         self.dash_charge = Charges::new(1, DASH_COOLDOWN_TICKS);
         self.grapple_charges = Charges::new(GRAPPLE_CHARGES, GRAPPLE_RECHARGE_TICKS);
+        self.note_charge = Charges::new(1, u16::MAX);
+        self.note_t = 0;
+        self.note_gone = 0;
+        self.cut_open = 0;
+        self.cut_wanted = false;
+        self.cut_at = None;
+        self.note_rung = false;
+        self.sling_target = None;
+        self.slung = false;
         self.has_air_dashed = false;
         self.phase_timer = 0;
         self.wall_jump_lock_timer = 0;
@@ -864,6 +963,8 @@ impl Player {
                 | PlayerState::GrapplePull
                 | PlayerState::GrappleSlingshot
                 | PlayerState::ChainHang
+                | PlayerState::Through
+                | PlayerState::Cut
         ) {
             let swinging = self.state == PlayerState::Swing;
             self.try_consume_combat_input(tick);
@@ -920,6 +1021,8 @@ impl Player {
             PlayerState::Parry => {
                 self.handle_parry_movement(dt);
             }
+            PlayerState::Note => self.handle_note(dt),
+            PlayerState::Through | PlayerState::Cut => self.handle_through(),
             PlayerState::AttackHorizontal | PlayerState::AttackUp | PlayerState::AttackDown => {
                 self.handle_combat_movement(dt);
             }
@@ -957,6 +1060,8 @@ impl Player {
                 | PlayerState::GrapplePull
                 | PlayerState::GrappleSlingshot
                 | PlayerState::Swing
+                | PlayerState::Through
+                | PlayerState::Cut
         ) {
             let most = self.stats.max_speed.max(self.carry);
             self.entity.velocity.x = self.entity.velocity.x.clamp(-most, most);
@@ -1057,6 +1162,23 @@ impl Player {
 
     //? Push combat input snapshot into buffer, then clear snapshot.
     fn push_combat_inputs(&mut self, tick: u64) {
+        //? A strike out of the spin, or just after, is the cut.
+        self.cut_open = self.cut_open.saturating_sub(1);
+        if self.combat_snapshot.attack_pressed && self.cut_at.is_some() {
+            let spins = self.state == PlayerState::Through;
+            let free = matches!(
+                self.state,
+                PlayerState::Idle | PlayerState::Run | PlayerState::Jump | PlayerState::Fall
+            );
+            if spins || free && self.cut_open > 0 {
+                self.combat_snapshot.attack_pressed = false;
+                if spins {
+                    self.cut_wanted = true;
+                } else {
+                    self.enter_cut();
+                }
+            }
+        }
         if self.combat_snapshot.attack_pressed {
             //?Directional attacks based on vertical aim
             let move_id = if self.frame_input.move_y < -0.5 {
@@ -1080,6 +1202,16 @@ impl Player {
         }
         if self.combat_snapshot.grapple_pressed && self.abilities.hook {
             self.input_buffer.push(MoveId::Grapple, tick);
+        }
+        if self.combat_snapshot.note_pressed
+            && self.abilities.note
+            && self.note_charge.ready > 0
+            && self.entity.is_grounded
+            && matches!(self.state, PlayerState::Idle | PlayerState::Run)
+        {
+            self.state = PlayerState::Note;
+            self.note_t = 0;
+            self.note_gone = 0;
         }
 
         //todo Drop-through: Down + Jump on one-way platform
@@ -1138,6 +1270,13 @@ impl Player {
                 fsm::begin_move(&mut self.entity.combat, MoveId::AttackDown, &self.move_db);
                 self.state = PlayerState::AttackDown;
                 self.pending_audio.push(AudioEvent::Swing);
+            }
+            //? Metal in the air within reach: the hook goes for that, and she stays where she is.
+            MoveId::Grapple if self.sling_target.is_some() && self.grapple_charges.ready > 0 => {
+                self.sling_target = None;
+                self.grapple_charges.spend();
+                self.slung = true;
+                self.pending_audio.push(AudioEvent::GrappleEnemy);
             }
             MoveId::Grapple => {
                 //?Requires a valid target (populated in lib.rs each tick)
@@ -1291,6 +1430,143 @@ impl Player {
     fn handle_parry_movement(&mut self, dt: f32) {
         self.entity.velocity.x = 0.0;
         self.handle_gravity(dt);
+    }
+
+    //? She stands still and it gathers. Let go too soon, or dash, strike, parry or jump, and
+    //? it is only broken off, not spent.
+    fn handle_note(&mut self, dt: f32) {
+        self.entity.velocity.x = 0.0;
+        self.handle_gravity(dt);
+        if !self.entity.is_grounded || self.jump_to_consume {
+            self.state = PlayerState::Idle;
+            return;
+        }
+        if self.note_gone > 0 {
+            self.note_gone += 1;
+            if self.note_gone > NOTE_AFTER {
+                self.state = PlayerState::Idle;
+            }
+            return;
+        }
+        let full = config::scale_ticks(NOTE_GATHERS, self.tick_rate);
+        if self.note_t < full {
+            //* Up the scale, each step sooner than the last.
+            for (note, at) in NOTE_STEPS.into_iter().enumerate() {
+                if self.note_t == (at * f32::from(full)) as u16 {
+                    self.pending_audio.push(AudioEvent::ParryNote(note as u8));
+                    self.pending_audio.push(AudioEvent::Beat);
+                }
+            }
+            self.note_t += 1;
+            if self.note_t == full {
+                self.pending_audio.push(AudioEvent::ParryNote(7));
+            }
+        }
+        if !self.frame_input.note_held {
+            if self.note_t < full {
+                self.state = PlayerState::Idle;
+                return;
+            }
+            self.note_charge.ready = 0;
+            self.note_rung = true;
+            self.note_gone = 1;
+        }
+    }
+
+    //? The note she holds: how far gathered (0 to 1), over 1 once it has been let go.
+    pub fn note_held(&self) -> Option<f32> {
+        let full = f32::from(config::scale_ticks(NOTE_GATHERS, self.tick_rate));
+        (self.state == PlayerState::Note).then(|| {
+            if self.note_gone > 0 {
+                1.0 + f32::from(self.note_gone) / f32::from(NOTE_AFTER)
+            } else {
+                f32::from(self.note_t) / full
+            }
+        })
+    }
+
+    //? A blow came down on nothing as she dashed: the dash is hers again, and she spins out
+    //? of it facing back. `by`: whose it was, and where they stand.
+    pub fn go_through(&mut self, by: Option<(usize, f32)>) {
+        self.dash_charge.refill();
+        self.has_air_dashed = false;
+        self.entity.combat = crate::combat::CombatState::default();
+        self.entity.combat.invincible = true;
+        entity::despawn_hitbox(&mut self.entity);
+        self.input_buffer.clear();
+        self.state = PlayerState::Through;
+        self.through_t = 0;
+        self.cut_wanted = false;
+        self.cut_at = by.map(|b| b.0);
+        self.cut_met = false;
+        self.streak_from = self.entity.position;
+        //* Always out on the far side of them.
+        if let Some((_, x)) = by {
+            let past = (self.entity.position.x - x) * self.dash_direction;
+            self.through_far = (34.0 - past).clamp(16.0, 74.0);
+        } else {
+            self.through_far = 30.0;
+        }
+    }
+
+    fn enter_cut(&mut self) {
+        self.state = PlayerState::Cut;
+        self.through_t = 0;
+        self.cut_open = 0;
+        self.cut_wanted = false;
+        self.cut_met = false;
+        self.entity.combat.invincible = true;
+        self.entity.facing_right = self.dash_direction < 0.0;
+        self.dash_direction = -self.dash_direction;
+        self.streak_from = self.entity.position;
+        self.through_far = CUT_FAR;
+        self.pending_audio.push(AudioEvent::Dash);
+        self.pending_audio.push(AudioEvent::Swing);
+    }
+
+    fn handle_through(&mut self) {
+        let cut = self.state == PlayerState::Cut;
+        let long = config::scale_ticks(if cut { CUT_TICKS } else { THROUGH_TICKS }, self.tick_rate);
+        let t = f32::from(self.through_t) / f32::from(long);
+        //* Fast out of it and slowing: the speeds add up to the whole way.
+        let pace = 2.0 * (1.0 - t) * self.through_far / f32::from(long);
+        self.entity.velocity.x = self.dash_direction * pace * self.tick_rate as f32;
+        self.entity.velocity.y = 0.0;
+        self.phase_timer = config::scale_ticks(PHASE_TICKS, self.tick_rate);
+        self.through_t += 1;
+        if !cut {
+            self.entity.facing_right = self.dash_direction < 0.0;
+            if self.cut_wanted && self.through_t * 2 > long {
+                return self.enter_cut();
+            }
+        }
+        if self.through_t >= long {
+            self.entity.combat.invincible = false;
+            self.entity.velocity.x = 0.0;
+            self.cut_open = if cut {
+                0
+            } else {
+                config::scale_ticks(CUT_OPEN, self.tick_rate)
+            };
+            if cut {
+                self.cut_at = None;
+            }
+            self.state = if self.entity.is_grounded {
+                PlayerState::Idle
+            } else {
+                PlayerState::Fall
+            };
+        }
+    }
+
+    //? How far through the spin or the cut she is, 0 to 1.
+    pub fn through(&self) -> f32 {
+        let long = if self.state == PlayerState::Cut {
+            CUT_TICKS
+        } else {
+            THROUGH_TICKS
+        };
+        f32::from(self.through_t) / f32::from(config::scale_ticks(long, self.tick_rate))
     }
 
     fn handle_combat_movement(&mut self, dt: f32) {

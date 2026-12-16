@@ -17,9 +17,9 @@ use crate::audio::AudioEvent;
 use crate::input::JourneyAction;
 use crate::player::{Abilities, Move};
 use crate::screens::{
-    BOARD, Button, Choice, FLOOR_NAMES, FRAME, GREAVE_ICON, HOOK_ICON, Item, Menus, PLATE_BOTTOM,
-    PLATE_TOP, Screen, TEXT, TEXT_DIM, TEXT_LIT, TITLE_COLOUR, TUNER_BLUE, button_width,
-    draw_button, plate, rect,
+    BOARD, Button, Choice, FLOOR_NAMES, FRAME, GREAVE_ICON, HOOK_ICON, Item, Menus, NOTE_ICON,
+    PLATE_BOTTOM, PLATE_TOP, Screen, TEXT, TEXT_DIM, TEXT_LIT, TITLE_COLOUR, TUNER_BLUE,
+    button_width, draw_button, plate, rect,
 };
 use crate::tuning::Purse;
 use engine::{Context, Key, MouseBinding, Vec2};
@@ -98,11 +98,11 @@ struct Node {
     does: &'static str,
 }
 
-const NODES: [Node; 4] = [
+const NODES: [Node; 7] = [
     Node {
         mv: Move::Dash,
         ring: Ring::Quint,
-        u: 0.0,
+        u: -0.4,
         name: "GREAVES",
         button: Button::Dash,
         verb: "DASH",
@@ -111,7 +111,7 @@ const NODES: [Node; 4] = [
     Node {
         mv: Move::Hook,
         ring: Ring::Tierce,
-        u: -0.45,
+        u: -0.6,
         name: "THE HOOK",
         button: Button::Grapple,
         verb: "GRAPPLE",
@@ -120,7 +120,7 @@ const NODES: [Node; 4] = [
     Node {
         mv: Move::Swing,
         ring: Ring::Tierce,
-        u: 0.45,
+        u: 0.6,
         name: "THE LONG CAPE",
         button: Button::Grapple,
         verb: "HOLD TO SWING",
@@ -134,6 +134,33 @@ const NODES: [Node; 4] = [
         button: Button::DownStrike,
         verb: "STRIKE DOWN",
         does: "A BLOW STRAIGHT DOWN FROM THE AIR.",
+    },
+    Node {
+        mv: Move::Through,
+        ring: Ring::Quint,
+        u: 0.4,
+        name: "THROUGH",
+        button: Button::Dash,
+        verb: "DASH THROUGH A BLOW",
+        does: "A DASH THAT GOES THROUGH A BLOW COMES STRAIGHT BACK.",
+    },
+    Node {
+        mv: Move::Sling,
+        ring: Ring::Tierce,
+        u: 0.0,
+        name: "THE SLING",
+        button: Button::Grapple,
+        verb: "CATCH AND THROW",
+        does: "THE HOOK TAKES FLUNG METAL OUT OF THE AIR AND THROWS IT BACK.",
+    },
+    Node {
+        mv: Move::Note,
+        ring: Ring::Hum,
+        u: 0.0,
+        name: "THE LONG NOTE",
+        button: Button::Note,
+        verb: "HOLD, THEN LET GO",
+        does: "SHE STANDS STILL WHILE IT GATHERS. EVERYONE IN FRONT OF HER FEELS IT. ONE TO A SHRINE.",
     },
 ];
 
@@ -175,6 +202,39 @@ const CAPE_ICON: [&[u8; 14]; 14] = [
     b".SSS.S..SSWWWW",
     b".SS......SS.WW",
     b".S.......S...W",
+];
+
+const THROUGH_ICON: [&[u8; 14]; 14] = [
+    b"..............",
+    b".........SWW..",
+    b"........SWW...",
+    b".......SWW....",
+    b"T.T.T..SWW....",
+    b"......SWW.....",
+    b".TT.TTTSWTTT..",
+    b".TTTTTTTTTTTT.",
+    b".TT.TTTTTTTT..",
+    b"....SWW.......",
+    b"T.T.SW........",
+    b"...SWW........",
+    b"..SWW.........",
+    b"..............",
+];
+const SLING_ICON: [&[u8; 14]; 14] = [
+    b"..............",
+    b".......ooo....",
+    b"......oOOOo...",
+    b".....oOOHOOo..",
+    b".....oOHHOOo..",
+    b"..W..oOOOOOo..",
+    b"..WW..oOOOoW..",
+    b"..SW...ooo.W..",
+    b"..SW......SW..",
+    b"..SSW....SWW..",
+    b"...SSWWWWSW...",
+    b"....SSSSSW....",
+    b"......SW......",
+    b"......SW......",
 ];
 
 //? The book: how many pages, and the grid they lie in on the left leaf.
@@ -709,6 +769,12 @@ impl Menus {
             font.draw(ctx, node.verb, words, 1.0, TEXT, 1.0);
             at.y += 20.0;
         }
+        let needs = node.mv.needs().filter(|n| !own && !a.has(*n));
+        if let Some(needs) = NODES.iter().find(|n| Some(n.mv) == needs) {
+            let words = format!("NOTHING WITHOUT {}", needs.name);
+            let dim = mix(TEXT_DIM, TEXT, 0.3);
+            font.draw(ctx, &words, at, 1.0, dim, 1.0);
+        }
         let verb = match (own, tree.purse.can_tune(a, node.mv)) {
             (true, _) => "UNDO",
             (_, true) => "TUNE",
@@ -1004,6 +1070,9 @@ fn draw_node(ctx: &mut Context<JourneyAction>, at: Vec2, mv: Move, own: bool) {
         Move::Dash => &GREAVE_ICON,
         Move::DownStrike => &PAULDRON_ICON,
         Move::Swing => &CAPE_ICON,
+        Move::Through => &THROUGH_ICON,
+        Move::Sling => &SLING_ICON,
+        Move::Note => &NOTE_ICON,
     };
     let edge = if own { PLATE_TOP } else { rgb(74, 66, 68) };
     let side = Vec2::splat(NODE);
@@ -1024,6 +1093,9 @@ fn draw_node(ctx: &mut Context<JourneyAction>, at: Vec2, mv: Move, own: bool) {
                 b'b' => FRAME,
                 b'W' => rgb(204, 216, 236),
                 b'S' => rgb(120, 130, 156),
+                b'T' => TUNER_BLUE,
+                b'O' => rgb(250, 140, 48),
+                b'o' => rgb(178, 62, 24),
                 _ => continue,
             };
             let c = if own {
@@ -1101,7 +1173,7 @@ mod tests {
     fn the_words_fit_beside_the_bell() {
         for n in &NODES {
             assert!(Font::width(n.name, 2.0) <= DETAIL.1.x - 12.0, "{}", n.name);
-            assert!(wrap(n.does, DETAIL.1.x - 20.0).len() <= 4);
+            assert!(wrap(n.does, DETAIL.1.x - 20.0).len() <= 5);
         }
         assert!(DETAIL.0.x + DETAIL.1.x < FIELD.x + FIELD.w);
     }

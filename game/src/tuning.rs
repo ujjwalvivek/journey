@@ -1,6 +1,6 @@
 /**--------------------------------------------------------------------------------
  *!  What her moves cost and what she has to spend (step 19, PROGRESSION.md).
- *?  A move costs three points. The four the floors need each have a point of their own,
+ *?  The four moves the floors need cost three points each, but each have a point of their own,
  *?  lying right before it is needed; once she has picked it up that move costs one. So
  *?  nothing is locked: at first the move she needs next is the only one she can afford.
  *?  The other points come from the Wardens, beaten either way. No floor can be left
@@ -13,6 +13,15 @@ use std::sync::LazyLock;
 
 pub const PRICE: u8 = 3;
 pub const OWN_PRICE: u8 = 1;
+
+//? The three she needs nowhere. Together they take every point the Wardens give.
+fn bought(m: Move) -> Option<u8> {
+    match m {
+        Move::Through | Move::Note => Some(2),
+        Move::Sling => Some(1),
+        _ => None,
+    }
+}
 
 //? The moves that lie on each floor, read off the maps once.
 static LYING: LazyLock<Vec<Vec<Move>>> = LazyLock::new(|| {
@@ -60,6 +69,9 @@ impl Purse {
     }
 
     pub fn price(&self, m: Move) -> u8 {
+        if let Some(price) = bought(m) {
+            return price;
+        }
         if self.found.has(m) { OWN_PRICE } else { PRICE }
     }
 
@@ -70,7 +82,8 @@ impl Purse {
     }
 
     pub fn can_tune(&self, tuned: Abilities, m: Move) -> bool {
-        !tuned.has(m) && self.free(tuned) >= self.price(m)
+        let stands = m.needs().is_none_or(|n| tuned.has(n));
+        stands && !tuned.has(m) && self.free(tuned) >= self.price(m)
     }
 }
 
@@ -92,16 +105,20 @@ mod tests {
     }
 
     #[test]
-    fn the_first_two_purchases_are_certain() {
+    fn the_first_purchase_is_certain_and_the_next_move_is_always_in_reach() {
         let hook = with(&[Move::Hook]);
         assert!(affordable(Purse::new(0, [], false), Abilities::NONE).is_empty());
         let first = Purse::new(0, [Move::Hook], false);
         assert_eq!(affordable(first, Abilities::NONE), [Move::Hook]);
-        //* The Warden's point is not enough for anything on the way to the dash.
-        assert!(affordable(Purse::new(0, [Move::Hook], true), hook).is_empty());
-        assert!(affordable(Purse::new(1, [], false), hook).is_empty());
+        //* The Warden's point is enough for the sling and nothing else.
+        assert_eq!(affordable(Purse::new(1, [], false), hook), [Move::Sling]);
         let second = Purse::new(1, [Move::Dash], false);
-        assert_eq!(affordable(second, hook), [Move::Dash]);
+        assert_eq!(
+            affordable(second, hook),
+            [Move::Dash, Move::Sling, Move::Note]
+        );
+        let slung = with(&[Move::Hook, Move::Sling]);
+        assert_eq!(affordable(second, slung), [Move::Dash]);
     }
 
     #[test]
@@ -109,7 +126,25 @@ mod tests {
         let two = with(&[Move::Hook, Move::Dash]);
         let p = Purse::new(2, [Move::Swing], false);
         assert_eq!(p.free(two), 3);
-        assert_eq!(affordable(p, two), [Move::DownStrike, Move::Swing]);
+        assert_eq!(
+            affordable(p, two),
+            [
+                Move::DownStrike,
+                Move::Swing,
+                Move::Through,
+                Move::Sling,
+                Move::Note
+            ]
+        );
+    }
+
+    #[test]
+    fn all_seven_take_every_point_there_is() {
+        let p = Purse::new(FLOORS.len() - 1, [], false);
+        assert_eq!(p.free(Abilities::NONE), 9);
+        assert_eq!(p.free(Abilities::ALL), 0);
+        let all: u8 = Move::ALL.into_iter().map(|m| p.price(m)).sum();
+        assert_eq!(all, p.points);
     }
 
     #[test]
@@ -123,7 +158,7 @@ mod tests {
 
     #[test]
     fn a_move_bought_dear_gives_the_difference_back_when_its_point_is_found() {
-        let all = Abilities::ALL;
+        let all = with(&[Move::Hook, Move::Dash, Move::Swing, Move::DownStrike]);
         let before = Purse::new(3, [], false);
         let after = Purse::new(3, [Move::DownStrike], false);
         assert_eq!(before.free(all), 0);

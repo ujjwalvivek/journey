@@ -34,6 +34,7 @@ pub mod pour;
 pub mod projectile;
 pub mod rigger;
 pub mod rigging;
+pub mod ripple;
 pub mod rope;
 pub mod save;
 pub mod score;
@@ -41,6 +42,7 @@ pub mod screens;
 pub mod surge;
 pub mod tuning;
 pub mod wader;
+pub mod whirl;
 use audio::{AudioAssets, AudioEvent};
 use benchmark::BenchmarkState;
 use combat::moves::MoveDatabase;
@@ -71,6 +73,8 @@ const TITLE_FADE_SECONDS: f32 = 0.8;
 const FLOOR_TITLE_SECONDS: f32 = 3.5;
 //? How long the button for the pages is held to go straight to the skills.
 const HOLD_SECONDS: f32 = 0.35;
+//? Ticks the line of her cut hangs in the air.
+const CUT_SEEN: u8 = 14;
 //? A move's stamp: the kit's name, the button and what it does (CAST.md gear list).
 fn unlock_words(m: player::Move) -> (&'static str, screens::Button, &'static str) {
     use player::Move;
@@ -80,6 +84,36 @@ fn unlock_words(m: player::Move) -> (&'static str, screens::Button, &'static str
         Move::Dash => ("GREAVES", Button::Dash, "DASH"),
         Move::DownStrike => ("THE PAULDRON", Button::DownStrike, "STRIKE DOWN"),
         Move::Swing => ("THE LONG CAPE", Button::Grapple, "HOLD TO SWING"),
+        Move::Through => ("THROUGH", Button::Dash, "DASH THROUGH A BLOW"),
+        Move::Sling => ("THE SLING", Button::Grapple, "CATCH AND THROW"),
+        Move::Note => ("THE LONG NOTE", Button::Note, "HOLD, THEN LET GO"),
+    }
+}
+
+//? The line of her cut back through somebody: a long thin blade of light, widest in the
+//? middle, closing from where she began.
+fn draw_cut(ctx: &mut Context<JourneyAction>, from: engine::Vec2, to: engine::Vec2, age: u8) {
+    let left = 1.0 - f32::from(age) / f32::from(CUT_SEEN);
+    let [r, g, b] = art::world::TUNER_BLUE;
+    let long = (to.x - from.x).abs();
+    let dir = (to.x - from.x).signum();
+    for i in 0..(long / 2.0) as i32 {
+        let t = i as f32 * 2.0 / long.max(1.0);
+        if t < (1.0 - left) * 0.9 {
+            continue;
+        }
+        let thick = (6.0 * (t * std::f32::consts::PI).sin() * left).max(1.0);
+        let at = engine::Vec2::new(from.x + dir * t * long, from.y + (to.y - from.y) * t);
+        for (k, a) in [(1.0, 0.45), (0.4, 1.0)] {
+            let h = (thick * k).max(1.0).round();
+            let white = if k < 1.0 { 1.0 } else { 0.0f32 };
+            ctx.draw_rect_additive_layer(
+                engine::RenderLayer::Effects,
+                (at - engine::Vec2::new(1.0, 3.0 + h / 2.0)).round(),
+                engine::Vec2::new(2.0, h),
+                [r.max(white), g.max(white), b.max(white), a * left],
+            );
+        }
     }
 }
 
@@ -350,6 +384,16 @@ pub struct JourneyGame {
     hammers: Vec<hammer::Hammer>,
     pours: Vec<pour::Pour>,
     surges: Vec<surge::Surge>,
+    //? Her long note on its way, and the hook out to a piece of metal: where, and how long ago.
+    ripple: Option<ripple::Ripple>,
+    //? Let go, and the whole room holding its breath for it.
+    note_due: bool,
+    //? Seconds since it went off, and how near the view has come while it gathers.
+    boom: Option<f32>,
+    near: f32,
+    whirl: Option<whirl::Whirl>,
+    //? The line of her cut: from, to, and ticks since she finished it.
+    cut_line: Option<(engine::Vec2, engine::Vec2, u8)>,
     offering: Option<offering::Offering>,
     //? Seconds since the floor's name was stamped on screen, while it shows.
     floor_title_t: Option<f32>,
@@ -591,6 +635,199 @@ impl JourneyGame {
         }
     }
 
+    //? The cut back after a blow went through her: it bites if they are open to it, and if
+    //? not it is the answer to that blow, as a parry would have been.
+    fn cut_through(&mut self, ctx: &mut Context<JourneyAction>) {
+        let her = self.player.position();
+        if self.player.state != player::PlayerState::Cut {
+            if let Some((_, _, age)) = &mut self.cut_line {
+                *age += 1;
+                if *age > CUT_SEEN {
+                    self.cut_line = None;
+                }
+            }
+            return;
+        }
+        let from = self.player.streak_from;
+        self.cut_line = Some((from, her, 0));
+        let dir = self.player.dash_direction;
+        let Some(enemy) = self.player.cut_at.and_then(|i| self.enemies.get_mut(i)) else {
+            return;
+        };
+        let at = enemy.entity.position;
+        if self.player.cut_met || (her.x - at.x) * dir < -8.0 || (her.y - at.y).abs() > 48.0 {
+            return;
+        }
+        self.player.cut_met = true;
+        if !enemy.is_alive() || enemy.is_kneeling() {
+            return;
+        }
+        if enemy.can_be_struck_from(from.x) {
+            if !enemy.take_strike() || enemy.is_kneeling() {
+                self.pending_game_audio.push(AudioEvent::ParryNote(0));
+                self.pending_game_audio.push(AudioEvent::Strike);
+            }
+            self.pending_game_audio.push(AudioEvent::Hit);
+        } else {
+            let note = enemy.strike_note;
+            let result = enemy.on_parried();
+            self.tally.parries += 1;
+            if result == enemy::Parried::Opened {
+                self.pending_game_audio.push(AudioEvent::ParryNote(0));
+                self.pending_game_audio.push(AudioEvent::Strike);
+            }
+            self.pending_game_audio.push(AudioEvent::ParryNote(note));
+            self.score.parried(&self.clock.beat, note);
+        }
+        log::debug!(
+            "PLAY {} cut {:?}: {:?}",
+            self.clock.beat.tick(),
+            enemy.enemy_type,
+            enemy.state
+        );
+        self.vfx_bursts.push(VfxBurst {
+            position: at,
+            timer: 18,
+            max_timer: 18,
+        });
+        self.spark = 1.0;
+        self.clock.hitstop(8);
+        if self.menus.settings.shake {
+            ctx.trigger_shake(4.5, 0.18);
+        }
+    }
+
+    //? The sling: the hook goes out, bites, and the metal comes round on it.
+    fn swing_metal(&mut self, ctx: &mut Context<JourneyAction>) {
+        let her = self.player.position();
+        if std::mem::take(&mut self.player.slung)
+            && let Some((at, source)) = self.molten.catch(her, config::SLING_RANGE * 1.2)
+        {
+            log::debug!("PLAY {} slung", self.clock.beat.tick());
+            self.player.entity.facing_right = at.x >= her.x;
+            self.whirl = Some(whirl::Whirl::new(at, her, source));
+        }
+        let Some(mut whirl) = self.whirl.take() else {
+            return;
+        };
+        whirl.t += 1;
+        let was = self.molten.held().unwrap_or(whirl.caught);
+        let at = whirl.at(her);
+        self.molten.carry(at);
+        if whirl.t == whirl::OUT {
+            self.molten.splash(at);
+            self.spark = 1.0;
+            self.clock.hitstop(6);
+            self.pending_game_audio.push(AudioEvent::ParryNote(4));
+            self.pending_game_audio.push(AudioEvent::Turned);
+            if self.menus.settings.shake {
+                ctx.trigger_shake(3.0, 0.12);
+            }
+        }
+        if whirl.t % 9 == 0 && whirl.t > whirl::OUT {
+            self.pending_game_audio.push(AudioEvent::Swing);
+        }
+        for (i, e) in self.enemies.iter_mut().enumerate() {
+            let met = (e.entity.position - at).length() < 20.0;
+            let worker = e.enemy_type != enemy::EnemyType::Warden;
+            if whirl.t > whirl::OUT
+                && met
+                && worker
+                && e.is_alive()
+                && !e.is_staggered()
+                && !whirl.met.contains(&i)
+            {
+                whirl.met.push(i);
+                e.hear_note(her);
+                self.molten.splash(at);
+                self.clock.hitstop(4);
+                self.pending_game_audio.push(AudioEvent::Strike);
+            }
+        }
+        if !whirl.done() && !self.player.is_dead {
+            self.whirl = Some(whirl);
+            return;
+        }
+        //? Off it goes: to who flung it, or if they are down to whoever is nearest.
+        let up = |e: &&Enemy| e.is_alive() && !e.is_kneeling();
+        let to = match whirl.source.resolve(&self.enemies).filter(up) {
+            Some(_) => Some(whirl.source),
+            None => {
+                let others = self.enemies.iter().enumerate().filter(|(_, e)| up(e));
+                let far = |e: &Enemy| (e.entity.position - her).length();
+                others
+                    .filter(|(_, e)| far(e) < 340.0)
+                    .min_by(|a, b| far(a.1).total_cmp(&far(b.1)))
+                    .map(|(i, e)| e.handle(i))
+            }
+        };
+        let on = (at - was).normalize_or(engine::Vec2::NEG_Y) * 320.0;
+        self.molten.let_fly(to, on);
+        log::debug!("PLAY {} let fly", self.clock.beat.tick());
+        self.clock.hitstop(3);
+        self.pending_game_audio.push(AudioEvent::Fling);
+        self.pending_game_audio.push(AudioEvent::ParryNote(6));
+        if self.menus.settings.shake {
+            ctx.trigger_shake(3.5, 0.12);
+        }
+    }
+
+    //? Her long note: let go, a held breath, and then on its way through whoever is there.
+    fn ring_note(&mut self, ctx: &mut Context<JourneyAction>) {
+        if std::mem::take(&mut self.player.note_rung) {
+            self.note_due = true;
+            self.hush = 1.0;
+            self.spark = 0.15;
+            self.clock.hitstop(11);
+            return;
+        }
+        if std::mem::take(&mut self.note_due) && !self.player.is_dead {
+            let her = self.player.position();
+            let right = self.player.facing_right();
+            self.ripple = Some(ripple::Ripple::new(her, right));
+            self.boom = Some(0.0);
+            self.near = 1.0;
+            self.hush = 0.0;
+            self.spark = 0.0;
+            self.pending_game_audio.push(AudioEvent::Boom);
+            self.clock.hitstop(5);
+            if self.menus.settings.shake {
+                ctx.trigger_shake(16.0, 0.65);
+            }
+        }
+        let Some(mut note) = self.ripple.take() else {
+            return;
+        };
+        let goes_on = note.step();
+        let her = self.player.position();
+        for enemy in &mut self.enemies {
+            if note.passes(enemy.entity.position) && enemy.hear_note(her) {
+                let tick = self.clock.beat.tick();
+                log::debug!("PLAY {tick} {:?} hears the note", enemy.enemy_type);
+                self.pending_game_audio
+                    .push(AudioEvent::ParryNote(enemy.strike_note));
+                self.pending_game_audio.push(AudioEvent::Stagger);
+            }
+        }
+        self.molten.put_out(|at| note.passes(at));
+        self.surges.retain(|s| {
+            let front = engine::Vec2::new(s.head, s.base - 8.0);
+            s.kind == surge::Kind::Wave || !note.passes(front)
+        });
+        //? Everything that hangs is thrown by it.
+        for b in &mut self.rigging.bells {
+            if note.crosses(b.centre().x) {
+                b.knock(engine::Vec2::new(note.dir() * 900.0, 0.0));
+            }
+        }
+        if self.boom.is_some_and(|t| t < 0.16)
+            && let Some(h) = &mut self.hangings
+        {
+            h.shake(1.0 / 60.0, config::GRAVITY, note.dir());
+        }
+        self.ripple = goes_on.then_some(note);
+    }
+
     //? Standing by a shrine she has rung.
     fn at_a_shrine(&self) -> bool {
         let her = self.player.position();
@@ -605,6 +842,14 @@ impl JourneyGame {
     fn tune(&mut self, mv: player::Move) {
         let gained = !self.player.abilities.has(mv);
         self.player.abilities.set(mv, gained);
+        if !gained {
+            //* What only works with it goes too, and gives its points back.
+            for m in player::Move::ALL {
+                if m.needs() == Some(mv) {
+                    self.player.abilities.set(m, false);
+                }
+            }
+        }
         self.unlock_stamp = gained.then_some((mv, 0.0));
         if gained {
             self.fresh = false;
@@ -745,6 +990,10 @@ impl JourneyGame {
         self.hammers.clear();
         self.pours.clear();
         self.surges.clear();
+        self.ripple = None;
+        self.note_due = false;
+        self.whirl = None;
+        self.cut_line = None;
         self.offering = None;
         self.hang_bells();
         self.projectiles = ProjectilePool::new();
@@ -2342,6 +2591,12 @@ impl GameApp for JourneyGame {
             hammers: Vec::new(),
             pours: Vec::new(),
             surges: Vec::new(),
+            ripple: None,
+            note_due: false,
+            boom: None,
+            near: 1.0,
+            whirl: None,
+            cut_line: None,
             offering: None,
             floor_title_t: None,
             out_of_dark: 0.0,
@@ -2601,6 +2856,34 @@ impl GameApp for JourneyGame {
                 }
             }
         }
+        //* Nothing shines but her while the long note gathers.
+        if self.player.state == player::PlayerState::Note {
+            self.player.grapple_target = None;
+            self.player.grapple_chain = None;
+        }
+        //? Flung metal nearer than anything else the hook could take.
+        self.player.sling_target = None;
+        if can_throw
+            && !on_the_hook
+            && self.player.abilities.sling
+            && self.whirl.is_none()
+            && self.player.state != player::PlayerState::Note
+            && !self.player.grapple_is_enemy_target
+        {
+            let her = self.player.position();
+            let other = self.player.grapple_target;
+            let near = other.map_or(f32::INFINITY, |t| (t - her).length());
+            self.player.sling_target = self
+                .molten
+                .nearest(her, config::SLING_RANGE)
+                .filter(|at| (*at - her).length() < near);
+            if self.player.sling_target.is_some() {
+                self.player.grapple_target = None;
+                self.player.grapple_chain = None;
+                self.player.grapple_bell = None;
+                self.player.grapple_great = None;
+            }
+        }
         if on_the_hook
             && let (Some(bell), Some(i)) = (self.great_swing.as_mut(), self.player.grapple_great)
         {
@@ -2757,7 +3040,10 @@ impl GameApp for JourneyGame {
             let prev_x = self.player.prev_position().x;
             let dashing = matches!(
                 self.player.state,
-                player::PlayerState::Dash | player::PlayerState::AirDash
+                player::PlayerState::Dash
+                    | player::PlayerState::AirDash
+                    | player::PlayerState::Through
+                    | player::PlayerState::Cut
             );
             let phasing = self.player.phase_timer > 0;
             let mut inside = false;
@@ -3135,6 +3421,11 @@ impl GameApp for JourneyGame {
         };
         self.hush += (to - self.hush) * 0.05;
         self.spark *= 0.90;
+        //? The room goes dark round her as the long note gathers.
+        if let Some(t) = self.player.note_held().filter(|t| *t <= 1.0) {
+            self.hush = self.hush.max(0.88 * t);
+            self.spark = self.spark.max(0.30 + 0.25 * t);
+        }
 
         self.strike_down(ctx);
 
@@ -3449,6 +3740,47 @@ impl GameApp for JourneyGame {
         //? Hit detection: enemies → player (1-hit kill, respects i-frames)
         let untouchable = self.player.entity.combat.invincible || self.player.phase_timer > 0;
         let mut killer = None;
+        //? Through: a blow that lands while she dashes past it gives the dash back.
+        if self.player.abilities.through
+            && self.player.dash_charge.ready == 0
+            && matches!(
+                self.player.state,
+                player::PlayerState::Dash | player::PlayerState::AirDash
+            )
+        {
+            let hurt = self.player.entity.hurtbox();
+            //* One that comes down close by counts: mostly she is past him before it lands.
+            let her = self.player.position();
+            let blow = self.enemies.iter().position(|e| {
+                let d = (e.entity.position - her).abs();
+                let falls = e.entity.combat.phase == combat::fsm::CombatPhase::Active
+                    && e.entity.hitbox_volume.as_ref().is_some_and(|v| v.active);
+                e.is_alive()
+                    && (falls && d.x < 72.0 && d.y < 48.0
+                        || entity::check_hit(&e.entity, &self.player.entity, &self.enemy_move_db)
+                            .is_some())
+            });
+            let by = blow.map(|i| (i, self.enemies[i].entity.position.x));
+            if by.is_some()
+                || self.molten.touches(&hurt)
+                || self.surges.iter().any(|s| s.hits(&hurt))
+            {
+                if let Some(i) = blow {
+                    self.enemies[i].entity.hit_landed = true;
+                }
+                self.player.go_through(by);
+                log::debug!("PLAY {} through", self.clock.beat.tick());
+                //* Time catches, and there is nothing in the room but the two of them.
+                self.hush = 0.75;
+                self.spark = 1.0;
+                self.clock.hitstop(9);
+                self.pending_game_audio.push(AudioEvent::ParryNote(6));
+                self.pending_game_audio.push(AudioEvent::Turned);
+            }
+        }
+        self.cut_through(ctx);
+        self.swing_metal(ctx);
+        self.ring_note(ctx);
         if !untouchable {
             for enemy in &mut self.enemies {
                 if !enemy.is_alive() {
@@ -3637,6 +3969,15 @@ impl GameApp for JourneyGame {
                 self.pending_game_audio.push(AudioEvent::ParryNote(5));
                 self.pending_game_audio.push(AudioEvent::MenuNote(2));
             }
+        }
+
+        //? Any shrine gives the long note back, but not in the middle of a fight.
+        if self.player.note_charge.ready == 0
+            && self.at_a_shrine()
+            && !self.enemies.iter().any(|e| e.in_fight())
+        {
+            self.player.note_charge.refill();
+            self.pending_game_audio.push(AudioEvent::ParryNote(5));
         }
 
         //? A move lying in the level: walk into it.
@@ -4105,7 +4446,31 @@ impl GameApp for JourneyGame {
         //? Pixel-snap camera offsets to prevent sub-pixel jitter in the renderer
         ctx.camera_offset_x = cam_x.round();
         ctx.camera_offset_y = cam_y.round();
-        ctx.camera_zoom = self.entrance.as_ref().map_or(1.0, |e| e.zoom);
+        //? Closing in on her while the long note gathers, and flung back as it goes off.
+        let close = match self.player.note_held().filter(|t| *t <= 1.0) {
+            Some(t) => 1.0 + 0.42 * t * t,
+            None if self.note_due => self.near,
+            None => 1.0,
+        };
+        self.near += (close - self.near) * (ctx.delta_time * 16.0).min(1.0);
+        if (self.near - 1.0).abs() < 0.004 {
+            self.near = 1.0;
+        }
+        if let Some(t) = &mut self.boom {
+            *t += ctx.delta_time;
+            if *t > 1.0 {
+                self.boom = None;
+            }
+        }
+        ctx.camera_zoom = self.entrance.as_ref().map_or(self.near, |e| e.zoom);
+        if self.entrance.is_none() && self.near > 1.0 {
+            //* In on her, not on the middle of the view: she stays where she is on the screen.
+            let half = engine::Vec2::new(ctx.screen_width, ctx.screen_height) / 2.0;
+            let off = self.player.interp_position(alpha) - engine::Vec2::new(cam_x, cam_y) - half;
+            let k = 1.0 - 1.0 / self.near;
+            ctx.camera_offset_x = (cam_x + off.x * k).round();
+            ctx.camera_offset_y = (cam_y + off.y * k).round();
+        }
 
         //? Day/night cycle phase advancement
         if self.scene.day_night_cycle {
@@ -4186,11 +4551,13 @@ impl GameApp for JourneyGame {
         }
 
         //? Her moves with a recharge, bottom left: only the ones she has.
-        if self.state == GameState::InGame && !self.player.is_dead && self.entrance.is_none() {
+        let plain = self.entrance.is_none() && self.near < 1.01;
+        if self.state == GameState::InGame && !self.player.is_dead && plain {
             let has = self.player.abilities;
             let held = [
                 (has.dash, player::Move::Dash, self.player.dash_charge),
                 (has.hook, player::Move::Hook, self.player.grapple_charges),
+                (has.note, player::Move::Note, self.player.note_charge),
             ];
             let mut x = 10.0;
             for (_, mv, charges) in held.into_iter().filter(|h| h.0) {
@@ -4210,8 +4577,7 @@ impl GameApp for JourneyGame {
             }
         }
 
-        if self.state == GameState::InGame && self.menus.settings.counter && self.entrance.is_none()
-        {
+        if self.state == GameState::InGame && self.menus.settings.counter && plain {
             let corner = engine::Vec2::new(
                 ctx.camera_offset_x + ctx.screen_width - 10.0,
                 ctx.camera_offset_y + ctx.screen_height - 12.0,
@@ -4221,6 +4587,7 @@ impl GameApp for JourneyGame {
 
         //? The Warden's bar, once it is fighting: a plate for each blow it can still take.
         if self.state == GameState::InGame
+            && plain
             && let Some(w) = self.enemies.iter().find(|e| {
                 e.enemy_type == enemy::EnemyType::Warden
                     && e.is_alive()
@@ -4424,6 +4791,27 @@ impl GameApp for JourneyGame {
             for s in &self.surges {
                 art::surge::draw(ctx, s, self.art_time, art);
             }
+            if let Some(note) = &self.ripple {
+                note.draw(ctx, Some(art));
+            }
+            if let Some(t) = self.player.note_held().filter(|t| *t <= 1.0) {
+                let side = if self.player.facing_right() {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let foot = self.player.position()
+                    + engine::Vec2::new(9.0 * side, config::PLAYER_HEIGHT / 2.0);
+                ripple::draw_gathering(ctx, foot, t, self.art_time, Some(art));
+            }
+            //? What the sling would take, and the hook out to what it took.
+            if let Some(at) = self.player.sling_target {
+                let [r, g, b] = art::world::TUNER_BLUE;
+                art.glow(ctx, at, 20.0, [r, g, b, 0.9]);
+            }
+            if let Some((from, to, age)) = self.cut_line {
+                draw_cut(ctx, from, to, age);
+            }
             art::shaft::draw(
                 ctx,
                 &self.level,
@@ -4498,6 +4886,14 @@ impl GameApp for JourneyGame {
                 .filter(|_| look.grapple_target.is_some())
             {
                 look.grapple_target = Some(bell.lip());
+            }
+            if let Some(w) = &self.whirl {
+                let at = self.molten.held().unwrap_or(w.caught);
+                look.sling = Some((at, w.t));
+            }
+            //* What the note draws up out of the floor lifts her coat and hair.
+            if let Some(t) = self.player.note_held().filter(|t| *t <= 1.0) {
+                look.velocity.y = 330.0 * t;
             }
             self.tuner.draw(ctx, &look, self.art_time);
 
@@ -4576,6 +4972,22 @@ impl GameApp for JourneyGame {
         }
 
         self.draw_hush(ctx);
+        //? The long note going off.
+        if let Some(t) = self.boom {
+            let side = if self.player.facing_right() {
+                12.0
+            } else {
+                -12.0
+            };
+            ripple::draw_burst(
+                ctx,
+                engine::Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y),
+                engine::Vec2::new(ctx.screen_width, ctx.screen_height),
+                self.player.position() + engine::Vec2::new(side, 2.0),
+                t,
+                if self.menus.settings.shake { 1.0 } else { 0.35 },
+            );
+        }
         self.draw_ending(ctx);
         self.draw_entrance(ctx);
 

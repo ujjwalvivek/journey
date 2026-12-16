@@ -237,6 +237,27 @@ pub fn great_bell() -> Vec<Frame> {
     placed(&out, 0.6, 0.85)
 }
 
+//? The long note let go: the floor drops out from under it, then bronze, then the room.
+pub fn boom() -> Vec<Frame> {
+    let mut out = silence(3.6);
+    let mut phase = 0.0f32;
+    for (i, s) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        //* A low tone falling as it goes.
+        let hz = 30.0 + 96.0 * (-t * 9.0).exp();
+        phase += std::f32::consts::TAU * hz / RATE as f32;
+        *s += (phase.sin() * 1.6).tanh() * (-t * 2.1).exp() * 0.9;
+    }
+    lay(&mut out, 0.0, &inst::drum(RATE, 41.2, 1.8, 1.0), 0.9);
+    lay(&mut out, 0.0, &grit(1.1, 5200.0, 90.0, 0.30, 0x7b21), 0.75);
+    lay(&mut out, 0.02, &inst::anvil(RATE, 98.0, 0.9), 0.45);
+    for (hz, gain) in [(98.0, 0.5), (196.0, 0.34), (293.7, 0.20), (392.0, 0.16)] {
+        let one = inst::bell(RATE, hz, 3.3, inst::Tierce::Minor, 0.8);
+        lay(&mut out, 0.01, &one, gain);
+    }
+    placed(&out, 0.55, 0.92)
+}
+
 //? And the crack going through it.
 pub fn crack() -> Vec<Frame> {
     let mut out = silence(1.6);

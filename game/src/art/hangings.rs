@@ -82,6 +82,14 @@ impl Hangings {
         }
     }
 
+    //? Everything back there shaken at once, `dir` the way it came.
+    pub fn shake(&mut self, dt: f32, gravity: f32, dir: f32) {
+        for h in &mut self.items {
+            let force = Vec2::new(dir * 2600.0, -500.0);
+            h.rope.step(dt, gravity, force, h.bolt, None);
+        }
+    }
+
     //? Draw with the back layer's scroll. `solid` says whether a world point is behind a
     //? wall or floor of the play space.
     pub fn draw(

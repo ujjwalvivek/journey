@@ -64,6 +64,8 @@ pub enum AudioEvent {
     Toll,
     GreatBell,
     Crack,
+    //? Her long note, let go.
+    Boom,
 }
 
 pub struct AudioAssets {
@@ -101,6 +103,7 @@ pub struct AudioAssets {
     pub sfx_toll: Option<StaticSoundData>,
     pub sfx_great_bell: Option<StaticSoundData>,
     pub sfx_crack: Option<StaticSoundData>,
+    pub sfx_boom: Option<StaticSoundData>,
     //* One per floor's piece, like `bell_notes`.
     pub drones: Vec<Option<StaticSoundData>>,
     //? Which floor's piece is playing.
@@ -144,6 +147,7 @@ impl AudioAssets {
             sfx_toll: rendered(foley::toll()),
             sfx_great_bell: rendered(foley::great_bell()),
             sfx_crack: rendered(foley::crack()),
+            sfx_boom: rendered(foley::boom()),
             sfx_grapple_static: rendered(foley::grapple_anchor()),
             sfx_grapple_enemy: rendered(foley::grapple_worker()),
 
@@ -218,6 +222,7 @@ impl AudioAssets {
             AudioEvent::Toll => (&self.sfx_toll, AudioTrack::Sfx),
             AudioEvent::GreatBell => (&self.sfx_great_bell, AudioTrack::Sfx),
             AudioEvent::Crack => (&self.sfx_crack, AudioTrack::Sfx),
+            AudioEvent::Boom => (&self.sfx_boom, AudioTrack::Sfx),
             AudioEvent::Turned => (&self.sfx_turned, AudioTrack::Sfx),
             AudioEvent::Projectile => (&self.sfx_projectile, AudioTrack::Sfx),
             AudioEvent::ProjectileBounce => (&self.sfx_projectile_bounce, AudioTrack::Sfx),

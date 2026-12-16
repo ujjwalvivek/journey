@@ -166,6 +166,8 @@ pub struct Look {
     pub grapple_target: Option<Vec2>,
     //? Ticks since the hook was thrown.
     pub hook_age: u16,
+    //? What the sling has on its hook, and ticks since it went out.
+    pub sling: Option<(Vec2, u16)>,
     pub dead: bool,
     //? The chain hook on her belt shows once she has it (gear tied to moves, CAST.md).
     pub hook: bool,
@@ -222,6 +224,7 @@ impl Look {
             move_active: caught,
             grapple_target: None,
             hook_age: 0,
+            sling: None,
             dead: false,
             hook: false,
             cape: true,
@@ -262,6 +265,10 @@ impl Look {
                 (combat.frame_timer as f32 / total).clamp(0.0, 1.0)
             })
             .unwrap_or(0.0);
+        let move_t = match player.state {
+            PlayerState::Through | PlayerState::Cut => player.through(),
+            _ => player.note_held().unwrap_or(move_t),
+        };
         Self {
             pos,
             facing_right: player.facing_right(),
@@ -272,6 +279,7 @@ impl Look {
             move_active: combat.phase == CombatPhase::Active,
             grapple_target: player.grapple_target,
             hook_age: player.hook_age,
+            sling: None,
             dead: player.is_dead || player.state == PlayerState::Death,
             hook: player.abilities.hook,
             cape: player.abilities.swing,
@@ -371,7 +379,8 @@ impl Tuner {
         let striking = matches!(
             look.state,
             PlayerState::AttackHorizontal | PlayerState::AttackUp | PlayerState::AttackDown
-        ) || look.slash;
+        ) || look.slash
+            || look.state == PlayerState::Through;
         if striking && look.move_t > 0.12 && look.move_t < 0.6 {
             self.smear
                 .push((to_world(look, shoulder), to_world(look, rod_tip)));
@@ -397,6 +406,27 @@ impl Tuner {
                 |_| [1.0, 1.0, 1.0, flash],
                 true,
             );
+        }
+        //? The spin flickers round: she is seen from both sides in turn. Every other figure of
+        //? her left behind stays a while, bright.
+        let spins = look.state == PlayerState::Through;
+        if spins || look.state == PlayerState::Cut {
+            //* Apart from each other and from her, or they run together into a cloud.
+            let mut last = look.pos;
+            let mut left = Vec::new();
+            for &old in self.trail.iter().rev() {
+                if (old - last).length() >= 15.0 && left.len() < 4 {
+                    left.push(old);
+                    last = old;
+                }
+            }
+            for (i, old) in left.into_iter().enumerate().rev() {
+                let a = 0.50 - i as f32 * 0.11;
+                let side = look.facing_right ^ (spins && i % 2 == 0);
+                let ring = look.ring();
+                let c = |_| [ring[0] * 0.55, ring[1] * 0.7, ring[2], a];
+                self.emit(ctx, old, side, c, false);
+            }
         }
         if alpha > 0.0 {
             //? Dash afterimages in the tuner's blue.
@@ -636,6 +666,59 @@ impl Tuner {
                 rod: 0.0,
                 bob: 0.0,
             },
+            //? Down on the rod with both hands, trembling as it fills; then up with it.
+            //? Round on her heel, low, the rod straight out and coming round with her.
+            S::Through => {
+                let turn = (t * std::f32::consts::TAU).sin();
+                Pose {
+                    lean: 0.35 * (1.0 - t),
+                    crouch: 2.8 * (1.0 - t * t),
+                    front_arm: (1.5 + 0.5 * turn, 0.0),
+                    back_arm: (-1.5 + 0.4 * turn, 0.1),
+                    front_leg: (1.0 - 0.5 * t, 0.9),
+                    back_leg: (-1.1 + 0.5 * t, 0.5),
+                    rod: 0.0,
+                    bob: 0.0,
+                }
+            }
+            //? All of her behind the point of it.
+            S::Cut => Pose {
+                lean: 0.85,
+                crouch: 1.6,
+                front_arm: (1.62, 0.0),
+                back_arm: (-1.5, 0.0),
+                front_leg: (0.9, 0.8),
+                back_leg: (-1.25, 0.1),
+                rod: 0.0,
+                bob: 0.0,
+            },
+            S::Note if t <= 1.0 => {
+                let down = ease((t * 6.0).min(1.0));
+                let shake = (time * 55.0).sin() * 0.05 * t;
+                Pose {
+                    lean: 0.10 + 0.22 * down + shake,
+                    crouch: 2.6 * down,
+                    front_arm: (0.95 + shake, -0.85),
+                    back_arm: (0.95 + shake, -0.35),
+                    front_leg: (0.95, 1.15),
+                    back_leg: (-0.45, 0.85),
+                    rod: 0.0,
+                    bob: 0.0,
+                }
+            }
+            S::Note => {
+                let up = ease(((t - 1.0) * 3.0).min(1.0));
+                Pose {
+                    lean: -0.16 * up,
+                    crouch: 1.2,
+                    front_arm: (0.9 + 1.3 * up, -0.5 + 0.5 * up),
+                    back_arm: (-0.9 * up, 0.4),
+                    front_leg: (0.7, 0.45),
+                    back_leg: (-0.6, 0.3),
+                    rod: 0.0,
+                    bob: 0.0,
+                }
+            }
             //? One hand high on the chain, feet on the yoke.
             S::ChainHang => Pose {
                 lean: 0.06,
@@ -712,6 +795,16 @@ impl Tuner {
                 bob: 0.0,
             },
         };
+        //? Whirling what is on the hook: the arm goes round with it, her weight against it.
+        if let Some((at, _)) = look.sling {
+            let d = at - (look.pos + Vec2::new(0.0, -4.0));
+            let fx = if look.facing_right { d.x } else { -d.x };
+            let aim = fx.atan2(d.y);
+            pose.front_arm = (aim, 0.0);
+            pose.back_arm = (aim * 0.5 - 0.9, 0.4);
+            pose.lean = -0.22 * aim.sin();
+            pose.crouch += 1.2;
+        }
         //? The Listener's blow going up behind the head, and starting down too soon.
         if let Some((up, dip)) = look.tell {
             let up = ease(up);
@@ -1198,6 +1291,13 @@ impl Tuner {
         {
             draw_rope(ctx, to_world(self.hand), target, look);
         }
+        if let Some((at, age)) = look.sling {
+            let look = Look {
+                hook_age: age,
+                ..*look
+            };
+            draw_rope(ctx, to_world(self.hand), at, &look);
+        }
     }
 }
 
@@ -1402,6 +1502,7 @@ mod tests {
             move_active: true,
             grapple_target: Some(Vec2::new(160.0, 40.0)),
             hook_age: 20,
+            sling: None,
             dead: false,
             hook: true,
             cape: true,

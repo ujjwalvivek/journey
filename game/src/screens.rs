@@ -1093,6 +1093,23 @@ pub(crate) const HOOK_ICON: [&[u8; 14]; 14] = [
     b"....SSS.......",
 ];
 
+pub(crate) const NOTE_ICON: [&[u8; 14]; 14] = [
+    b"..............",
+    b"..T.......T...",
+    b".T..SW.SW..T..",
+    b"T...SW.SW...T.",
+    b"T.T.SW.SW.T.T.",
+    b"T.T.SW.SW.T.T.",
+    b"T.T.SWWSW.T.T.",
+    b"T....SWW....T.",
+    b".T....SW...T..",
+    b"..T...SW..T...",
+    b"......SW......",
+    b"......SW......",
+    b"......SW......",
+    b"..............",
+];
+
 //? A move on the HUD: its kit on a plate, `at` its bottom left corner. Out of uses, the kit
 //? goes dark and fills with colour from the bottom as it comes back; a flash when it is.
 //? A move with several uses shows a pip for each under the kit. Returns its width.
@@ -1105,6 +1122,7 @@ pub fn draw_move_icon(
     const SIDE: f32 = 20.0;
     let art = match mv {
         crate::player::Move::Hook => &HOOK_ICON,
+        crate::player::Move::Note => &NOTE_ICON,
         _ => &GREAVE_ICON,
     };
     let pips = charges.max > 1;
@@ -1131,6 +1149,7 @@ pub fn draw_move_icon(
                 b'b' => FRAME,
                 b'W' => rgb(204, 216, 236),
                 b'S' => rgb(120, 130, 156),
+                b'T' => TUNER_BLUE,
                 _ => continue,
             };
             let col = if usable {
@@ -1275,6 +1294,7 @@ pub enum Button {
     DownStrike,
     //? Opens the full screen.
     Pages,
+    Note,
 }
 
 impl Button {
@@ -1290,6 +1310,7 @@ impl Button {
             Button::Dash => "SHIFT",
             Button::DownStrike => "S + CLICK",
             Button::Pages => "TAB",
+            Button::Note => "E",
         }
     }
 }
@@ -1324,6 +1345,7 @@ fn pad_parts(b: Button) -> &'static [PadPart] {
         Button::PageOn | Button::Grapple => &[PadPart::Trigger("RB")],
         Button::Dash => &[PadPart::Trigger("RT")],
         Button::Pages => &[PadPart::Trigger("VIEW")],
+        Button::Note => &[PadPart::Face("Y")],
         Button::DownStrike => &[
             PadPart::Pad(false, false, true),
             PadPart::Plus,

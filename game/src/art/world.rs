@@ -1085,7 +1085,7 @@ const BAYER: [[f32; 4]; 4] = [
     [15.0, 7.0, 13.0, 5.0],
 ];
 
-fn bayer(x: i32, y: i32) -> f32 {
+pub(crate) fn bayer(x: i32, y: i32) -> f32 {
     (BAYER[(y & 3) as usize][(x & 3) as usize] + 0.5) / 16.0
 }
 

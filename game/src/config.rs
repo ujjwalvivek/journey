@@ -35,6 +35,19 @@ pub const PHASE_SLIDE: f32 = DASH_SPEED / 60.0;
 
 //* Jump parameters.
 pub const GROUNDING_FORCE: f32 = 1.5 * PIXELS_PER_UNIT;
+//? The spin after a blow goes through her, the cut back, how far that goes, and how long
+//? after the spin it can still be had.
+pub const THROUGH_TICKS: u16 = 16;
+pub const CUT_TICKS: u16 = 12;
+pub const CUT_FAR: f32 = 92.0;
+pub const CUT_OPEN: u16 = 26;
+//? When in its gathering the long note climbs.
+pub const NOTE_STEPS: [f32; 7] = [0.0, 0.26, 0.47, 0.63, 0.76, 0.86, 0.94];
+//? The long note: ticks to gather it, and how long she stands after letting it go.
+pub const NOTE_GATHERS: u16 = 80;
+pub const NOTE_AFTER: u16 = 16;
+//? How far the hook goes for flung metal.
+pub const SLING_RANGE: f32 = 12.0 * PIXELS_PER_UNIT;
 pub const JUMP_POWER: f32 = 37.5 * PIXELS_PER_UNIT;
 pub const MAX_FALL_SPEED: f32 = 40.0 * PIXELS_PER_UNIT;
 pub const FALL_ACCELERATION: f32 = 110.0 * PIXELS_PER_UNIT;

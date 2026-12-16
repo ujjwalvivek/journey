@@ -19,11 +19,13 @@ pub enum JourneyAction {
     Back,
     //? Opens and closes the full screen: the tree, the book, the settings (pages.rs).
     Pages,
+    //? The long note: held while it gathers, let go to send it (ripple.rs).
+    Note,
 }
 
 impl GameAction for JourneyAction {
     fn count() -> usize {
-        11
+        12
     }
 
     fn index(&self) -> usize {
@@ -43,6 +45,7 @@ impl GameAction for JourneyAction {
             8 => Some(Self::Grapple),
             9 => Some(Self::Back),
             10 => Some(Self::Pages),
+            11 => Some(Self::Note),
             _ => None,
         }
     }
@@ -78,6 +81,7 @@ pub fn setup_default_bindings(input: &mut engine::InputState<JourneyAction>) {
     map.bind_key(Key::Shift, JourneyAction::Dash);
     map.bind_key(Key::Alt, JourneyAction::Grapple);
     map.bind_key(Key::Tab, JourneyAction::Pages);
+    map.bind_key(Key::E, JourneyAction::Note);
 
     //? Mouse
     map.bind_mouse(MouseBinding::Left, JourneyAction::Attack);
@@ -90,6 +94,7 @@ pub fn setup_default_bindings(input: &mut engine::InputState<JourneyAction>) {
         map.bind_button(Button::South, JourneyAction::Jump);
         map.bind_button(Button::East, JourneyAction::Back);
         map.bind_button(Button::Select, JourneyAction::Pages);
+        map.bind_button(Button::North, JourneyAction::Note);
         map.bind_button(Button::West, JourneyAction::Attack);
         map.bind_button(Button::LeftTrigger, JourneyAction::Block);
         map.bind_button(Button::RightTrigger2, JourneyAction::Dash);

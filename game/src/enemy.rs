@@ -1815,6 +1815,32 @@ impl Enemy {
         Parried::Opened
     }
 
+    //? Her long note goes through it. It opens like an answered phrase; nothing it wears or
+    //? stands in keeps a sound out. Returns whether it was felt: not by one already down, nor
+    //? by a Warden who is not fighting her yet.
+    pub fn hear_note(&mut self, from: Vec2) -> bool {
+        let boss = self.enemy_type == EnemyType::Warden;
+        let leaps = matches!(
+            self.founder.map(|f| f.stage),
+            Some(crate::founder::Stage::Leap { .. } | crate::founder::Stage::Rope)
+        );
+        if !self.is_alive()
+            || self.is_kneeling()
+            || self.is_staggered()
+            || boss && (!self.fighting() || leaps)
+        {
+            return false;
+        }
+        self.answered = true;
+        self.rung_for = 0;
+        if self.mould {
+            self.break_mould();
+        }
+        self.entity.facing_right = from.x > self.entity.position.x;
+        self.enter_stagger();
+        true
+    }
+
     //? What it threw came back to it. The furnaces' Warden shrugs it off: only his hammer's
     //? blows count toward a phrase.
     pub fn on_returned(&mut self) -> Parried {
@@ -2966,6 +2992,45 @@ mod tests {
         let mut warden = Enemy::new(Vec2::ZERO, EnemyType::Warden);
         warden.ring_helm();
         assert!(warden.is_alive() && !warden.is_staggered());
+    }
+
+    #[test]
+    fn the_long_note_opens_everyone_who_is_up_and_no_boss_before_the_fight() {
+        let from = Vec2::new(40.0, 100.0);
+        for kind in [
+            EnemyType::Ringer,
+            EnemyType::Caster,
+            EnemyType::Bearer,
+            EnemyType::Stoker,
+            EnemyType::Rigger,
+            EnemyType::Moulder,
+        ] {
+            let mut e = Enemy::new(Vec2::new(100.0, 100.0), kind);
+            e.mould = kind == EnemyType::Moulder;
+            assert!(e.hear_note(from), "{kind:?}");
+            assert!(e.is_staggered() && e.can_be_struck(), "{kind:?}");
+            assert!(e.answered && !e.entity.facing_right, "{kind:?}");
+            //* It does not hold them longer by coming twice.
+            assert!(!e.hear_note(from), "{kind:?}");
+        }
+        let boss = || Enemy::new(Vec2::new(100.0, 100.0), EnemyType::Warden);
+        let mut listener = boss();
+        listener.duel = Some(crate::duel::Duel::new());
+        let mut founder = boss();
+        founder.founder = Some(crate::founder::Founder::new(Vec2::new(100.0, 100.0)));
+        for mut e in [boss(), listener, founder] {
+            assert!(!e.hear_note(from), "asleep");
+            e.state = EnemyState::MeleeWindup { timer: 9 };
+            assert!(e.hear_note(from));
+            assert!(e.is_staggered() && e.can_be_struck());
+            e.kneel();
+            assert!(!e.hear_note(from), "beaten");
+        }
+        //* In the metal he bows, and his helm can be cracked.
+        let mut wader = boss();
+        wader.wade = Some(Wade::new(0.0, 544.0, 200.0));
+        wader.state = EnemyState::MeleeWindup { timer: 9 };
+        assert!(wader.hear_note(from) && wader.is_staggered() && wader.crack_helm());
     }
 
     #[test]

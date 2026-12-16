@@ -16,6 +16,9 @@ Each decision gets a number, a status and the reason. Proposed means open for di
 | D-010 | Cast: the tuner and five enemy types (CAST.md) | Accepted | 2026-12-15 |
 | D-011 | Levels: floor flow and five floors (LEVELS.md), authored in LDtk; replaces D-005 | Accepted | 2026-12-15 |
 | D-012 | Story (LORE.md), the name Strike Note (now Strike A Note), the founder as a sixth fight | Accepted | 2026-12-15 |
+| D-013 | MVP2: no more floors or enemies; entrances, skill tree, book, splash screens, title tune | Accepted | 2026-12-16 |
+| D-014 | A skill tree gated by price alone, with free undo at shrines (PROGRESSION.md) | Accepted | 2026-12-16 |
+| D-015 | A small lore book, written by the Listener; changes D-012's "without text" | Accepted | 2026-12-16 |
 
 ## D-001: game/ is a mock
 
@@ -123,3 +126,23 @@ Characters: drawn by code from a few pixels and shapes, animated by the simulati
 **Decision.** The story in LORE.md: a deaf founder melting every bell into one great bell so that he may hear it; the tuner goes down from the tower; spared workers fill the tower in the credits. The game is called Strike Note (Strike A Note since 2026-12-16). The tuner's face is never shown. The founder is a sixth fight after the five floors.
 
 **Why.** Every mechanic has a reason in the story (rhythm from deafness and the hammers, stagger from a ringing parry, killing costs anchors and the ending), and it is told without text apart from one inscription.
+
+## D-013: What MVP2 is
+
+**Decision.** Six floors and their enemies are all there will be. MVP2 is what makes the game complete: an entrance for every boss, a full-screen game UI with a skill tree and a small lore book, small harmless animals, splash screens, and a somber title tune in time with the A's pendulum. Beating the founder by hand and checking the game in a browser come at the end of it.
+
+**Why.** The game can be played from start to credits. Another floor would add length; these make it feel finished.
+
+## D-014: The skill tree is gated by price
+
+**Decision.** The four moves the floors need cost 1 point, and that point lies where each move is needed. Everything else costs 3. Wardens and a few hidden bells give the rest. Nothing is marked locked. Tuning can be undone free at any shrine. All three hook throws are there from the start.
+
+**Why.** At first the needed move is the only thing she can afford, so players buy in the right order and feel they chose. Later they can choose badly, and free undo makes that a puzzle and not a ruined save. No floor has to be rebuilt.
+
+**Rejected.** Locked branches (they feel like a gate), no undo (one bad purchase could end a descent), and starting with one hook throw (floor 1's crossing needs three).
+
+## D-015: A small lore book
+
+**Decision.** About 28 short pages on the places, workers, bosses, animals and things, opened by meeting them, written by the Listener. No tips, no counts, no hint that sparing matters. This changes D-012, which told the story without text apart from one inscription. The story is still told by what is seen; the book is for who wants more.
+
+**Why.** Vivek wants bits that intrigue. Given to the Listener, the text belongs to somebody in the story and adds to the twist instead of explaining it.

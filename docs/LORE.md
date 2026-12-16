@@ -4,8 +4,9 @@ Accepted 2026-12-15 (ADR D-012). Replaces draft 0 (the valley and the count), wh
 
 ## How the story is told
 
-- By what the player sees happen on each floor. No opening text, no codex, no dialogue.
-- The only words: floor names, move names, and the inscriptions cast into bells (a real custom; one of them carries the story).
+- By what the player sees happen on each floor. No opening text, no dialogue.
+- In play the only words are floor names, boss names, move names, and the inscriptions cast into bells (a real custom; one of them carries the story).
+- One small book, for who wants it (ADR D-015). It is never put in front of anyone and nothing in play depends on it.
 - Every story fact has a reason in play, and every mechanic has a reason in the story.
 
 ## What happened
@@ -36,6 +37,16 @@ The bell is flawed. The Listener knows, and has never told him.
 Nothing says so. What the player can see: wraps that were never worn, forks in a row, a figure who stands with their back turned and moves only when they hear her land, who fights as she fights, and who needs no light. And at the end the great bell rings once and cracks, and one person in the foundry is not surprised. Spared, they ring in the tower with the others.
 
 This is the one exception to everyone below being deaf.
+
+### The Listener's book (agreed 2026-12-16, not written)
+
+The book in the menu is theirs: notes from a tuner going down through the foundry for the first time, years before her, hearing what nobody else there could. Two or three lines to a page (UI.md has the list).
+
+- It is about sound, because that is what they came for: what each worker's hammer rings like, which hall is out of tune, what the lamps are doing to the moths.
+- It changes on the way down. Curious at the top, short and careful near the bottom.
+- It comes close to the flaw in the great bell and stops. It never says it outright, and it never says what they told the founder. Whoever reads the whole book and then hears the bell crack should be able to put the two together.
+- Her own page is the one that does not fit: they never met her. A line or two about the tower still being rung by somebody.
+- No tips, and nothing about sparing or killing.
 
 ## Why the workers fight, and why in rhythm
 

@@ -55,14 +55,34 @@ A fight on its own after floor 5. Built 2026-12-16: [steps/15](steps/15-founder.
 2. **The bell.** He leaps to the crown and the foundry's machine swings it. The ground tilts, his tolls throw her off, and she hooks her way back up.
 3. **The rope.** Beaten, he holds on. She cuts the rope. The bell falls and rings once (LORE.md).
 
-## Entrances: a scene for every Warden (asked for 2026-12-16, not built)
+## Entrances: a scene for every boss (agreed and built 2026-12-16, first pass, [steps/17](steps/17-entrances.md))
 
-Vivek: every boss gets a cinematic intro scene. All five Wardens and the founder. Draft of how:
+Vivek: every boss gets a cinematic intro scene. All five Wardens and the founder. How:
 
-- Drawn and played in the game itself, with the same figures, by moving the camera: bars slide in, the view leaves her and goes to him, and comes back as the fight starts. Three to five seconds. His name is stamped in bronze at the end of it. No other words.
+- Drawn and played in the game itself, with the same figures, by moving the camera: bars slide in, the view leaves her and goes to him, and comes back as the fight starts. Three to five seconds, seven or eight for the Listener and the founder. His name is stamped in bronze at the end of it. No other words.
 - The first time only. Dying and coming back goes straight to the fight; any button skips it.
-- Each shows what is his and nothing about how to beat him: the tower's lifts his bell off its hook; the hall's walks out from between the lathes; the shafts' comes down out of the dark on his chain; the furnaces' rises out of the metal under an empty surface; the casting floor's is to be designed with him; the founder has his back to her and does not turn, because he cannot hear her.
+- Each shows what is his and nothing about how to beat him: the tower's lifts his bell off its hook; the hall's walks in from the far end; the shafts' comes down out of the dark on his chain; the furnaces' rises out of the metal under an empty surface; the Listener plays along a row of forks and turns her way when it hums by itself, before she has made a sound; the founder is winding the great bell up, levering the machine's wheel round until it runs by itself and the bell tolls; he has his back to her and does not turn, because he cannot hear her.
 - Her face is not shown in them either.
+
+## Small animals (agreed 2026-12-16, MVP2, not built)
+
+Vivek: small, unintrusive animals and flies around. They make the foundry a place somebody else lives in too.
+
+- They never hurt, block, carry or distract, and nothing is gained from them. They cannot be killed.
+- They answer to what happens: they start up when she lands near them, when a bell rings or a hammer falls, and settle again somewhere else.
+- They keep to the ground, the beams and the lamps, away from where fights are read. None of them is blue, and none glows like a tell or a drop of metal.
+- Drawn in code like the rest, a few pixels each, a few to a floor.
+
+| Floor | First idea |
+| ----- | ---------- |
+| 1. Bell tower | Pigeons on the beams and the sills |
+| 2. Tuning hall | Moths round the lamps, a mouse in the shavings |
+| 3. Chain shafts | Bats hanging under the rock, off down the shaft all at once |
+| 4. Furnaces | A cat asleep where it is warm; flies over the slag |
+| 5. Casting floor | Rats along the wall, in and out of the old moulds |
+| 6. The pit | One moth round a gallery lamp |
+
+Each kind gets a page in the book.
 
 ## The great bell (floor 1, the Warden's hall)
 

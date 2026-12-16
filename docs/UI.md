@@ -15,6 +15,7 @@ Accepted 2026-12-15; first pass built (steps/06-ui.md). Everything the player se
 | Screen | What it is |
 | ------ | ---------- |
 | Title | A scene painted only for the title, not the live level. The great bell's rim at night, close up: the furnace below lights the lip and fades up the bronze, the moon catches a thin rim on the left, the top sits in shadow. STRIKE A NOTE is cast into the waist in the game's own letters, large, cut to a ridge, lit by the furnace from below and still hot along the middle (art/logo.rs). Three of them play, in the same metal: the Ts are tuning forks, the A a bell, the O a whole note. Every seven seconds the bell is struck: its clapper swings, the heat runs out through the word and the string under the name shakes. A first version with coloured, outlined letters was "cartoonish and not to the style of our setting"; a second, small and flat, "too plain and basic"; a third, in serifs, "too angular as compared to rest of the fonts"; the menu is cast round the sound bow and the bell turns to the chosen word (up/down or left/right; with the mouse, click a word to turn to it, click again to choose). Embers rise from below. The earlier look down the shaft is kept behind JOURNEY_TITLE_STYLE=well. Start: the scene fades into play. Settings, floors and the Workshop still use the plate boards over the scene. |
+| Splash | Two short screens before the title (below). |
 | Play | No health bar (one hit kills), no beat bar. Bottom left, an icon for each move that recharges (the dash, the grapple), shown once she has it: dark while it comes back, filling from the bottom, with a pip for each throw of the hook. Bottom right, small, the blows she has answered and her deaths on this descent; COUNTER in the settings turns it off. A small ring on the anchor you would grapple to. A visual beat cue only if turned on in settings. |
 | Floor title | Entering a floor, its name appears stamped in bronze for a few seconds, then fades. |
 | Move unlock | The move's name stamped once, plus the button glyph. No tutorial popups after that. |
@@ -41,24 +42,40 @@ Only bosses get a bar; Ringers die to one strike and show none. Once a Warden st
 
 The stick, the d-pad and the keys all move and change values; the stick repeats while held. B, Esc or right-click goes back, so no screen has a BACK plate. A stick still held from running does nothing in a menu that opens over play until it is let go.
 
-## Later: a full-screen game UI (asked for 2026-12-16, not built)
+## The full-screen game UI (agreed 2026-12-16, MVP2, not built)
 
-Vivek: the game will get a codex or bestiary, and the skill tree (PROGRESSION.md), so the UI has to grow from plates over a dimmed world into a full-screen game UI. Draft of what that means:
-
-- **One screen, several pages.** Opened with one button in play, or at a shrine. Pages side by side, turned with the shoulder buttons or Q and E: the tree, the bestiary, the map of the descent if there is one, the settings. The world is hidden behind it and the fight stands still.
+- **One screen, three pages:** the tree (PROGRESSION.md), the book (below) and the settings. Opened with one button in play, or at a shrine. Pages turn with the shoulder buttons or Q and E. The world is hidden behind it and the fight stands still.
+- **Tuning happens at a shrine,** or where a needed move's point is picked up. Anywhere else the tree can only be looked at.
 - **Pause stays small.** Resume, settings and quit keep the plates on chains. The full screen is for looking things up, not for stopping.
-- **Same making as the rest:** cast bronze, stamped letters, drawn in code, square corners. The tree is a bell in section with its five rings; the bestiary could be the foundry's pattern book, each worker drawn as a working drawing.
-- **It has to work at** 640 x 360 for the pixels, on the Steam Deck's 1280 x 800, and with the pad, the keys and the mouse alike. The menus now are lists of plates; pages, a grid and a detail panel are new parts to build once and use for both.
-- **What is saved:** who has been met, and what is tuned.
+- **Same making as the rest:** cast bronze, stamped letters, drawn in code, square corners.
+- **It has to work at** 640 x 360 for the pixels, on the Steam Deck's 1280 x 800, and with the pad, the keys and the mouse alike. The menus now are lists of plates; pages, a grid and a detail panel are new parts, built once for all of it.
+- **What is saved:** what is tuned, which points have been found, and which pages are open.
 
-### The bestiary
+### The book
 
-- A worker's page appears once she has met it, and fills in as she does more with it: its drawing first, then its name, then how many were spared and how many killed. Wardens get a page when they are beaten.
-- It does not say how to beat anything. No weaknesses, no tips: no hand holding.
+A small lore book, about 28 pages of two or three lines, each with a drawing. The Listener wrote it on the way down, years before (LORE.md).
 
-### To decide
+| Part | Pages |
+| ---- | ----- |
+| Places | The six floors |
+| Workers | Ringer, Caster, Bearer, Rigger, Stoker, Moulder |
+| Bosses | The five Wardens, the Listener among them, and the founder |
+| Creatures | The small animals (LEVELS.md), about five |
+| Things | The drop hammers, the ladles, the shrines, the great bell |
+| Her | The tuner |
 
-1. LORE.md says "no opening text, no codex, no dialogue". A codex with story text breaks that. Claude's suggestion: a bestiary of drawings, names and counts, with no story told in words, so the rule stands. Or the rule is changed on purpose.
-2. Counting spared and killed on the page comes close to telling the player that it matters, which the game is meant never to say (LORE.md, the ending). Show only how many were met, or both?
+- A page opens once she has met what is on it, a boss's once he is beaten. Pages not open yet are blank, with nothing to say what is missing.
+- It never says how to beat anything, and never hints that sparing matters. It does not count the spared or the killed.
+- Vivek reads every line before it goes in.
 
-When: with the skill tree, after floor 5.
+## Splash screens (agreed 2026-12-16, MVP2, not built)
+
+Two short ones before the title: a game by Ujjwal Vivek, then the Journey engine. About two seconds each, any button skips them, and the game loads behind them. Drawn like everything else. They replace the old splash left over from the tech demo.
+
+## The title's tune (agreed 2026-12-16, MVP2, not built)
+
+A somber tune in time with the pendulum, the clapper in the title's A. One slow note for each swing of it, over the drone.
+
+- The clapper swings about once a second and the bell is struck every seven. Made exact: one swing a second, 60 to the minute, struck every eight, so the tune and the swing never drift apart.
+- It is the bell tower's melody, slowed down. The same one is heard in floor 1 and comes back in the pit, so the title is where it starts.
+- The swing follows the music's clock, not the other way round.

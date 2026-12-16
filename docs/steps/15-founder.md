@@ -39,4 +39,4 @@ The bot wins from rim to credits in one life, and gets back up after being tolle
 
 - Whether parrying on the tilt feels fair to a person.
 - Music and the three new sounds have not been heard by anyone.
-- The entrance scene comes later with the other bosses'.
+- His entrance came with the other bosses': [step 17](17-entrances.md).

@@ -66,21 +66,28 @@ Each floor adds one enemy, one move with its gear, and one material set for the 
 | 13 | 4. Furnaces. First pass done: [steps/13](steps/13-furnaces.md) | Ladles that fill the pits, steam vents, the down strike and the pauldron, the Stoker (fire no parry answers), a Warden standing in the melt |
 | 14 | 5. Casting floor. First pass done: [steps/14](steps/14-casting-floor.md) | The great bell as the level, the Moulder (feints), the Listener (a Warden who has to be attacked) |
 | 15 | 6. The pit. First pass done: [steps/15](steps/15-founder.md) | The founder, three parts (LEVELS.md) |
-| 16 | The ending | The great bell falls; the tower at night with the workers who were spared |
+| 16 | The ending. Done with step 15: [steps/15](steps/15-founder.md) | The great bell falls and cracks; the tower at night with the workers who were spared |
 
-Also to build: an entrance scene for every Warden and the founder (LEVELS.md), all in one go once floor 5's Warden exists.
+### MVP2: the whole package (agreed 2026-12-16, in progress)
 
-Not placed yet: progression, a skill tree grown from the moves and earned with lost bells. Draft in [PROGRESSION](PROGRESSION.md), to be decided after floor 5.
+No more floors and no more enemies. The game can be played from start to credits; this phase makes it complete. Vivek started it on 2026-12-16.
 
-With it: a bestiary, and the menus grown into a full-screen game UI that holds both ([UI](UI.md), last section).
+| Step | What | Done when |
+| ---- | ---- | --------- |
+| 17 | An entrance scene for every boss, all six ([LEVELS](LEVELS.md)). First pass done: [steps/17](steps/17-entrances.md) | Each plays once, can be skipped, and gives nothing away |
+| 18 | The full-screen game UI ([UI](UI.md)) and the skill tree in it ([PROGRESSION](PROGRESSION.md)) | A new descent buys its moves in the order the floors need, and a wrong choice can always be mended |
+| 19 | The Listener's book ([LORE](LORE.md), [UI](UI.md)) and the small animals ([LEVELS](LEVELS.md)) | Every page opens in one full descent |
+| 20 | Two splash screens and the title's tune on the A's pendulum ([UI](UI.md)) | From launch to title it looks and sounds like one thing |
+| 21 | Put off from step 15, and again on 2026-12-16 (it does not hold up step 22): the founder fought to the end by hand, and the whole game checked in a browser | Vivek has beaten him, and the web build plays every floor |
+| 22 | A teaser, about 45 seconds, last of all: the bots play, winning and dying, in the game's own look and score, with a few lines of text and no voice. It never shows the founder's fight or face, the bell falling, the ending, or that anyone can be spared | Vivek would post it |
 
 ### Shipping
 
 | Step | What |
 | ---- | ---- |
-| 17 | Steam Deck pass: 1280x800, gamepad feel, frame time, suspend and resume |
-| 18 | Steam build (store page, depots, Steam Input; achievements only if they come free) and the itch.io web build |
-| 19 | Strangers play it; fix what they trip on |
+| 23 | Steam Deck pass: 1280x800, gamepad feel, frame time, suspend and resume |
+| 24 | Steam build (store page, depots, Steam Input; achievements only if they come free) and the itch.io web build |
+| 25 | Strangers play it; fix what they trip on |
 
 ### Risks
 

@@ -27,4 +27,3 @@ tuning.rs: prices and points, with the tests of what can be afforded when, and t
 ## Open
 
 - Not tried with a pad held down.
-- The wait on the third floor and later is thin until the optional skills are there: after the swing there is nothing left to spend on but the down strike.

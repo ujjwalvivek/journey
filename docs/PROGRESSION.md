@@ -1,6 +1,6 @@
 # Progression: tuning her kit
 
-Agreed 2026-12-16 (ADR D-014). Tuning the four needed moves is built (steps/19-tuning.md); the optional skills and the hidden bells are not. Vivek's idea: the moves become a skill tree, and the player buys them in the order the game needs without ever feeling held back.
+Agreed 2026-12-16 (ADR D-014). Tuning the four needed moves is built (steps/19-tuning.md); the three others are in steps/20-skills.md. Vivek's idea: the moves become a skill tree, and the player buys them in the order the game needs without ever feeling held back.
 
 ## What has to hold
 
@@ -14,18 +14,19 @@ Agreed 2026-12-16 (ADR D-014). Tuning the four needed moves is built (steps/19-t
 
 The only gate is the price. Nothing is marked locked, and the whole tree can be seen from the start.
 
-- **Everything costs 3.**
-- **The four needed moves each have a point of their own,** and once she has picked it up that move costs 1. It lies exactly where the move used to be handed out, right before it is needed, and once it is picked up she can tune on the spot. A needed move costing 1 from the start would have let her buy the dash on floor 1 in place of the hook; this way the first two purchases really are certain. She can still buy one early for 3, and gets the difference back when she finds its point.
-- **Other points:** one for each of the five Wardens, killed or spared alike, and one hidden bell on each of floors 2 to 5. The founder gives none; there is nothing after him.
+- **The four needed moves cost 3.**
+- **Each of them has a point of its own,** and once she has picked it up that move costs 1. It lies exactly where the move used to be handed out, right before it is needed, and once it is picked up she can tune on the spot. A needed move costing 1 from the start would have let her buy the dash on floor 1 in place of the hook; this way the first purchase is certain. She can still buy one early for 3, and gets the difference back when she finds its point.
+- **Other points:** one for each of the five Wardens, killed or spared alike. The founder gives none; there is nothing after him. Hidden bells were planned for more and dropped with the longer list of skills.
 
-| Where | Most points she can hold | What she can buy |
-| ----- | ------------------------ | ---------------- |
+| Where | Points so far | What she can buy |
+| ----- | ------------- | ---------------- |
 | Floor 1, the hook | 1 | Only the hook |
-| Floor 2, the dash | 2 (the tower Warden's and this one) | Only the dash |
-| Floor 3, the swing | 4 (two Wardens, floor 2's hidden bell, this one) | The swing, or something else instead |
-| Floor 4 on | More | The same choice, with more to choose from |
+| Floor 2, before the dash | 2 | The sling |
+| Floor 2, the dash | 3 | The dash, the sling or the long note |
+| Floor 3, the swing | 5 | Any of them |
+| Into the pit | 9 | All seven |
 
-So the first two purchases are certain. From floor 3 on she can spend the swing's point on something else, and that is her own doing. There are 9 points for the optional skills in one descent, enough for three of the six.
+The page opens on the move whose point she has just found.
 
 ## Getting it wrong
 
@@ -47,18 +48,20 @@ A bell sounds five notes at once, and a tuner brings each to pitch: the hum, the
 
 The gear that shows on her comes with the needed moves, as now (CAST.md).
 
-### The six optional skills
+### The three skills she does not need
 
-Each is a new thing to do with a move she already has. First list, not settled; each has to be tried in a test room before it counts.
+Vivek's choice, 2026-12-16, in place of a first list of six: enough to take the five points the Wardens give, and no more.
 
-| Skill | Ring | What it does |
-| ----- | ---- | ------------ |
-| Sling | Tierce | Hook a lava ball out of the air and throw it back |
-| Reel in | Tierce | Pull a light worker to her instead of going to them |
-| Through | Quint | A dash through a blow at the last moment gives itself back |
-| Deep strike | Prime | A down strike bounces higher the longer the fall |
-| Lift | Nominal | A parry in the air throws her up |
-| Return | Hum | A struck bell gives back a throw of the hook |
+| Skill | Ring | Cost | What it does |
+| ----- | ---- | ---- | ------------ |
+| Through | Quint | 2 | A blow that comes down while she dashes past it gives the dash straight back, and she spins out behind whoever struck it. A strike then cuts back through them, and counts as the answer to that blow |
+| The sling | Tierce | 1 | The hook takes flung metal out of the air, whirls it round her head and throws it at whoever flung it. It costs a throw |
+| The long note | Hum | 2 | Her only blow from afar, and meant to be too strong. She plants the rod and stands still for a little over a second; let go, a ring of sound runs out in front of her through walls and all. Everyone it passes reels, a Warden as if his whole phrase had been answered, and metal and fire in its way go out. One, and only a shrine gives it back, not during a fight |
+
+- The sling and the swing are nothing without the hook, nor Through without the dash, and the page says so. Undoing the hook or the dash undoes them too.
+- The sling is the cheap one because of that: a skill for 1 point that needs nothing could be bought on floor 1 in place of the hook.
+- All seven cost 9, which is every point there is, the last of them from the Listener. She goes into the pit with everything or having kept something back.
+- Nobody the long note reaches is hurt by it, and it counts as being answered, so whoever is then left alone is spared.
 
 ## Settled
 

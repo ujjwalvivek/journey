@@ -11,7 +11,7 @@
 	"iid": "a362f53d-8d31-41d5-b5ab-09e7e3b5ac1b",
 	"jsonVersion": "1.5.3",
 	"appBuildId": 473702,
-	"nextUid": 58,
+	"nextUid": 61,
 	"identifierStyle": "Capitalize",
 	"toc": [],
 	"worldLayout": "Free",
@@ -918,6 +918,84 @@
 				"pivotX": 0.5,
 				"pivotY": 0,
 				"fieldDefs": []
+			},
+			{
+				"identifier": "Animal",
+				"uid": 60,
+				"tags": [],
+				"exportToToc": false,
+				"allowOutOfBounds": false,
+				"doc": null,
+				"width": 16,
+				"height": 16,
+				"resizableX": false,
+				"resizableY": false,
+				"minWidth": null,
+				"maxWidth": null,
+				"minHeight": null,
+				"maxHeight": null,
+				"keepAspectRatio": false,
+				"tileOpacity": 1,
+				"fillOpacity": 0.4,
+				"lineOpacity": 1,
+				"hollow": false,
+				"color": "#A09080",
+				"renderMode": "Rectangle",
+				"showName": true,
+				"tilesetId": null,
+				"tileRenderMode": "FitInside",
+				"tileRect": null,
+				"uiTileRect": null,
+				"nineSliceBorders": [],
+				"maxCount": 0,
+				"limitScope": "PerLevel",
+				"limitBehavior": "MoveLastOne",
+				"pivotX": 0.5,
+				"pivotY": 1,
+				"fieldDefs": [
+					{
+						"identifier": "kind",
+						"doc": null,
+						"__type": "LocalEnum.AnimalKind",
+						"uid": 59,
+						"type": "F_Enum(58)",
+						"isArray": false,
+						"canBeNull": false,
+						"arrayMinLength": null,
+						"arrayMaxLength": null,
+						"editorDisplayMode": "ValueOnly",
+						"editorDisplayScale": 1,
+						"editorDisplayPos": "Above",
+						"editorLinkStyle": "StraightArrow",
+						"editorDisplayColor": null,
+						"editorAlwaysShow": false,
+						"editorShowInWorld": true,
+						"editorCutLongValues": true,
+						"editorTextSuffix": null,
+						"editorTextPrefix": null,
+						"useForSmartColor": true,
+						"exportToToc": false,
+						"searchable": true,
+						"min": null,
+						"max": null,
+						"regex": null,
+						"acceptFileTypes": null,
+						"defaultOverride": {
+							"id": "V_String",
+							"params": [
+								"Pigeons"
+							]
+						},
+						"textLanguageMode": null,
+						"symmetricalRef": false,
+						"autoChainRef": false,
+						"allowOutOfLevelRef": true,
+						"allowedRefs": "OnlySame",
+						"allowedRefsEntityUid": null,
+						"allowedRefTags": [],
+						"tilesetUid": null
+					}
+				]
 			}
 		],
 		"tilesets": [],
@@ -1015,6 +1093,61 @@
 						"id": "Third",
 						"tileRect": null,
 						"color": 6316144
+					}
+				],
+				"iconTilesetUid": null,
+				"externalRelPath": null,
+				"externalFileChecksum": null,
+				"tags": []
+			},
+			{
+				"identifier": "AnimalKind",
+				"uid": 58,
+				"values": [
+					{
+						"id": "Pigeons",
+						"tileRect": null,
+						"color": 10524824
+					},
+					{
+						"id": "Perch",
+						"tileRect": null,
+						"color": 7362624
+					},
+					{
+						"id": "Mouse",
+						"tileRect": null,
+						"color": 9992280
+					},
+					{
+						"id": "Rats",
+						"tileRect": null,
+						"color": 6838352
+					},
+					{
+						"id": "Hole",
+						"tileRect": null,
+						"color": 3156008
+					},
+					{
+						"id": "Moths",
+						"tileRect": null,
+						"color": 14725232
+					},
+					{
+						"id": "Moth",
+						"tileRect": null,
+						"color": 14725232
+					},
+					{
+						"id": "Bats",
+						"tileRect": null,
+						"color": 5785672
+					},
+					{
+						"id": "Cat",
+						"tileRect": null,
+						"color": 11565128
 					}
 				],
 				"iconTilesetUid": null,
@@ -1617,6 +1750,457 @@
 							"fieldInstances": [],
 							"__worldX": 736,
 							"__worldY": 1488
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								30,
+								13
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "37541df5-998d-4410-8de7-d62a6a2455a6",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								488,
+								224
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Pigeons",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Pigeons"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 488,
+							"__worldY": 224
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								45,
+								21
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "7e167d6e-657d-493e-a61c-5dfc752f46dc",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								728,
+								352
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Perch",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Perch"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 728,
+							"__worldY": 352
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								59,
+								9
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "a7ddd19f-3ac5-4d9c-89dd-e40dd3aac0d9",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								952,
+								160
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Perch",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Perch"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 952,
+							"__worldY": 160
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								59,
+								18
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "914b4810-ad7c-491c-8d8d-9d91de124826",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								952,
+								304
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Perch",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Perch"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 952,
+							"__worldY": 304
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								5,
+								39
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "929f66db-1bd0-4c45-a3b8-3dae274bfe4a",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								88,
+								640
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Pigeons",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Pigeons"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 88,
+							"__worldY": 640
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								4,
+								50
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "3d227af1-19c2-45d3-9741-aa59dcbf9532",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								72,
+								816
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Perch",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Perch"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 72,
+							"__worldY": 816
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								59,
+								46
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "eac796c6-620b-4db2-9021-f725bc7cb812",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								952,
+								752
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Perch",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Perch"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 952,
+							"__worldY": 752
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								57,
+								65
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "5f9da2ce-aba3-427e-9b27-b4ea23690f3d",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								920,
+								1056
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Perch",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Perch"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 920,
+							"__worldY": 1056
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								4,
+								75
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "88b59f59-deaf-4ef9-b34b-9b961927e596",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								72,
+								1216
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Pigeons",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Pigeons"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 72,
+							"__worldY": 1216
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								11,
+								70
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "db65e372-6924-4fba-a1c5-0b55368516a8",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								184,
+								1136
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Perch",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Perch"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 184,
+							"__worldY": 1136
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								11,
+								85
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "b51de973-a818-4bba-bf66-1e789132cf06",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								184,
+								1376
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Perch",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Perch"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 184,
+							"__worldY": 1376
 						}
 					]
 				},
@@ -9871,6 +10455,252 @@
 							"fieldInstances": [],
 							"__worldX": 1032,
 							"__worldY": 3544
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								63,
+								23
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "8e676080-3efc-4b69-aef0-4b43392c43c7",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1016,
+								384
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Moths",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Moths"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1016,
+							"__worldY": 2624
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								41,
+								29
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "8ac76f51-d03d-4c6a-824a-edf6979c42cc",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								664,
+								480
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Mouse",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Mouse"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 664,
+							"__worldY": 2720
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								38,
+								29
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "1811da1c-0b8d-4917-b4d5-32ef8df92592",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								616,
+								480
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 616,
+							"__worldY": 2720
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								12,
+								79
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "d0345e38-2c79-4791-af17-bdf539ccf2d3",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								200,
+								1280
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Moths",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Moths"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 200,
+							"__worldY": 3520
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								60,
+								65
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "edde7caf-9fbc-4c52-932f-c1e99b5500f7",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								968,
+								1056
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Mouse",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Mouse"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 968,
+							"__worldY": 3296
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								57,
+								65
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "ea963445-625d-4104-bf15-2349ffed7c1b",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								920,
+								1056
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 920,
+							"__worldY": 3296
 						}
 					]
 				},
@@ -23058,6 +23888,170 @@
 							"fieldInstances": [],
 							"__worldX": 104,
 							"__worldY": 6160
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								93,
+								9
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "8ddf68c2-b3d5-4ca2-b19f-7d7ba571e60f",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1496,
+								160
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Bats",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Bats"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1496,
+							"__worldY": 4576
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								57,
+								14
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "2df3f98e-01ff-47d2-8cc9-9646e515b721",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								920,
+								240
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Bats",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Bats"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 920,
+							"__worldY": 4656
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								20,
+								51
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "7ee10f20-75b1-40e1-9960-5623ee6b27c0",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								328,
+								832
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Bats",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Bats"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 328,
+							"__worldY": 5248
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								104,
+								53
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "41efdc35-2ace-4fc6-8c2c-e72ab8825c8b",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1672,
+								864
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Bats",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Bats"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1672,
+							"__worldY": 5280
 						}
 					]
 				},
@@ -38518,6 +39512,47 @@
 							"fieldInstances": [],
 							"__worldX": 1832,
 							"__worldY": 8528
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								112,
+								23
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "e3892c35-d4c7-4718-9015-72a3855db272",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1800,
+								384
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Cat",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Cat"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1800,
+							"__worldY": 7264
 						}
 					]
 				},
@@ -54033,6 +55068,498 @@
 							],
 							"fieldInstances": [],
 							"__worldX": 1816,
+							"__worldY": 11200
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								102,
+								29
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "2091ae94-5d47-4049-870d-1afa2c762a6b",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1640,
+								480
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Rats",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Rats"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1640,
+							"__worldY": 9664
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								98,
+								29
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "2b2b0f7b-3a34-4ac1-b601-81f2e47927d0",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1576,
+								480
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1576,
+							"__worldY": 9664
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								119,
+								29
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "b98d8461-3fc5-4f38-9d21-941a1679390d",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1912,
+								480
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1912,
+							"__worldY": 9664
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								7,
+								55
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "3c49204b-8a6e-4578-ad69-0b249cd3ed7a",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								120,
+								896
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Rats",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Rats"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 120,
+							"__worldY": 10080
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								4,
+								55
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "82b52d77-76a9-46af-9770-2257a9e32891",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								72,
+								896
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 72,
+							"__worldY": 10080
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								11,
+								55
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "3e794d47-3723-4903-8ccc-9436bedf0985",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								184,
+								896
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 184,
+							"__worldY": 10080
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								114,
+								89
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "2faebf4a-b452-408e-bcc4-5b7c6d8f2efc",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1832,
+								1440
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Rats",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Rats"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1832,
+							"__worldY": 10624
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								111,
+								89
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "61879dcc-09c7-49eb-9904-919664291307",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1784,
+								1440
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1784,
+							"__worldY": 10624
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								120,
+								89
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "66822edb-8c27-49ae-9922-399275c48e91",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1928,
+								1440
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1928,
+							"__worldY": 10624
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								65,
+								125
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "fefe6353-e794-4319-abd8-a85c8fc60c59",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1048,
+								2016
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Rats",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Rats"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1048,
+							"__worldY": 11200
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								71,
+								125
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "d9f31a82-2560-4283-b44f-cd20202a67e7",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1144,
+								2016
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1144,
+							"__worldY": 11200
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								80,
+								125
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "d3f366ee-bb62-460f-9b9d-8e45debec877",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1288,
+								2016
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1288,
 							"__worldY": 11200
 						}
 					]
@@ -71610,6 +73137,47 @@
 							],
 							"fieldInstances": [],
 							"__worldX": 248,
+							"__worldY": 12736
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								119,
+								53
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "df3f1c05-34d5-40d6-9472-eb69d9804479",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1912,
+								864
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Moth",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Moth"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1912,
 							"__worldY": 12736
 						}
 					]

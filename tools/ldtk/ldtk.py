@@ -301,6 +301,37 @@ def add_unlock_defs(project):
     )
 
 
+ANIMALS = [
+    ("Pigeons", 0xA09898),
+    ("Perch", 0x705840),
+    ("Mouse", 0x987858),
+    ("Rats", 0x685850),
+    ("Hole", 0x302828),
+    ("Moths", 0xE0B070),
+    ("Moth", 0xE0B070),
+    ("Bats", 0x584848),
+    ("Cat", 0xB07848),
+]
+
+
+def add_animal_defs(project):
+    """Add the AnimalKind enum and the Animal entity (game/src/animals.rs).
+
+    Placed by the feet; Bats by the stone they hang from. Perch is another place the
+    floor's pigeons can land: in the air it gets a beam out of the nearest wall. Hole is
+    where a mouse or rats hide, on the same floor within 22 cells. Moths bring a lamp.
+    """
+    defs = project["defs"]
+    if any(e["identifier"] == "Animal" for e in defs["entities"]):
+        return
+    kinds = _enum_def(project, "AnimalKind", ANIMALS)
+    defs["enums"].append(kinds)
+    field = _enum_field_def(project, "kind", kinds, "Pigeons")
+    defs["entities"].append(
+        _entity_def(project, "Animal", "#A09080", 16, 16, (0.5, 1), fields=[field])
+    )
+
+
 def add_decor_defs(project):
     """Add decor entities, painted with the level and never solid.
 

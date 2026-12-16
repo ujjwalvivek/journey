@@ -96,6 +96,7 @@ impl Tower {
             false,
             self.picture,
         );
+        draw_cat(ctx, camera + Vec2::new(514.0, 296.0), self.time);
         let n = self.places.len().max(1) as f32;
         let step = (W as f32 - 48.0) / n;
         let count = self.count();
@@ -153,6 +154,53 @@ impl Tower {
                 },
             );
         }
+    }
+}
+
+//? The cat from the furnaces, on the parapet between two posts, looking out at the city.
+fn draw_cat(ctx: &mut Context<JourneyAction>, foot: Vec2, time: f32) {
+    const FUR: Rgb = rgb(62, 44, 38);
+    const RIM: Rgb = rgb(132, 128, 146);
+    const SITS: [&str; 13] = [
+        "..r..r....",
+        "..frrf....",
+        "..fffr....",
+        "..fffr....",
+        "...ffr....",
+        "..ffffr...",
+        ".ffffffr..",
+        ".ffffffr..",
+        ".fffffffr.",
+        ".fffffffr.",
+        ".fffffffr.",
+        "..ffffffr.",
+        "..ffffffff",
+    ];
+    let mut put = |x: f32, y: f32, w: f32, c: Rgb| {
+        let at = (foot + Vec2::new(x, y)).round();
+        ctx.draw_rect_layer(RenderLayer::Debug, at, Vec2::new(w, 1.0), linear(c, 1.0));
+    };
+    //* An ear turns now and then.
+    let ear = (time * 0.6).sin() > 0.93;
+    for (y, row) in SITS.iter().enumerate() {
+        for (x, ch) in row.bytes().enumerate() {
+            let x = if ear && y == 0 && ch == b'r' && x > 3 {
+                x + 1
+            } else {
+                x
+            };
+            match ch {
+                b'f' => put(x as f32, y as f32 - 13.0, 1.0, FUR),
+                b'r' => put(x as f32, y as f32 - 13.0, 1.0, RIM),
+                _ => {}
+            }
+        }
+    }
+    //* Its tail hangs down the stone and swings a little.
+    for i in 0..11 {
+        let t = i as f32 / 11.0;
+        let x = 9.0 + (time * 1.4 - t * 1.6).sin() * 3.0 * t;
+        put(x.round(), i as f32, 2.0, if i > 8 { RIM } else { FUR });
     }
 }
 

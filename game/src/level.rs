@@ -170,6 +170,8 @@ pub struct Level {
     pub pours: Vec<(AABB, Vec2, u64)>,
     //* Where the tower's dented bell goes into the metal.
     pub offering: Option<Vec2>,
+    //* The small animals and their places, in level pixels (animals.rs).
+    pub animals: Vec<(Vec2, crate::animals::Kind)>,
     //* Steam vents, where each stands on the floor.
     pub vents: Vec<Vec2>,
     pub bell_floors: Vec<f32>,
@@ -315,6 +317,7 @@ impl Level {
             pours: Vec::new(),
             vents: Vec::new(),
             offering: None,
+            animals: Vec::new(),
             bell_floors: Vec::new(),
             unlocks: Vec::new(),
             materials: None,
@@ -345,6 +348,7 @@ impl Level {
         self.pours.clear();
         self.vents.clear();
         self.offering = None;
+        self.animals.clear();
         self.bell_floors.clear();
         self.unlocks.clear();
 
@@ -451,6 +455,15 @@ impl Level {
                 }
                 "Vent" => self.vents.push(pivot),
                 "Offering" => self.offering = Some(pivot),
+                "Animal" => {
+                    let kind = LdtkLevel::field(entity, "kind");
+                    match kind.as_deref().and_then(crate::animals::Kind::from_name) {
+                        Some(k) => self
+                            .animals
+                            .push((Vec2::new(entity.px[0], entity.px[1]), k)),
+                        None => log::warn!("Level {}: unknown animal", source.identifier),
+                    }
+                }
                 "Anchor" => {
                     let at = Vec2::new(entity.px[0], entity.px[1]);
                     self.bolts
@@ -542,6 +555,7 @@ impl Level {
         self.pours.clear();
         self.vents.clear();
         self.offering = None;
+        self.animals.clear();
         self.pairs.clear();
         self.hammers.clear();
         self.enemy_spawns.clear();

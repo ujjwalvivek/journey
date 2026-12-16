@@ -57,6 +57,9 @@ pub enum AudioEvent {
     //? A Caster's ladle, a molten drop going out, a blade turned by a Bearer's bell.
     Fling,
     Splash,
+    Wings,
+    Leather,
+    Squeak,
     Turned,
     //? A drop hammer landing.
     Hammer,
@@ -98,6 +101,9 @@ pub struct AudioAssets {
     //? The score (score.rs): its drone, and a sound for every note it can ask for.
     pub sfx_fling: Option<StaticSoundData>,
     pub sfx_splash: Option<StaticSoundData>,
+    pub sfx_wings: Option<StaticSoundData>,
+    pub sfx_leather: Option<StaticSoundData>,
+    pub sfx_squeak: Option<StaticSoundData>,
     pub sfx_turned: Option<StaticSoundData>,
     pub sfx_hammer: Option<StaticSoundData>,
     pub sfx_toll: Option<StaticSoundData>,
@@ -142,6 +148,9 @@ impl AudioAssets {
 
             sfx_fling: rendered(foley::fling()),
             sfx_splash: rendered(foley::splash()),
+            sfx_wings: rendered(foley::wings()),
+            sfx_leather: rendered(foley::leather()),
+            sfx_squeak: rendered(foley::squeak()),
             sfx_turned: rendered(foley::turned()),
             sfx_hammer: rendered(foley::hammer()),
             sfx_toll: rendered(foley::toll()),
@@ -215,6 +224,9 @@ impl AudioAssets {
             AudioEvent::GrappleEnemy => (&self.sfx_grapple_enemy, AudioTrack::Sfx),
             AudioEvent::Fling => (&self.sfx_fling, AudioTrack::Sfx),
             AudioEvent::Splash => (&self.sfx_splash, AudioTrack::Sfx),
+            AudioEvent::Wings => (&self.sfx_wings, AudioTrack::Sfx),
+            AudioEvent::Leather => (&self.sfx_leather, AudioTrack::Sfx),
+            AudioEvent::Squeak => (&self.sfx_squeak, AudioTrack::Sfx),
             AudioEvent::Hammer => (&self.sfx_hammer, AudioTrack::Sfx),
             AudioEvent::Toll => (&self.sfx_toll, AudioTrack::Sfx),
             AudioEvent::GreatBell => (&self.sfx_great_bell, AudioTrack::Sfx),

@@ -2,6 +2,7 @@
  *!  Main game logic for Journey.
  *--------------------------------------------------------------------------------**/
 pub mod anchor_bell;
+pub mod animals;
 pub mod art;
 pub mod audio;
 #[cfg(not(target_arch = "wasm32"))]
@@ -345,6 +346,9 @@ pub struct JourneyGame {
     //* She was parrying last tick: only the start of a parry draws a Moulder.
     was_parrying: bool,
     hush: f32,
+    //? The small animals of this floor, and what has rung or fallen since they last heard.
+    animals: Option<animals::Animals>,
+    noises: Vec<(engine::Vec2, f32)>,
     //* Light off the last blow that met a blade, going out.
     spark: f32,
     //? Seconds of play shown, for animated art.
@@ -1018,6 +1022,10 @@ impl JourneyGame {
     //? What hangs on this floor, its hammers and its ladles.
     fn hang_bells(&mut self) {
         self.rigging.place(&self.level);
+        let source = self.level.materials.as_ref();
+        self.animals = source
+            .filter(|_| !self.level.animals.is_empty())
+            .map(|m| animals::Animals::new(m, &self.level.animals));
         match (&mut self.offering, self.level.offering) {
             (Some(o), Some(at)) => o.at = at,
             (o, at) => *o = at.map(offering::Offering::new),
@@ -2414,6 +2422,50 @@ impl JourneyGame {
         }
     }
 
+    //? They go on through entrances and all the rest: nothing there is about them.
+    fn step_animals(&mut self) {
+        let lift = engine::Vec2::new(0.0, self.level.top);
+        let mut noises = std::mem::take(&mut self.noises);
+        noises.iter_mut().for_each(|n| n.0 -= lift);
+        let Some(animals) = &mut self.animals else {
+            return;
+        };
+        let her = self.player.position() - lift;
+        let around = animals::Around {
+            her,
+            noises: &noises,
+            fight: self.enemies.iter().any(|e| e.is_alive() && e.in_fight()),
+        };
+        let mut heard = Vec::new();
+        animals.step(&around, &mut heard);
+        for (sound, at) in heard {
+            let off = (at - her).abs();
+            if off.x < 380.0 && off.y < 260.0 {
+                self.pending_game_audio.push(match sound {
+                    animals::Sound::Wings => AudioEvent::Wings,
+                    animals::Sound::Leather => AudioEvent::Leather,
+                    animals::Sound::Squeak => AudioEvent::Squeak,
+                });
+            }
+        }
+    }
+
+    //? What the animals hear of this frame's sounds. Hammers are put in where they fall.
+    fn note_noises(&mut self) {
+        let her = self.player.position();
+        let far = |e: &AudioEvent| match e {
+            AudioEvent::GreatBell => 100_000.0,
+            AudioEvent::Boom => 420.0,
+            AudioEvent::Toll => 320.0,
+            AudioEvent::ParryNote(_) | AudioEvent::Turned => 190.0,
+            _ => 0.0,
+        };
+        let reach = self.pending_game_audio.iter().map(far).fold(0.0, f32::max);
+        if reach > 0.0 && self.state == GameState::InGame {
+            self.noises.push((her, reach));
+        }
+    }
+
     //? One tick of the score: who is fighting, and the notes that brings.
     fn tick_score(&mut self) {
         if self.level.materials.is_none() {
@@ -2489,6 +2541,7 @@ impl JourneyGame {
     }
 
     fn dispatch_pending_audio(&mut self, ctx: &mut Context<JourneyAction>) {
+        self.note_noises();
         //? Dedup and dispatch game-specific audio events
         self.pending_game_audio.sort_unstable();
         self.pending_game_audio.dedup();
@@ -2591,6 +2644,8 @@ impl GameApp for JourneyGame {
             listener: art::tuner::Tuner::new(),
             was_parrying: false,
             hush: 0.0,
+            animals: None,
+            noises: Vec::new(),
             spark: 0.0,
             art_time: 0.0,
             menu_time: 0.0,
@@ -2782,6 +2837,7 @@ impl GameApp for JourneyGame {
         if !running {
             return;
         }
+        self.step_animals();
 
         if self.ending.is_some() {
             self.play_ending(ctx);
@@ -2988,6 +3044,7 @@ impl GameApp for JourneyGame {
                 && h.foot.x < view_r + 40.0
                 && (h.foot.y - self.player.position().y).abs() < 260.0;
             if struck && near {
+                self.noises.push((h.foot, 210.0));
                 self.pending_game_audio.push(AudioEvent::Hammer);
                 if self.menus.settings.shake {
                     ctx.trigger_shake(2.5, 0.16);
@@ -4928,6 +4985,17 @@ impl GameApp for JourneyGame {
             );
         }
 
+        if let (Some(animals), Some(world)) = (&self.animals, &self.world_art) {
+            let view = engine::Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y);
+            let screen = engine::Vec2::new(ctx.screen_width, ctx.screen_height);
+            let light = if self.level.floor == Some(4) {
+                0.8
+            } else {
+                1.0
+            };
+            let view = (view, screen, self.level.top);
+            art::animals::draw(ctx, animals, view, (self.art_time, light), world);
+        }
         self.draw_stage(ctx);
         //? The bell over the pit, under her feet.
         if let Some(bell) = &self.great_swing {

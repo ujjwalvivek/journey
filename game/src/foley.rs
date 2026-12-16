@@ -131,6 +131,66 @@ pub fn wall_slide() -> Vec<Frame> {
     out
 }
 
+//? A handful of pigeons going up: claps of stiff feathers, quick and then further apart.
+pub fn wings() -> Vec<Frame> {
+    beats(0x3196, 17, 0.052, 1500.0, 0.030, 0.16)
+}
+
+//? Bats: the same thing in leather, smaller and faster, and hardly there.
+pub fn leather() -> Vec<Frame> {
+    beats(0xba75, 26, 0.034, 620.0, 0.022, 0.11)
+}
+
+fn beats(
+    mut seed: u32,
+    count: usize,
+    apart: f32,
+    bright: f32,
+    short: f32,
+    peak: f32,
+) -> Vec<Frame> {
+    let mut out = silence(count as f32 * apart * 1.5 + 0.3);
+    let mut at = 0.01;
+    for k in 0..count {
+        let done = k as f32 / count as f32;
+        let mut tone = Filter::default();
+        let loud = (1.0 - done).powf(1.3) * (0.6 + 0.4 * noise(&mut seed).abs());
+        let from = (at * RATE as f32) as usize;
+        for (i, s) in out
+            .iter_mut()
+            .skip(from)
+            .take(RATE as usize / 8)
+            .enumerate()
+        {
+            let t = i as f32 / RATE as f32;
+            let env = (t / 0.006).min(1.0) * (-t / short).exp();
+            *s += tone.low(noise(&mut seed), bright, 0.4, RATE) * env * loud;
+        }
+        at += apart * (1.0 + 0.5 * done) * (1.0 + 0.35 * noise(&mut seed));
+    }
+    placed(&out, 0.45, peak)
+}
+
+//? A rat, twice, small and high.
+pub fn squeak() -> Vec<Frame> {
+    let mut out = silence(0.4);
+    for (at, from, to, long) in [(0.0, 2500.0, 3300.0, 0.05), (0.09, 3000.0, 2300.0, 0.07)] {
+        let mut phase = 0.0f32;
+        let n = (long * RATE as f32) as usize;
+        for (i, s) in out
+            .iter_mut()
+            .skip((at * RATE as f32) as usize)
+            .take(n)
+            .enumerate()
+        {
+            let t = i as f32 / n as f32;
+            phase = (phase + (from + (to - from) * t) / RATE as f32).fract();
+            *s += (phase * std::f32::consts::TAU).sin() * (t * std::f32::consts::PI).sin();
+        }
+    }
+    placed(&out, 0.5, 0.06)
+}
+
 //? Boots on the floor: soft, because it happens all the time.
 pub fn land() -> Vec<Frame> {
     let mut out = silence(0.35);
@@ -297,6 +357,8 @@ mod tests {
             ("hammer", hammer()),
             ("toll", toll()),
             ("crack", crack()),
+            ("wings", wings()),
+            ("leather", leather()),
         ] {
             let level = start(s);
             assert!(level > 0.01, "{name} is silent");

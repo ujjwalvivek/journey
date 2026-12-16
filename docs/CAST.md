@@ -32,7 +32,7 @@ No loot system. Each floor's new move comes with a piece of kit that shows on he
 | 1 | Grapple to staggered enemies | The chain hook on her belt |
 | 2 | Dash, on the ground and once in the air | Greaves |
 | 3 | Swing: hold the grapple to hang and swing | A longer cape |
-| 4 | Down strike off enemies | A bronze pauldron |
+| 4 | Down strike: stuns what is under her and bounces off it | A bronze pauldron |
 | 5 | (none) | The rod's fork re-tuned: a brighter hum |
 
 ## Enemies
@@ -45,7 +45,7 @@ No loot system. Each floor's new move comes with a piece of kit that shows on he
 | Rigger | Hangs from chains, swings across shafts | Swing slows at the top | Staggers mid-air | A moving anchor: you swing with it |
 | Warden | One per floor, a bell on a chain as a flail | The bell rings before each phrase | Parry a whole phrase to crack the bell | — |
 
-Not enemies, but part of the fights: drop hammers that fall on the beat and can't be parried, and hanging bells that ring when you grapple, pass or strike them.
+Not enemies, but part of the fights: drop hammers that fall on the beat and can't be parried, ladles that fill their pits with metal and let them drain, steam vents that carry her up, and hanging bells that ring when you grapple, pass or strike them.
 
 The anchor column is the level design vocabulary: light enemies carry you forward, heavy ones launch you up, Riggers swing you across.
 

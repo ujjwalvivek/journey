@@ -63,7 +63,7 @@ Each floor adds one enemy, one move with its gear, and one material set for the 
 | ---- | ----- | --- |
 | 11 | 2. Tuning hall. First pass done: [steps/11](steps/11-tuning-hall.md) | Caster (molten drops to deflect), Bearer (three parries in a phrase), Dash and the greaves; lathes, rails, galleries |
 | 12 | 3. Chain shafts. First pass done: [steps/12](steps/12-chain-shafts.md) | Rigger (a moving anchor), drop hammers on the beat, the swing (hold the grapple) and the longer cape; chains, shafts |
-| 13 | 4. Furnaces | Molten channels and steam vents, two beats layered, Down strike and the pauldron |
+| 13 | 4. Furnaces. In progress: [steps/13](steps/13-furnaces.md) | Ladles that fill the pits, steam vents, the down strike and the pauldron, a Warden standing in the melt |
 | 14 | 5. Casting floor | Everything together, the floor's Warden, the great bell over the pit |
 | 15 | 6. The pit | The founder, three parts (LEVELS.md) |
 | 16 | The ending | The great bell falls; the tower at night with the workers who were spared |

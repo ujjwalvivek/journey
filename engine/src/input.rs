@@ -65,7 +65,7 @@ pub enum MouseBinding {
 }
 
 //? Number of `Key` variants (raw key state array size).
-const KEY_COUNT: usize = 15;
+const KEY_COUNT: usize = 18;
 
 //? Keyboard key enumeration (hardware-specific).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -85,6 +85,9 @@ pub enum Key {
     Escape,
     Enter,
     F1,
+    Tab,
+    Q,
+    E,
 }
 
 impl Key {
@@ -105,6 +108,9 @@ impl Key {
             KeyCode::Escape => Some(Key::Escape),
             KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Enter),
             KeyCode::F1 => Some(Key::F1),
+            KeyCode::Tab => Some(Key::Tab),
+            KeyCode::KeyQ => Some(Key::Q),
+            KeyCode::KeyE => Some(Key::E),
             _ => None,
         }
     }

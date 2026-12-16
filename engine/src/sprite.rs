@@ -34,11 +34,19 @@ pub enum RenderLayer {
     #[default]
     World,
     Effects,
+    //? Over everything in the world and under the words: the painted backs of menus.
+    Overlay,
     Debug,
 }
 
 impl RenderLayer {
-    const DRAW_ORDER: [Self; 4] = [Self::Background, Self::World, Self::Effects, Self::Debug];
+    const DRAW_ORDER: [Self; 5] = [
+        Self::Background,
+        Self::World,
+        Self::Effects,
+        Self::Overlay,
+        Self::Debug,
+    ];
 }
 
 //? A rectangle defining a region (screen coordinates or sprite sheet).

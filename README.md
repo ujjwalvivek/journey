@@ -1,12 +1,12 @@
 # Journey Engine
 
-[![npm](https://echopoint.ujjwalvivek.com/svg/badges/npm?package=journey-engine&leftText=npm&logo=npm&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://www.npmjs.com/package/@ujjwalvivek/journey-engine) [![journey-engine](https://echopoint.ujjwalvivek.com/svg/badges/cargo?crate=journey-engine&leftText=journey-engine&logo=rust&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://crates.io/crates/journey-engine) [![journey-sound](https://echopoint.ujjwalvivek.com/svg/badges/cargo?crate=journey-sound&leftText=journey-sound&logo=rust&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://crates.io/crates/journey-sound) [![journey-sequencer](https://echopoint.ujjwalvivek.com/svg/badges/cargo?crate=journey-sequencer&leftText=journey-sequencer&logo=rust&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://crates.io/crates/journey-sequencer) [![release](https://echopoint.ujjwalvivek.com/svg/badges/release?repo=journey&logo=github&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://github.com/ujjwalvivek/journey/releases) [![docs](https://echopoint.ujjwalvivek.com/svg/badges/docs?logo=docs&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://docs.journey.ujjwalvivek.com) [![license](https://echopoint.ujjwalvivek.com/svg/badges/custom?leftText=license&rightText=MIT&logo=github&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](LICENSE)
+[![npm](https://echopoint.ujjwalvivek.com/svg/badges/npm?package=journey-engine&leftText=npm&logo=npm&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://www.npmjs.com/package/@ujjwalvivek/journey-engine) [![journey-engine](https://echopoint.ujjwalvivek.com/svg/badges/cargo?crate=journey-engine&leftText=journey-engine&logo=rust&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://crates.io/crates/journey-engine) [![journey-sound](https://echopoint.ujjwalvivek.com/svg/badges/cargo?crate=journey-sound&leftText=journey-sound&logo=rust&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://crates.io/crates/journey-sound) [![journey-sequencer](https://echopoint.ujjwalvivek.com/svg/badges/cargo?crate=journey-sequencer&leftText=journey-sequencer&logo=rust&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://crates.io/crates/journey-sequencer) [![license](https://echopoint.ujjwalvivek.com/svg/badges/custom?leftText=license&rightText=MIT&logo=github&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](LICENSE)
 
 A 2D game engine written from scratch in Rust on wgpu. One codebase runs natively on Windows, Linux and macOS, and in the browser as WebAssembly. It is made for precise, fast action games: a fixed 60 Hz simulation, a small pixel-perfect picture scaled up whole, and sound that can be worked out note by note while the game runs.
 
-[**Play it in the browser**](https://journey.ujjwalvivek.com) · [Documentation](https://docs.journey.ujjwalvivek.com) · [Releases](https://github.com/ujjwalvivek/journey/releases)
+[![Play it in the browser](https://echopoint.ujjwalvivek.com/svg/badges/custom?leftText=play&rightText=in%20the%20browser&logo=game&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://journey.ujjwalvivek.com) [![Watch the teaser](https://echopoint.ujjwalvivek.com/svg/badges/custom?leftText=watch&rightText=the%20teaser&logo=star&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](media/teaser/teaser.mp4) [![docs](https://echopoint.ujjwalvivek.com/svg/badges/docs?logo=docs&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://docs.journey.ujjwalvivek.com) [![release](https://echopoint.ujjwalvivek.com/svg/badges/release?repo=journey&logo=github&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://github.com/ujjwalvivek/journey/releases)
 
-[![Strike A Note, the game built on the engine](docs/assets/teaser.gif)](media/teaser/teaser.mp4)
+<a href="media/teaser/teaser.mp4"><img src="docs/assets/teaser.gif" width="100%" alt="Strike A Note, the game built on the engine"></a>
 
 *Strike A Note, the game the engine is built for and tested by. The picture links to the whole teaser, 75 seconds, with sound.*
 
@@ -32,17 +32,9 @@ A 2D game engine written from scratch in Rust on wgpu. One codebase runs nativel
 | [`journey-sequencer`](https://crates.io/crates/journey-sequencer) | `cadence/` | When notes fall: a sample-accurate clock, Euclidean rhythms, Markov chains. The same seed gives the same music everywhere. |
 | `journey-game` | `game/` | Strike A Note. Not published as a crate. |
 
-```mermaid
-flowchart TD
-    game["<b>game</b><br/>Strike A Note"] --> engine["<b>engine</b><br/>journey-engine"]
-    game --> resonance["<b>resonance</b><br/>journey-sound"]
-    game --> cadence["<b>cadence</b><br/>journey-sequencer"]
-    web["<b>web</b><br/>the page it runs in"] -- "loads, as WebAssembly" --> game
-    engine --> wgpu["wgpu<br/>Vulkan, Metal, DX12, WebGL"]
-    engine --> winit["winit, gilrs<br/>window, keys, gamepads"]
-    engine --> kira["kira<br/>audio output"]
-    engine --> egui["egui<br/>debug panels"]
-```
+<img src="docs/assets/architecture.png" width="100%" alt="The crates as a stack. The game stands on the engine, resonance and cadence. The engine stands on wgpu, winit, gilrs, kira and egui. Resonance and cadence have no dependencies.">
+
+*Each block stands on what it uses.*
 
 ## Make something with it
 

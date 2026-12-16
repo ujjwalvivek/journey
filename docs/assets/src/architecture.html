@@ -1,0 +1,90 @@
+<!doctype html>
+<!-- The picture of the crates in the README. Each block stands on what it uses.
+     architecture.sh beside this makes ../architecture.png from it. -->
+<meta charset="utf-8">
+<style>
+  /* The font is a grid of 11: 16.5, 33 and 49.5 are whole pixels at twice the size. */
+  :root { --line: #555; --ink: #e8e8e8; --dim: #a39d97; --bronze: #d9a052; --blue: #8fbcf5; }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1000px; background: #0b0a0c; color: var(--ink); padding: 16px;
+         font: 16.5px/23px "DepartureMono Nerd Font", monospace; }
+  .stack { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr 416px; gap: 6px; }
+  .b { position: relative; border: 2px solid var(--line); background: #141315; padding: 12px 16px; overflow: hidden; }
+  h2 { font-size: 16.5px; line-height: 23px; font-weight: 400; }
+  p { color: var(--dim); }
+
+  .hosts { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .host { display: flex; gap: 16px; background: #0f0e10; }
+
+  .game { grid-column: 1 / -1; height: 196px; border-color: var(--bronze); padding: 20px 22px; image-rendering: pixelated;
+          background: linear-gradient(90deg, #0d0907 0 40%, rgba(13,9,7,.5) 50%, rgba(13,9,7,0) 58%),
+                      url(../../../media/teaser/stills/05-so-that-i-may.png) 46px -232px / 1280px auto #0d0907; }
+  .game h2 { font-size: 49.5px; line-height: 54px; color: #ffe2ad; }
+  .game p { color: #d6bb98; width: 380px; margin-top: 10px; }
+
+  .engine { grid-column: 1 / 5; grid-row: 3 / 5; border-color: var(--blue); background: #101722; padding: 18px 20px; }
+  .engine h2 { font-size: 33px; line-height: 38px; color: #cfe4ff; }
+  .engine ul { list-style: none; padding: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; margin-top: 16px; }
+  .engine li { background: #1a2638; padding: 7px 10px; color: #b9d0ee; }
+
+  .own { border-color: #a77b43; background: #1a130d; height: 118px; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; }
+  .own h2 { font-size: 33px; line-height: 36px; color: #f0c98c; }
+
+  .libs { grid-column: 1 / 5; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .lib { background: #1d1c1f; padding: 10px 14px; }
+  .bare { display: flex; align-items: end; padding: 14px 16px;
+          border: 0; border-top: 2px solid #a77b43;
+          background: repeating-linear-gradient(135deg, #2a1e13 0 2px, transparent 2px 9px); }
+  .bare p { background: #0b0a0c; padding: 3px 10px; color: #c99c62; }
+</style>
+<div class="stack">
+  <div class="hosts">
+    <div class="b host"><h2>web/</h2><p>the same game, as WebAssembly</p></div>
+    <div class="b host"><h2>desktop</h2><p>Windows, Linux, macOS</p></div>
+  </div>
+
+  <div class="b game">
+    <h2>game/</h2>
+    <p>Strike A Note. Its art is drawn in code, its score played note by note.</p>
+  </div>
+
+  <div class="b engine">
+    <h2>engine/</h2>
+    <p>journey-engine. Knows nothing about any game.</p>
+    <ul>
+      <li>60 Hz ticks</li><li>sprites</li><li>textures</li>
+      <li>collision</li><li>camera</li><li>input</li>
+      <li>audio</li><li>web pause</li><li>recording</li>
+    </ul>
+  </div>
+  <div class="b own">
+    <div><h2>resonance/</h2><p>journey-sound</p></div>
+    <svg width="120" height="44" shape-rendering="crispEdges" id="wave"></svg>
+  </div>
+  <div class="b own">
+    <div><h2>cadence/</h2><p>journey-sequencer</p></div>
+    <svg width="120" height="44" shape-rendering="crispEdges" id="steps"></svg>
+  </div>
+
+  <div class="libs">
+    <div class="b lib"><h2>wgpu</h2><p>Vulkan Metal DX12 GL</p></div>
+    <div class="b lib"><h2>winit, gilrs</h2><p>window, keys, pads</p></div>
+    <div class="b lib"><h2>kira</h2><p>audio out</p></div>
+    <div class="b lib"><h2>egui</h2><p>debug panels</p></div>
+  </div>
+  <div class="b bare"><p>no dependencies</p></div>
+</div>
+<script>
+  // A struck bell dying away, and five beats spread over sixteen.
+  let wave = "", steps = "";
+  for (let x = 0; x < 120; x += 4) {
+    const h = Math.max(2, Math.round(Math.abs(Math.sin(x * 0.42) * 22 * Math.exp(-x / 46)) / 2) * 2);
+    wave += `<rect x="${x}" y="${22 - h}" width="2" height="${h * 2}" fill="${x < 14 ? "#ff8c30" : "#d9a052"}"/>`;
+  }
+  for (let i = 0; i < 16; i++) {
+    const on = (i * 5) % 16 < 5;
+    steps += `<rect x="${(i % 8) * 15}" y="${i < 8 ? 4 : 25}" width="11" height="15" fill="${on ? "#ff8c30" : "#3a2a1a"}"/>`;
+  }
+  document.getElementById("wave").innerHTML = wave;
+  document.getElementById("steps").innerHTML = steps;
+</script>

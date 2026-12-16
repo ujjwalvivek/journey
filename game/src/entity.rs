@@ -144,8 +144,17 @@ pub fn integrate_and_collide_with_one_way(
             let mut earliest_t = 1.0f32;
             let mut hit_normal = Vec2::ZERO;
 
-            for platform in solid_platforms {
-                if let Some(hit) = pb.swept_collision(disp_y, platform)
+            //* A wall she has just been run into, by less than the sweep above looks for, is
+            //* not in the way of going up or down it. It pushes her out below.
+            let core = AABB::new(
+                pb.center,
+                Vec2::new(pb.size.x, (pb.size.y - SKIN * 2.0).max(1.0)),
+            );
+            let beside = |p: &&AABB| !p.check_collision(&core);
+            //* Nor one she is flush against: a hair narrower than she is.
+            let slim = AABB::new(pb.center, Vec2::new(pb.size.x - 0.1, pb.size.y));
+            for platform in solid_platforms.iter().filter(beside) {
+                if let Some(hit) = slim.swept_collision(disp_y, platform)
                     && hit.time < earliest_t
                 {
                     earliest_t = hit.time;

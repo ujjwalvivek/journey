@@ -67,6 +67,13 @@ impl Drop {
 }
 
 impl Molten {
+    //? Drops on their way to her: where and how fast (bot.rs).
+    #[cfg(feature = "bot")]
+    pub fn threats(&self) -> Vec<(Vec2, Vec2)> {
+        let coming = self.drops.iter().filter(|d| !d.returned);
+        coming.map(|d| (d.pos, d.vel)).collect()
+    }
+
     pub fn throw(&mut self, t: Throw, source: EnemyHandle) {
         let time = f32::from(t.ticks.max(1)) * DT;
         let vel = (t.at - t.from) / time - Vec2::new(0.0, GRAVITY * time * 0.5);
@@ -134,6 +141,12 @@ impl Molten {
             s.age += 1;
         }
         self.splashes.retain(|s| s.age < SPLASH_TICKS);
+    }
+
+    //? Whether a drop is in the air near a place.
+    pub fn near(&self, at: Vec2, reach: f32) -> bool {
+        let mut coming = self.drops.iter().filter(|d| !d.returned);
+        coming.any(|d| (d.pos - at).length() < reach)
     }
 
     pub fn splash(&mut self, at: Vec2) {

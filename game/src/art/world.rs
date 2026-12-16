@@ -1,5 +1,5 @@
 use super::canvas::{Canvas, Rgb, add, fbm, hash, mix, rand01, rgb, scale, value_noise};
-use super::{furnace, hall, shafts};
+use super::{casting, furnace, hall, shafts};
 use crate::anchor_bell::AnchorBell;
 use crate::enemy::Enemy;
 use crate::input::JourneyAction;
@@ -52,6 +52,7 @@ enum Place {
     Hall,
     Shafts,
     Furnaces,
+    Casting,
 }
 
 //? The colours a floor's stone and light come in.
@@ -116,11 +117,24 @@ const FURNACES: Tone = Tone {
     below_k: 0.10,
 };
 
+//? Floor 5: ash and sand, and no fire anywhere.
+const CASTING: Tone = Tone {
+    place: Place::Casting,
+    stone: rgb(84, 80, 76),
+    mortar: rgb(40, 36, 32),
+    brick: rgb(74, 60, 52),
+    rim: rgb(214, 204, 184),
+    air: rgb(30, 28, 28),
+    below: rgb(120, 110, 96),
+    below_k: 0.0,
+};
+
 fn tone_of(level: &LdtkLevel) -> &'static Tone {
     match level.identifier.as_str() {
         "Floor2_TuningHall" => &HALL,
         "Floor3_ChainShafts" | "Test_Hammers" | "Test_Rigger" | "Test_Strike" => &SHAFTS,
         "Floor4_Furnaces" => &FURNACES,
+        "Floor5_CastingFloor" | "Test_Listener" => &CASTING,
         _ => &TOWER,
     }
 }
@@ -205,6 +219,7 @@ pub struct WorldArt {
     //* Checkpoint shrines: centre x and the floor's y, in level pixels.
     shrines: Vec<Vec2>,
     shafts: bool,
+    great_bell: bool,
     //* The tops of molten pools: left, right and height, in level pixels.
     pools: Vec<(f32, f32, f32)>,
 }
@@ -248,6 +263,8 @@ pub struct DrawState<'a> {
     pub time: f32,
     //? How thick the embers are, 0 to 1.
     pub embers: f32,
+    //? How dark it has been made, 0 to 1 (the Listener).
+    pub hush: f32,
 }
 
 //? A floor painted but not yet on the graphics card. Plain data, so it can be made on
@@ -263,6 +280,7 @@ pub struct Painted {
     chain_tops: Vec<(Vec2, f32)>,
     shrines: Vec<Vec2>,
     shafts: bool,
+    great_bell: bool,
     pools: Vec<(f32, f32, f32)>,
 }
 
@@ -294,6 +312,10 @@ impl Painted {
             Place::Furnaces => (
                 furnace::paint_far(fw, fh, seed),
                 (furnace::paint_back(bw, bh, seed), dark()),
+            ),
+            Place::Casting => (
+                casting::paint_far(fw, fh, seed),
+                (casting::paint_back(bw, bh, seed), dark()),
             ),
             Place::Tower => {
                 let windows = window_rects(bw, bh);
@@ -328,6 +350,7 @@ impl Painted {
             chain_tops,
             shrines,
             shafts: tone_of(level).place == Place::Shafts,
+            great_bell: level.identifier == "Floor5_CastingFloor",
             pools: pools(level),
         }
     }
@@ -378,6 +401,7 @@ impl WorldArt {
             chain_tops: p.chain_tops,
             shrines: p.shrines,
             shafts: p.shafts,
+            great_bell: p.great_bell,
             pools: p.pools,
         }
     }
@@ -442,6 +466,9 @@ impl WorldArt {
             super::wader::draw(ctx, e, w, s.time, self);
         }
         self.draw_pools(ctx, s);
+        if self.great_bell {
+            self.draw_great_bell(ctx, s);
+        }
         self.draw_particles(ctx, s);
     }
 
@@ -913,6 +940,39 @@ impl WorldArt {
         //? The way down: warm light rising from the shaft below.
         let flicker = 0.85 + 0.15 * (s.time * 2.3).sin() * (s.time * 1.3).cos();
         self.glow(ctx, s.exit, 46.0, [1.0, 0.45, 0.15, 0.5 * flicker]);
+    }
+
+    //? The great bell's own light, and the air over it: what it has burnt comes down as ash.
+    fn draw_great_bell(&self, ctx: &mut Context<JourneyAction>, s: &DrawState) {
+        let lit = 1.0 - s.hush;
+        for (at, r, a) in casting::glows(s.time) {
+            let at = at + Vec2::new(0.0, s.top);
+            let d = at - s.camera;
+            if d.x > -r && d.y > -r && d.x < s.screen.x + r && d.y < s.screen.y + r {
+                self.glow(ctx, at, r, [1.0, 0.62, 0.22, a * lit]);
+            }
+        }
+        let (w, h) = (s.screen.x, s.screen.y);
+        for i in 0..70 {
+            let near = rand01(i, 9, 17);
+            let drift = s.camera * (0.6 + 0.5 * near);
+            let sway = (s.time * (0.5 + near) + i as f32 * 1.7).sin() * 9.0;
+            let x = (rand01(i, 1, 17) * w + sway - drift.x).rem_euclid(w);
+            let y = (rand01(i, 2, 17) * h + s.time * (9.0 + 16.0 * near) - drift.y).rem_euclid(h);
+            let size = if near > 0.72 { 2.0 } else { 1.0 };
+            let grey = 0.22 + 0.34 * near;
+            ctx.draw_rect_layer(
+                RenderLayer::Effects,
+                s.camera + Vec2::new(x.round(), y.round()),
+                Vec2::new(size, 1.0),
+                [
+                    grey,
+                    grey,
+                    grey * 1.04,
+                    (0.35 + 0.35 * near) * (0.25 + 0.75 * lit),
+                ],
+            );
+        }
     }
 
     fn draw_particles(&self, ctx: &mut Context<JourneyAction>, s: &DrawState) {
@@ -1924,6 +1984,20 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
     let s = seed.wrapping_add(3);
     let tone = tone_of(level);
 
+    //? The great bell, and the scaffolding up against it, behind everything she touches.
+    if level.identifier == "Floor5_CastingFloor" {
+        for y in 0..h as i32 {
+            for x in 0..w as i32 {
+                let Some(bell) = casting::bell(x, y, s) else {
+                    continue;
+                };
+                let pole = casting::scaffold(x, y, s);
+                let col = pole.unwrap_or(bell);
+                c.set(x, y, col, 1.0);
+            }
+        }
+    }
+
     for cy in 0..level.rows as i32 {
         for cx in 0..level.cols as i32 {
             match material(level, cx, cy) {
@@ -1935,6 +2009,32 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
                 None => {
                     if opaque(level, cx, cy + 1) {
                         paint_debris(&mut c, cx, cy, s, tone);
+                        if tone.place == Place::Casting {
+                            for x in cx * TILE..(cx + 1) * TILE {
+                                let deep = casting::drift(x, s.wrapping_add(cy as u32));
+                                //* It runs out in a slope towards a ledge; a wall it banks up on.
+                                let ledge = |way: i32| {
+                                    (1..=casting::SPILL).find(|k| {
+                                        let c = (x + way * k).div_euclid(TILE);
+                                        !opaque(level, c, cy) && !opaque(level, c, cy + 1)
+                                    })
+                                };
+                                let walled = |way: i32, far: i32| {
+                                    (1..far)
+                                        .any(|k| opaque(level, (x + way * k).div_euclid(TILE), cy))
+                                };
+                                let left = [-1, 1]
+                                    .into_iter()
+                                    .filter_map(|w| ledge(w).filter(|k| !walled(w, *k)))
+                                    .min()
+                                    .unwrap_or(casting::SPILL);
+                                let deep = deep * casting::spill(left);
+                                for up in 0..deep as i32 {
+                                    let col = casting::ash(x, up, deep, s);
+                                    c.set(x, (cy + 1) * TILE - 1 - up, col, 1.0);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1965,6 +2065,28 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
         crack(&mut c, x, y, len, s.wrapping_add(i as u32 * 13), 1);
     }
 
+    if level.identifier == "Floor5_CastingFloor" {
+        //? Piles in the corners, where a floor meets a wall, and not down in the pits.
+        for cy in 12..level.rows as i32 - 2 {
+            for cx in 2..level.cols as i32 - 2 {
+                let floor = |k: i32| {
+                    let under = material(level, cx + k, cy + 1);
+                    !opaque(level, cx + k, cy)
+                        && under.is_some_and(|m| !matches!(m, Material::Molten | Material::Timber))
+                };
+                for way in [1, -1] {
+                    let wall = (0..3).all(|k| opaque(level, cx - way, cy - k));
+                    let pit = material(level, cx, cy) == Some(Material::Molten);
+                    let room = !pit && (0..5).all(|k| floor(k * way));
+                    if wall && room {
+                        let face = if way > 0 { cx * TILE } else { (cx + 1) * TILE };
+                        casting::pile(&mut c, face, way, (cy + 1) * TILE, s);
+                    }
+                }
+            }
+        }
+        casting::paint_post(&mut c, 27 * TILE, 126 * TILE);
+    }
     //? Columns (decor) first: they stand behind the bells.
     for e in level.entities.iter().filter(|e| e.identifier == "Column") {
         paint_column(&mut c, level, e.px[0] as i32, e.px[1] as i32, s);
@@ -2034,6 +2156,16 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
             if let Some((col, a)) = c.get(x, y)
                 && a > 0.0
             {
+                //* On the casting floor the bell is the light.
+                if tone.place == Place::Casting {
+                    let mine = opaque(level, x.div_euclid(TILE), y.div_euclid(TILE));
+                    if mine {
+                        let k = casting::shine(x, y);
+                        let warm = scale(rgb(255, 176, 84), k * (col[0] / 255.0) * 0.95);
+                        c.set(x, y, add(scale(col, 0.80), warm), a);
+                    }
+                    continue;
+                }
                 let lit = add(
                     scale(col, bright),
                     scale(tone.below, warm * (col[0] / 255.0)),
@@ -2148,6 +2280,7 @@ fn paint_solid_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, m: Mate
                 Material::Brick => brick_pattern(x, y, s, tone),
                 Material::Bronze => bronze_pattern(x, y, s),
                 _ if tone.place == Place::Furnaces => furnace::plate(x, y, s),
+                _ if tone.place == Place::Casting => casting::flags(x, y, s),
                 _ if tone.place == Place::Shafts => shafts::rock(x, y, s, tone.stone, tone.mortar),
                 _ => stone_pattern(x, y, s, tone),
             };
@@ -2242,6 +2375,18 @@ fn paint_timber_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, s: u32
 
 fn paint_molten_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, s: u32) {
     let skin = material(level, cx, cy - 1) != Some(Material::Molten);
+    //* Nothing is molten on the casting floor: iron rods stand where it would be.
+    if tone_of(level).place == Place::Casting {
+        for ly in -6..TILE {
+            for lx in 0..TILE {
+                let x = cx * TILE + lx;
+                if let Some(col) = casting::rods(x, ly + 6, s) {
+                    c.set(x, cy * TILE + ly, col, 1.0);
+                }
+            }
+        }
+        return;
+    }
     for ly in 0..TILE {
         for lx in 0..TILE {
             let x = cx * TILE + lx;
@@ -2269,6 +2414,9 @@ fn paint_molten_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, s: u32
 
 //? Runs of molten cells open to the air: left, right and the height of the skin.
 fn pools(level: &LdtkLevel) -> Vec<(f32, f32, f32)> {
+    if tone_of(level).place == Place::Casting {
+        return Vec::new();
+    }
     let open = |cx: i32, cy: i32| {
         material(level, cx, cy) == Some(Material::Molten)
             && material(level, cx, cy - 1) != Some(Material::Molten)

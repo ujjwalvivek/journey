@@ -202,11 +202,12 @@ pub enum LevelSource {
 
 pub const FOUNDRY_PATH: &str = "game/assets/levels/foundry.ldtk";
 //? The floors built so far, top to bottom (LEVELS.md).
-pub const FLOORS: [&str; 4] = [
+pub const FLOORS: [&str; 5] = [
     "Floor1_BellTower",
     "Floor2_TuningHall",
     "Floor3_ChainShafts",
     "Floor4_Furnaces",
+    "Floor5_CastingFloor",
 ];
 
 //? Cells over which a shaft's light gives out, from the opening into the dark.
@@ -414,6 +415,7 @@ impl Level {
                         Some("Bearer") => EnemyType::Bearer,
                         Some("Rigger") => EnemyType::Rigger,
                         Some("Stoker") => EnemyType::Stoker,
+                        Some("Moulder") => EnemyType::Moulder,
                         Some("Warden") => EnemyType::Warden,
                         _ => EnemyType::Grunt,
                     };
@@ -771,6 +773,13 @@ impl Level {
         Some((end(-1.0), end(1.0), here.min().y - 4.0))
     }
 
+    //? Whether this is the test room of that name.
+    pub fn is_test(&self, name: &str) -> bool {
+        self.materials
+            .as_ref()
+            .is_some_and(|m| m.identifier == name)
+    }
+
     //? Whether a body is in molten metal.
     pub fn burns(&self, body: &AABB) -> bool {
         self.molten.iter().any(|m| m.check_collision(body))
@@ -1043,7 +1052,8 @@ mod tests {
                 at
             };
             let mut level = Level::load(640.0, 360.0, n);
-            assert!(!level.unlocks.is_empty());
+            //* The last floor gives her nothing new.
+            assert!(n == 4 || !level.unlocks.is_empty());
             let before = placed(&level);
             level.shift(448.0);
             for (a, b) in before.iter().zip(placed(&level)) {
@@ -1055,7 +1065,7 @@ mod tests {
     //? Which way the level goes on from its start and from each shrine, read off the maps.
     #[test]
     fn she_faces_the_way_on_from_every_start() {
-        let ways = ["RRLR", "LLRLRR", "LLLLLRRRLL", "RRRRLLLRRR"];
+        let ways = ["RRLR", "LLRLRR", "LLLLLRRRLL", "RRRRLLLRRR", "LLRRLLR"];
         for (f, ways) in ways.iter().enumerate() {
             let level = Level::load(640.0, 360.0, f);
             assert_eq!(level.bells.len() + 1, ways.len(), "floor {}", f + 1);

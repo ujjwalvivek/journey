@@ -41,6 +41,44 @@ const HOOK_DARK: Rgb = rgb(74, 78, 90);
 //? Sound and speed effects, in the tuner's blue.
 const RING: [f32; 3] = [0.70, 0.86, 1.0];
 
+//? The Listener (duel.rs) was the tuner before her: the same figure in the same coat, gone
+//? the colour of ash, the mantle the red the Wardens wear, the hair grey.
+fn ashen(c: Rgb) -> Rgb {
+    const TO: [(Rgb, Rgb); 13] = [
+        (COAT_HI, rgb(232, 224, 206)),
+        (COAT, rgb(184, 174, 156)),
+        (COAT_DARK, rgb(116, 108, 98)),
+        (HAIR, rgb(150, 144, 136)),
+        (HAIR_HI, rgb(206, 200, 190)),
+        (MANTLE, rgb(104, 34, 30)),
+        (MANTLE_HI, rgb(196, 92, 66)),
+        (TRIM, rgb(228, 178, 92)),
+        (ROD, rgb(240, 206, 132)),
+        (ROD_DARK, rgb(160, 112, 58)),
+        (PANTS, rgb(64, 54, 48)),
+        (PANTS_DARK, rgb(44, 38, 34)),
+        (HOOK, rgb(170, 160, 146)),
+    ];
+    for (from, to) in TO {
+        if c == from {
+            return to;
+        }
+    }
+    if c == scale(TRIM, 0.8).map(f32::round) {
+        return rgb(176, 136, 70);
+    }
+    if c == scale(MANTLE, 0.8).map(f32::round) {
+        return rgb(78, 24, 22);
+    }
+    //* Any blue left over, in a fold or a shadow, is ash as well.
+    if c[2] > c[0] + 8.0 {
+        let grey = (c[0] + c[1] + c[2]) / 3.0;
+        return scale(rgb(255, 244, 224), grey / 255.0).map(f32::round);
+    }
+    c
+}
+const BRASS_RING: [f32; 3] = [1.0, 0.78, 0.42];
+
 const CANVAS: u32 = 64;
 //? Feet sit at this canvas pixel; x is the body's centre line.
 const ORIGIN: Vec2 = Vec2::new(32.0, 52.0);
@@ -135,9 +173,80 @@ pub struct Look {
     //? Parrying or striking with one hand on the rope.
     pub guard: bool,
     pub slash: bool,
+    //? The Listener: the same figure, not her.
+    pub ashen: bool,
+    //? Their rod going up for a blow (0 to 1), and how far it has come down again.
+    pub tell: Option<(f32, f32)>,
+    pub reels: bool,
+    pub kneels: bool,
+    //? Heat of their outline, 0 to 1, and a white flash.
+    pub heat: f32,
+    pub flash: f32,
+    pub glints: bool,
 }
 
 impl Look {
+    pub fn from_listener(e: &crate::enemy::Enemy) -> Self {
+        use crate::enemy::EnemyState as E;
+        let duel = e.duel.unwrap_or_default();
+        let raised = match e.state {
+            E::MeleeWindup { timer } => {
+                let gone = e.windup_total.saturating_sub(timer);
+                Some(((f32::from(gone) / 12.0).min(1.0), e.dip()))
+            }
+            _ => None,
+        };
+        let walks = e.entity.velocity.x.abs() > 8.0;
+        let caught = duel.caught < 9;
+        let (state, move_t) = match e.state {
+            E::Attacking => (
+                PlayerState::AttackHorizontal,
+                0.30 + 0.07 * f32::from(4 - e.out.min(4)),
+            ),
+            E::Cooldown { .. } if duel.slip > 0 => (PlayerState::Dash, 0.5),
+            _ if caught && raised.is_none() => (PlayerState::Parry, 0.2),
+            _ if walks => (PlayerState::Run, 0.0),
+            _ => (PlayerState::Idle, 0.0),
+        };
+        Self {
+            pos: e.entity.position + Vec2::new(0.0, 4.0),
+            facing_right: e.entity.facing_right,
+            velocity: e.entity.velocity,
+            grounded: true,
+            state,
+            move_t,
+            move_active: caught,
+            grapple_target: None,
+            hook_age: 0,
+            dead: false,
+            hook: false,
+            cape: true,
+            guard: false,
+            slash: false,
+            ashen: true,
+            tell: raised,
+            reels: e.is_staggered(),
+            kneels: e.is_kneeling(),
+            heat: match (raised, e.glints()) {
+                (Some(_), true) => 1.0,
+                (Some(_), false) => 0.25,
+                _ => 0.0,
+            },
+            flash: match e.state {
+                E::Staggered { timer } => {
+                    let t = 1.0 - f32::from(timer) / f32::from(e.stagger_total.max(1));
+                    (1.0 - t / 0.1).max(0.0)
+                }
+                _ => 0.0,
+            },
+            glints: e.glints(),
+        }
+    }
+
+    fn ring(&self) -> [f32; 3] {
+        if self.ashen { BRASS_RING } else { RING }
+    }
+
     pub fn from_player(player: &Player, pos: Vec2) -> Self {
         let combat = &player.entity.combat;
         let move_t = combat
@@ -170,6 +279,13 @@ impl Look {
                             | crate::combat::moves::MoveId::AttackUp
                     )
                 ),
+            ashen: false,
+            tell: None,
+            reels: false,
+            kneels: false,
+            heat: 0.0,
+            flash: 0.0,
+            glints: false,
         }
     }
 }
@@ -291,7 +407,7 @@ impl Tuner {
                         ctx,
                         old,
                         look.facing_right,
-                        |_| [RING[0], RING[1], RING[2], a],
+                        |_| [look.ring()[0], look.ring()[1], look.ring()[2], a],
                         true,
                     );
                 }
@@ -300,7 +416,17 @@ impl Tuner {
                 ctx,
                 look.pos,
                 look.facing_right,
-                |c| linear(c, alpha),
+                |c| {
+                    if !look.ashen {
+                        return linear(c, alpha);
+                    }
+                    let c = if c == OUTLINE {
+                        mix(OUTLINE, rgb(255, 150, 60), look.heat)
+                    } else {
+                        ashen(c)
+                    };
+                    linear(mix(c, rgb(255, 250, 235), look.flash), alpha)
+                },
                 false,
             );
         }
@@ -578,6 +704,43 @@ impl Tuner {
                 bob: 0.0,
             },
         };
+        //? The Listener's blow going up behind the head, and starting down too soon.
+        if let Some((up, dip)) = look.tell {
+            let up = ease(up);
+            pose.front_arm = (0.15 - 2.95 * up + 1.7 * dip, 0.45 - 0.3 * up);
+            pose.back_arm = (-0.1 + 1.1 * up - 0.6 * dip, 0.5);
+            pose.rod = -0.6 * (1.0 - up);
+            pose.lean = 0.06 - 0.20 * up + 0.34 * dip;
+            pose.crouch = 0.5 + 1.0 * up + 1.4 * dip;
+            if matches!(look.state, S::Idle) {
+                pose.front_leg = (0.5, 0.35);
+                pose.back_leg = (-0.45, 0.3);
+            }
+        }
+        if look.reels {
+            pose = Pose {
+                lean: -0.34,
+                crouch: 1.6,
+                bob: 0.0,
+                front_arm: (-0.7 + (time * 6.0).sin() * 0.08, 0.2),
+                back_arm: (0.9, 0.3),
+                front_leg: (0.65, 0.3),
+                back_leg: (-0.1, 0.9),
+                rod: 0.5,
+            };
+        }
+        if look.kneels {
+            pose = Pose {
+                lean: 0.42 + (time * 2.0).sin() * 0.02,
+                crouch: 5.2,
+                bob: 0.0,
+                front_arm: (0.7, 0.3),
+                back_arm: (0.3, 0.5),
+                front_leg: (1.45, 1.45),
+                back_leg: (-0.2, 1.3),
+                rod: 0.4,
+            };
+        }
         //? Skid: lean back against the slide, front foot planted.
         if self.skid > 0.0 && matches!(look.state, S::Run | S::Idle) {
             pose = Pose {
@@ -886,6 +1049,29 @@ impl Tuner {
             )
         };
         let tip = to_world(rod_tip);
+        let ring = look.ring();
+        //? The real blow, and only that, shows at the fork.
+        if look.glints {
+            let g = tip.round();
+            for (o, s) in [
+                (Vec2::new(-8.0, -1.0), Vec2::new(17.0, 3.0)),
+                (Vec2::new(-1.0, -8.0), Vec2::new(3.0, 17.0)),
+            ] {
+                ctx.draw_rect_layer(RenderLayer::World, g + o, s, [0.01, 0.005, 0.01, 1.0]);
+            }
+            for (o, s) in [
+                (Vec2::new(-7.0, 0.0), Vec2::new(15.0, 1.0)),
+                (Vec2::new(0.0, -7.0), Vec2::new(1.0, 15.0)),
+                (Vec2::splat(-1.0), Vec2::splat(3.0)),
+            ] {
+                ctx.draw_rect_additive_layer(
+                    RenderLayer::Effects,
+                    g + o,
+                    s,
+                    [1.0, 0.88, 0.6, 0.95],
+                );
+            }
+        }
 
         //? Swing smear: fill the sector the rod swept over recent frames, brightest at the edge.
         let mut painted = std::collections::HashSet::new();
@@ -921,7 +1107,7 @@ impl Tuner {
                         RenderLayer::Effects,
                         Vec2::new(key.0 as f32, key.1 as f32),
                         Vec2::ONE,
-                        [RING[0], RING[1], RING[2], a],
+                        [ring[0], ring[1], ring[2], a],
                     );
                 }
                 r += 1.0;
@@ -935,13 +1121,13 @@ impl Tuner {
                 RenderLayer::Effects,
                 Vec2::new(tip.x.round() - 1.0, tip.y.round() - 1.0),
                 Vec2::splat(3.0),
-                [RING[0], RING[1], RING[2], hum],
+                [ring[0], ring[1], ring[2], hum],
             );
             ctx.draw_rect_additive_layer(
                 RenderLayer::Effects,
                 Vec2::new(tip.x.round(), tip.y.round()),
                 Vec2::ONE,
-                [RING[0], RING[1], RING[2], hum + 0.3],
+                [ring[0], ring[1], ring[2], hum + 0.3],
             );
         }
 
@@ -971,7 +1157,7 @@ impl Tuner {
                         RenderLayer::Effects,
                         Vec2::new(p.x.round(), p.y.round()),
                         Vec2::ONE,
-                        [RING[0], RING[1], RING[2], a],
+                        [ring[0], ring[1], ring[2], a],
                     );
                 }
             }
@@ -1191,6 +1377,13 @@ mod tests {
             cape: true,
             guard: false,
             slash: false,
+            ashen: false,
+            tell: None,
+            reels: false,
+            kneels: false,
+            heat: 0.0,
+            flash: 0.0,
+            glints: false,
         }
     }
 

@@ -9,6 +9,7 @@ use crate::beat::Beat;
 use crate::combat::fsm::{self, CombatPhase};
 use crate::combat::moves::{MoveDatabase, MoveId};
 use crate::config::{self, *};
+use crate::duel::Duel;
 use crate::entity::{self, Entity};
 use crate::input::JourneyAction;
 use crate::projectile;
@@ -32,7 +33,7 @@ pub enum EnemyType {
     Grunt,
     Sniper,
     Ronin,
-    //? Strike Note's basic enemy (CAST.md): approaches, strikes on the beat.
+    //? Strike A Note's basic enemy (CAST.md): approaches, strikes on the beat.
     Ringer,
     //? One per floor (CAST.md): phrases of three strikes; answer a whole phrase to crack its bell.
     Warden,
@@ -46,6 +47,8 @@ pub enum EnemyType {
     //? A lit furnace on its back (CAST.md): a sheet of fire along the floor that no parry
     //? answers. Too hot to strike until a blow from above has slammed its lid.
     Stoker,
+    //? Breaks moulds with a rammer (duel.rs): its blow checks itself on the way down.
+    Moulder,
 }
 
 //? How long a blow on the helm stuns. She is back down on it after 36.
@@ -122,6 +125,14 @@ impl EnemyConfig {
                 stagger_ticks: STOKER_STAGGER_TICKS,
                 aim_ticks: 0,
                 accent_color: [1.0, 0.6, 0.25, 0.9],
+            },
+            EnemyType::Moulder => Self {
+                patrol_speed: ENEMY_PATROL_SPEED,
+                aggro_range: RINGER_AGGRO,
+                melee_range: RINGER_REACH,
+                stagger_ticks: ENEMY_STAGGER_TICKS,
+                aim_ticks: 0,
+                accent_color: [0.75, 0.70, 0.6, 0.9],
             },
             EnemyType::Bearer => Self {
                 patrol_speed: ENEMY_PATROL_SPEED,
@@ -303,7 +314,7 @@ pub struct Throw {
 
 //? The first 16th note at least `lead` ticks from now. Blows stay in time with the floor's
 //? music without anyone waiting for it.
-fn next_hit_tick(beat: &Beat, lead: u64) -> u64 {
+pub(crate) fn next_hit_tick(beat: &Beat, lead: u64) -> u64 {
     let step = beat.ticks_per_step() as u64;
     (beat.tick() + lead).div_ceil(step) * step
 }
@@ -361,9 +372,22 @@ pub struct Enemy {
     pub phrase_left: u8,
     pub phrase_parried: u8,
     pub cracks: u8,
-    last_hit_tick: u64,
+    pub(crate) last_hit_tick: u64,
     //? Attacks started so far, for varying them.
-    attacks: usize,
+    pub(crate) attacks: usize,
+    //? False drops before the blow under way (duel.rs), and ticks left of a blow.
+    pub(crate) feints: u8,
+    pub(crate) out: u16,
+    //? Moulder (duel.rs): still in its mould; it burst this tick; ticks until it has its feet
+    //? again; how often it can still be drawn; when it last was; she has just raised a parry.
+    pub mould: bool,
+    pub burst: bool,
+    pub emerging: u16,
+    pub(crate) baits: u8,
+    pub(crate) checked: u64,
+    pub sees_parry: bool,
+    //? Floor 5's Warden: the state of the duel.
+    pub duel: Option<Duel>,
     //? Warden: its bell rang this tick (the tell before a phrase).
     pub rang_this_tick: bool,
     //? Patrol: ticks left to stand at the end of a walk.
@@ -435,6 +459,15 @@ impl Enemy {
             cracks: 0,
             last_hit_tick: 0,
             attacks: 0,
+            feints: 0,
+            out: 0,
+            mould: enemy_type == EnemyType::Moulder,
+            burst: false,
+            emerging: 0,
+            baits: 0,
+            checked: u64::MAX,
+            sees_parry: false,
+            duel: None,
             rang_this_tick: false,
             patrol_wait: 0,
             stagger_total: 1,
@@ -579,6 +612,15 @@ impl Enemy {
         }
         if self.wade.is_some() {
             self.update_wader(dt, player_pos);
+            return None;
+        }
+        if self.duel.is_some() || self.enemy_type == EnemyType::Moulder {
+            if self.duel.is_some() {
+                self.update_listener(player_pos);
+            } else {
+                self.update_moulder(player_pos, walls);
+            }
+            entity::fixed_update_physics(&mut self.entity, platforms, dt, gravity, max_fall_speed);
             return None;
         }
         let shoot_event = if self.enemy_type == EnemyType::Ringer {
@@ -1525,7 +1567,7 @@ impl Enemy {
     }
 
     //? Reeling from a parry, then back into the fight.
-    fn reel(&mut self, timer: u16) {
+    pub(crate) fn reel(&mut self, timer: u16) {
         self.entity.velocity.x *= 0.9;
         self.keep_on_platform();
         self.state = if timer <= 1 {
@@ -1650,7 +1692,7 @@ impl Enemy {
 
     //? Walk up and down its stretch: within PATROL_RANGE of where it started, never off its
     //? platform or into a wall, standing a moment at each end.
-    fn patrol(&mut self) {
+    pub(crate) fn patrol(&mut self) {
         let direction = match self.state {
             EnemyState::Patrol { direction } => direction,
             _ => {
@@ -1692,6 +1734,13 @@ impl Enemy {
     pub fn on_parried(&mut self) -> Parried {
         self.answered = true;
         self.rung_for = 0;
+        if self.duel.is_some() {
+            return self.met_blow();
+        }
+        if self.enemy_type == EnemyType::Moulder && self.mould {
+            self.break_mould();
+            return Parried::InPhrase;
+        }
         if !matches!(self.enemy_type, EnemyType::Warden | EnemyType::Bearer) {
             self.enter_stagger();
             return Parried::Staggered;
@@ -1720,6 +1769,11 @@ impl Enemy {
     pub fn can_be_struck(&self) -> bool {
         if self.wade.is_some() {
             return false;
+        }
+        if self.enemy_type == EnemyType::Moulder {
+            //* Out of its mould it is too quick, but for a moment after its own blow.
+            let spent = matches!(self.state, EnemyState::Cooldown { .. }) && self.emerging == 0;
+            return !self.mould && (self.is_staggered() || spent);
         }
         !matches!(
             self.enemy_type,
@@ -1758,6 +1812,7 @@ impl Enemy {
                 | EnemyType::Caster
                 | EnemyType::Bearer
                 | EnemyType::Stoker
+                | EnemyType::Moulder
                 | EnemyType::Rigger
                 | EnemyType::Warden
         )
@@ -1766,8 +1821,10 @@ impl Enemy {
     //? How wide the drawn body is, for what she cannot walk through.
     pub fn body_width(&self) -> f32 {
         match self.enemy_type {
+            EnemyType::Warden if self.duel.is_some() => 20.0,
             EnemyType::Warden => 28.0,
             EnemyType::Bearer | EnemyType::Stoker => 24.0,
+            EnemyType::Moulder if self.mould => 30.0,
             _ => 20.0,
         }
     }
@@ -1803,7 +1860,7 @@ impl Enemy {
     }
 
     //? The note the blow now starting rings if it is parried.
-    fn note(&self) -> u8 {
+    pub(crate) fn note(&self) -> u8 {
         let place = usize::from(self.phrase.saturating_sub(self.phrase_left));
         match self.enemy_type {
             EnemyType::Warden if self.phrase == HALL_PHRASE => HALL_NOTES[place.min(3)],
@@ -1816,7 +1873,7 @@ impl Enemy {
     }
 
     //? Stop at the edges of the platform the enemy stands on.
-    fn keep_on_platform(&mut self) {
+    pub(crate) fn keep_on_platform(&mut self) {
         if let Some(platform) = self.spawn_platform {
             let half = ENEMY_WIDTH / 2.0;
             let x = self.entity.position.x;
@@ -2026,6 +2083,12 @@ impl Enemy {
     //? A Warden's helm only rings.
     pub fn ring_helm(&mut self) {
         self.rung_for = 0;
+        if self.enemy_type == EnemyType::Moulder && (self.mould || self.emerging > 0) {
+            if self.mould {
+                self.break_mould();
+            }
+            return;
+        }
         //* The furnace's lid slams and the fire chokes: the only way to open a Stoker.
         let ticks = if self.enemy_type == EnemyType::Stoker {
             STOKER_STAGGER_TICKS

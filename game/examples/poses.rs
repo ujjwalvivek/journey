@@ -28,12 +28,15 @@ fn main() -> std::io::Result<()> {
         EnemyType::Bearer,
         EnemyType::Rigger,
         EnemyType::Stoker,
+        EnemyType::Moulder,
+        EnemyType::Moulder,
     ];
     let (w, h) = (CELL * poses.len() * ZOOM, CELL * kinds.len() * ZOOM);
     let mut out = format!("P6 {w} {h} 255\n").into_bytes();
     let sheet: Vec<Vec<_>> = kinds
         .iter()
-        .map(|&kind| {
+        .enumerate()
+        .map(|(n, &kind)| {
             let draw = |&(state, windup_t, attack_t, walking): &(EnemyState, f32, f32, bool)| {
                 let look = Look {
                     pos: engine::Vec2::ZERO,
@@ -51,6 +54,9 @@ fn main() -> std::io::Result<()> {
                     speed: 0.0,
                     cracks: 0,
                     stagger_t: 0.5,
+                    dip: 0.0,
+                    glints: windup_t > 0.9,
+                    mould: n < 6,
                 };
                 picture(&look, 0.35)
             };

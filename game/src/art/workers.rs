@@ -1033,3 +1033,276 @@ pub(super) fn stoker(c: &mut Canvas, look: &Look, time: f32) -> Vec2 {
     disc(c, hand, 2.2, HIDE_DARK);
     mouth + across * 3.4
 }
+
+//? The Moulder. Packed in the loam mould of a bell from its knees to the top of its head,
+//? iron hoops round it, only arms and legs coming out, and what it is full of showing at
+//? the eyes and in every crack. Out of it, `burnt` below. Returns the rammer's iron.
+pub(super) fn moulder(c: &mut Canvas, look: &Look, time: f32) -> Vec2 {
+    if !look.mould {
+        return burnt(c, look, time);
+    }
+    const LOAM: Rgb = rgb(112, 92, 76);
+    const LOAM_HI: Rgb = rgb(158, 134, 110);
+    const LOAM_DARK: Rgb = rgb(66, 53, 46);
+    let breath = (time * 1.6).sin() * 0.5;
+    //? `iron`: the rammer from straight down, forward positive. `grip`: how far out.
+    let (mut lean, mut crouch, mut iron, mut grip) = (0.06, breath, 0.55, 9.0);
+    let mut legs = ((0.30, 0.2), (-0.34, 0.2));
+    let mut fire = 0.35 + 0.08 * breath;
+    match look.state {
+        EnemyState::Patrol { .. } | EnemyState::Approach if look.walking => {
+            let phase = time * 5.2;
+            legs = stride(phase);
+            crouch = phase.sin().abs() * 1.8;
+            lean = 0.08 + phase.cos() * 0.05;
+        }
+        EnemyState::MeleeWindup { .. } => {
+            let t = ease((look.windup_t / 0.45).min(1.0));
+            let shake = (time * 55.0).sin() * 0.03 * (1.0 - look.dip);
+            iron = 0.55 + 3.05 * t - 1.70 * look.dip + shake;
+            grip = 9.0 + 5.0 * t;
+            lean = 0.06 - 0.20 * t + 0.34 * look.dip;
+            crouch = 0.5 + 2.6 * look.dip;
+            legs = ((0.50, 0.3), (-0.46, 0.25));
+            fire = if look.glints { 1.0 } else { 0.45 + 0.2 * t };
+        }
+        EnemyState::Attacking => {
+            (lean, crouch, iron, grip) = (0.34, 3.4, 1.08, 15.0);
+            legs = ((0.66, 0.6), (-0.55, 0.2));
+            fire = 1.0;
+        }
+        EnemyState::Cooldown { .. } => {
+            (lean, crouch, iron, grip) = (0.36, 3.0 + breath * 1.5, 0.88, 14.0);
+            legs = ((0.60, 0.6), (-0.45, 0.3));
+        }
+        _ => {}
+    }
+    let foot = ORIGIN;
+    let hip = foot + Vec2::new(0.0, -13.0 + crouch);
+    let up = rotate(Vec2::new(0.0, -1.0), lean);
+    let across = rotate(Vec2::new(1.0, 0.0), lean);
+    let at = |x: f32, y: f32| hip + across * x + up * y;
+    leg(c, hip + Vec2::new(-6.0, 0.0), legs.1, 6.6, 5.6, 0.7);
+
+    let way = angle_vec(iron);
+    let near = at(10.0, 21.0);
+    let hands = near + way * grip;
+    let far_hand = hands - way * 7.0;
+    line(c, at(-4.0, 22.0), far_hand, 5.0, SKIN_DARK);
+
+    //? The mould: a bell's outline, thick as a wall.
+    const SIDE: [(f32, f32); 8] = [
+        (17.5, -4.0),
+        (17.0, 3.0),
+        (15.0, 12.0),
+        (14.0, 22.0),
+        (12.5, 30.0),
+        (9.5, 36.0),
+        (5.0, 39.5),
+        (0.0, 41.0),
+    ];
+    let mut shell: Vec<Vec2> = SIDE.iter().map(|(x, y)| at(*x, *y)).collect();
+    shell.extend(SIDE.iter().rev().skip(1).map(|(x, y)| at(-x, *y)));
+    fill_polygon(c, &shell, LOAM);
+    let mut dark: Vec<Vec2> = SIDE.iter().map(|(x, y)| at(-x, *y)).collect();
+    dark.extend(SIDE.iter().rev().map(|(x, y)| at(-x * 0.52, *y)));
+    fill_polygon(c, &dark, LOAM_DARK);
+    let mut lit: Vec<Vec2> = SIDE[..6].iter().map(|(x, y)| at(*x - 1.0, *y)).collect();
+    lit.extend(SIDE[..6].iter().rev().map(|(x, y)| at(*x - 4.5, *y)));
+    fill_polygon(c, &lit, LOAM_HI);
+    //* The ragged foot of it, and the hoops that hold it.
+    for (x, y) in [(-12.0, -5.5), (-4.0, -6.5), (5.0, -5.5), (13.0, -6.5)] {
+        disc(
+            c,
+            at(x, y + 2.0),
+            2.8,
+            if x < 0.0 { LOAM_DARK } else { LOAM },
+        );
+    }
+    for (y, half) in [(2.0, 17.6), (17.0, 15.0), (31.0, 12.4)] {
+        line(c, at(-half, y), at(half, y), 2.6, IRON);
+        line(c, at(-half * 0.2, y + 0.8), at(half, y + 0.8), 1.0, IRON_HI);
+    }
+    //? What it is full of.
+    let glow = mix(rgb(150, 44, 18), HOT, fire);
+    for crack in [
+        [(-9.0, 27.0), (-5.0, 22.0), (-8.0, 19.0)],
+        [(3.0, 14.0), (6.0, 9.0), (3.0, 4.0)],
+        [(-4.0, 13.0), (-8.0, 8.0), (-6.0, 4.0)],
+        [(8.0, 28.0), (10.0, 23.0), (7.0, 19.5)],
+    ] {
+        for w in crack.windows(2) {
+            let (a, b) = (at(w[0].0, w[0].1), at(w[1].0, w[1].1));
+            line(c, a, b, 2.4, SLIT);
+            line(c, a, b, 1.0, glow);
+        }
+    }
+    line(c, at(1.0, 26.0), at(11.5, 26.0), 3.6, SLIT);
+    line(c, at(4.0, 26.0), at(6.0, 26.0), 1.8, glow);
+    line(c, at(8.6, 26.0), at(10.4, 26.0), 1.8, glow);
+    leg(c, hip + Vec2::new(6.0, 0.0), legs.0, 6.6, 5.6, 1.0);
+
+    //? A rammer to match: a pole like a post, a foot like an anvil, hot along its edge.
+    let end = hands + way * 13.0;
+    line(c, hands - way * 14.0, end, 2.8, HANDLE);
+    let side = Vec2::new(way.y, -way.x);
+    line(c, end - way * 3.0, end, 5.0, BRONZE_DARK);
+    let block = [
+        end + side * 9.0,
+        end + side * 9.0 + way * 6.0,
+        end - side * 9.0 + way * 6.0,
+        end - side * 9.0,
+    ];
+    fill_polygon(c, &block, IRON);
+    line(c, block[0], block[3], 1.4, IRON_HI);
+    line(
+        c,
+        block[1],
+        block[2],
+        1.8,
+        mix(IRON, HOT, (fire - 0.3).max(0.0)),
+    );
+    line(c, near, hands, 5.4, SKIN);
+    line(c, hands - way * 4.5, hands - way * 1.5, 6.0, WRAP);
+    disc(c, hands, 3.0, SKIN);
+    disc(c, far_hand, 2.8, SKIN_DARK);
+    end + way * 3.0
+}
+
+//? What was in the mould: lean, burnt black, the heat still running in it, bandages
+//? streaming off, a piece of the mould left on one shoulder. Low to the ground, the rammer
+//? broken short in one fist.
+fn burnt(c: &mut Canvas, look: &Look, time: f32) -> Vec2 {
+    const CHAR: Rgb = rgb(58, 38, 40);
+    const CHAR_HI: Rgb = rgb(104, 68, 62);
+    const CHAR_DARK: Rgb = rgb(34, 24, 28);
+    let breath = (time * 6.0).sin() * 0.5;
+    let (mut lean, mut crouch, mut iron, mut grip) = (0.50, 3.0 + breath, -0.7, 8.0);
+    let mut legs = ((0.75, 0.9), (-0.45, 0.5));
+    let mut fire = 0.55;
+    let mut blown = 0.35;
+    match look.state {
+        EnemyState::Approach | EnemyState::Patrol { .. } if look.walking => {
+            let phase = time * 15.0;
+            legs = (
+                (0.95 * phase.sin(), 0.4 + 1.1 * (-phase.cos()).max(0.0)),
+                (-0.95 * phase.sin(), 0.4 + 1.1 * phase.cos().max(0.0)),
+            );
+            (lean, crouch, iron, blown) = (0.72, 2.5, -1.2, 1.0);
+        }
+        EnemyState::MeleeWindup { .. } => {
+            let t = ease((look.windup_t / 0.5).min(1.0));
+            iron = -0.7 - 2.1 * t + 1.6 * look.dip;
+            grip = 8.0 + 3.0 * t;
+            lean = 0.50 - 0.34 * t + 0.4 * look.dip;
+            crouch = 3.0 + 1.5 * look.dip;
+            fire = if look.glints { 1.0 } else { 0.6 };
+        }
+        EnemyState::Attacking => {
+            (lean, crouch, iron, grip) = (0.80, 4.0, 1.25, 12.0);
+            legs = ((1.0, 0.8), (-0.8, 0.2));
+            (fire, blown) = (1.0, 1.0);
+        }
+        //* Landing out of the burst, and out of every blow.
+        EnemyState::Cooldown { .. } => {
+            (lean, crouch, iron) = (0.62, 6.0 + breath, 0.3);
+            legs = ((0.95, 1.6), (-0.3, 1.2));
+        }
+        EnemyState::Staggered { .. } => {
+            (lean, crouch, iron) = (-0.42, 2.0, -1.8 + (time * 6.0).sin() * 0.12);
+            legs = ((0.75, 0.4), (-0.05, 0.9));
+            fire = 0.35;
+        }
+        EnemyState::Dead => {
+            (lean, crouch, iron, fire) = (0.95, 8.0, 1.3, 0.1);
+            legs = ((1.2, 2.0), (0.8, 1.8));
+        }
+        _ => {}
+    }
+    let hip = ORIGIN + Vec2::new(-2.0, -14.0 + crouch);
+    let up = rotate(Vec2::new(0.0, -1.0), lean);
+    let across = rotate(Vec2::new(1.0, 0.0), lean);
+    let shoulder = hip + up * 13.0;
+    let glow = mix(rgb(150, 40, 18), HOT, fire);
+    let limb = |c: &mut Canvas, root: Vec2, (a, b): Leg, col: Rgb| {
+        let knee = root + angle_vec(a) * 7.0;
+        let foot = knee + angle_vec(a - b) * 7.6;
+        line(c, root, knee, 3.2, col);
+        line(c, knee, foot, 2.4, col);
+        line(c, foot, foot + Vec2::new(2.4, 0.0), 1.8, CHAR_DARK);
+        line(c, knee, knee.lerp(foot, 0.5), 0.8, glow);
+    };
+    limb(c, hip - Vec2::new(1.0, 0.0), legs.1, CHAR_DARK);
+    //? Bandages, loose, going back from its neck and its wrist.
+    for (k, long) in [(0.0f32, 15.0f32), (1.7, 11.0)] {
+        let mut p = shoulder - across * 1.5 + up * (1.0 - k);
+        for i in 0..(long as i32) {
+            let wave = (time * 11.0 + k * 3.0 + i as f32 * 0.6).sin() * 0.5;
+            let next = p + Vec2::new(-0.35 - 0.75 * blown, 0.75 - 0.6 * blown + wave);
+            line(c, p, next, 1.6, if i % 5 < 3 { WRAP } else { WRAP_DARK });
+            p = next;
+        }
+    }
+    let back = shoulder - across * 1.0;
+    line(c, back, back + angle_vec(lean + 0.5) * 11.0, 2.4, CHAR_DARK);
+
+    //? Ribs you could count, lit from within.
+    let torso = [
+        shoulder - across * 3.8,
+        shoulder + across * 3.8,
+        hip + across * 2.2,
+        hip - across * 2.4,
+    ];
+    fill_polygon(c, &torso, CHAR);
+    line(c, torso[1], torso[2], 1.2, CHAR_HI);
+    for k in 0..3 {
+        let y = 3.5 + 3.0 * k as f32;
+        let (a, b) = (shoulder - up * y, shoulder - up * (y + 1.0) + across * 2.8);
+        line(c, a, b, 0.9, glow);
+    }
+    limb(c, hip + Vec2::new(1.0, 0.0), legs.0, CHAR);
+    //* A slab of the mould it did not shake off, one hoop still round it.
+    let slab = [
+        shoulder - across * 6.4 + up * 2.6,
+        shoulder + across * 0.8 + up * 3.8,
+        shoulder + across * 1.4 - up * 2.6,
+        shoulder - across * 6.0 - up * 4.4,
+    ];
+    fill_polygon(c, &slab, rgb(112, 92, 76));
+    line(c, slab[0], slab[1], 1.2, rgb(158, 134, 110));
+    line(
+        c,
+        slab[3].lerp(slab[0], 0.4),
+        slab[2].lerp(slab[1], 0.4),
+        1.4,
+        IRON,
+    );
+
+    let head = shoulder + across * 2.2 + up * 4.2;
+    disc(c, head, 3.3, CHAR);
+    line(
+        c,
+        head - across * 2.4 + up * 2.0,
+        head + across * 1.4 + up * 2.8,
+        1.4,
+        CHAR_HI,
+    );
+    line(c, head + across * 1.0, head + across * 3.2, 1.6, glow);
+
+    let way = angle_vec(iron);
+    let hand = shoulder + across * 1.5 + way * grip;
+    line(c, shoulder + across * 1.5, hand, 2.8, CHAR_HI);
+    let end = hand + way * 8.0;
+    line(c, hand - way * 4.0, end, 1.8, HANDLE);
+    let side = Vec2::new(way.y, -way.x);
+    let block = [
+        end + side * 5.4,
+        end + side * 5.4 + way * 4.0,
+        end - side * 5.4 + way * 4.0,
+        end - side * 5.4,
+    ];
+    fill_polygon(c, &block, IRON);
+    line(c, block[1], block[2], 1.6, glow);
+    disc(c, hand, 1.8, CHAR);
+    end + way * 2.0
+}

@@ -385,7 +385,65 @@ static FURNACES: Piece = Piece {
     drone: [(29, 1.0), (36, 0.5), (41, 0.45)],
 };
 
-static PIECES: [&Piece; 4] = [&TOWER, &HALL, &SHAFTS, &FURNACES];
+//? Floor 5, the casting floor: G minor, and mostly rests. Two notes and a silence; the drums
+//? fall where nobody expects them, as the blows here do. Its peal is one bell, then the same
+//? bell again a little flat of where it should be.
+static CASTING: Piece = Piece {
+    bpm: 100,
+    bells: [
+        (55, false),
+        (58, true),
+        (60, false),
+        (62, false),
+        (65, true),
+        (67, false),
+        (70, true),
+        (72, false),
+    ],
+    bars: [43, 45, 46, 48, 50, 51, 53, 55, 57, 58, 60, 62, 63, 65, 67],
+    chords: [
+        (43, 0), //* G minor
+        (43, 0), //* G minor
+        (39, 5), //* E flat
+        (39, 5), //* E flat
+        (36, 3), //* C minor
+        (36, 3), //* C minor
+        (38, 4), //* D minor
+        (43, 0), //* G minor
+    ],
+    tune: [
+        &[
+            (0, 11, true),
+            (20, 12, false),
+            (24, 11, true),
+            (48, 9, true),
+            (72, 10, false),
+            (76, 9, true),
+            (104, 7, true),
+        ],
+        &[
+            (4, 14, true),
+            (28, 12, true),
+            (52, 11, false),
+            (56, 9, true),
+            (84, 10, false),
+            (92, 8, false),
+            (100, 7, true),
+        ],
+    ],
+    under: [
+        &[(0, 0), (32, 2), (64, 4), (96, 6)],
+        &[(0, 0), (32, 2), (64, 4), (96, 6), (112, 0)],
+    ],
+    spread: [0, 7, 2, 9, 4, 11, 7, 2],
+    low: [[0, 5, 7, 13], [2, 6, 11, 14]],
+    high: [[3, 9, 10, 15], [1, 5, 8, 13]],
+    peal: &[(0, 5), (14, 5), (20, 3), (34, 4), (48, 2), (58, 2)],
+    toll: 43,
+    drone: [(31, 1.0), (38, 0.40), (43, 0.45)],
+};
+
+static PIECES: [&Piece; 5] = [&TOWER, &HALL, &SHAFTS, &FURNACES, &CASTING];
 
 //? The music of a floor; test rooms and anything past the last floor with music get floor 1's.
 pub fn piece(floor: Option<usize>) -> &'static Piece {

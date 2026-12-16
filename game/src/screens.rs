@@ -19,7 +19,7 @@ use crate::input::JourneyAction;
 use engine::{Context, Key, MouseBinding, RenderLayer, Vec2};
 use std::cell::Cell;
 
-const TITLE: &str = "STRIKE NOTE";
+const TITLE: &str = "STRIKE A NOTE";
 const PLATE_H: f32 = 15.0;
 const PLATE_GAP: f32 = 6.0;
 const PLATE_PAD: f32 = 10.0;
@@ -181,6 +181,7 @@ pub struct Menus {
     pub title_style: TitleStyle,
     //? The bell title turns toward the chosen word: where it is now, and when it was last drawn.
     spin: Cell<f32>,
+    logo: crate::art::logo::Logo,
     last_draw: Cell<f32>,
     //? The stick as a menu control: the way it is pushed, and seconds until it repeats.
     stick: (i32, i32),
@@ -199,6 +200,7 @@ impl Menus {
             gamepad: false,
             title_style: TitleStyle::Bell,
             spin: Cell::new(0.0),
+            logo: crate::art::logo::Logo::new(),
             last_draw: Cell::new(0.0),
             stick: (0, 0),
             stick_repeat: 0.0,
@@ -705,14 +707,12 @@ impl Menus {
                 Font::height(scale) + 24.0,
                 alpha,
             );
-            let w = Font::width(TITLE, scale);
-            font.draw(
+            self.logo.draw(
                 ctx,
-                TITLE,
-                camera + Vec2::new(((size.x - w) / 2.0).round(), y),
-                scale,
-                TITLE_COLOUR,
-                alpha,
+                camera + Vec2::new((size.x / 2.0).round(), y + Font::height(scale) / 2.0 - 4.0),
+                (time, alpha),
+                |_| 0.0,
+                |_| 0.66,
             );
         }
 
@@ -959,9 +959,16 @@ impl Menus {
             font.draw_stretched(ctx, &s, camera + at, sc, face, a);
         };
 
-        for (ch, at, phi) in Self::bell_glyphs(TITLE, 0.0, 3.0, BELL_TITLE_Y) {
-            letter(ctx, ch, at, phi, 3.0, 1.15);
-        }
+        //? The name, cast round the waist.
+        let r = bell_half_width(BELL_TITLE_Y);
+        let front = bell_ring_y(BELL_TITLE_Y, 0.0);
+        self.logo.draw(
+            ctx,
+            camera + Vec2::new(BELL_CX, front - 3.0),
+            (time, alpha),
+            |dx| bell_ring_y(BELL_TITLE_Y, dx / r) - front,
+            |dx| (bell_lit(dx / r, front) * 1.2).max(0.46),
+        );
         let items = self.items(Screen::Title);
         for (i, &item) in items.iter().enumerate() {
             let theta = (i as f32 - spin) * BELL_STEP;

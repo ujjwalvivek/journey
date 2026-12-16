@@ -1,10 +1,12 @@
 //? Art drawn in code: no sprite sheets (ADR D-006).
 pub mod canvas;
+pub mod casting;
 pub mod font;
 mod furnace;
 mod hall;
 pub mod hammer;
 pub mod hangings;
+pub mod logo;
 pub mod pour;
 pub mod ringer;
 pub mod shaft;

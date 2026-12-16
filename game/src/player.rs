@@ -586,7 +586,7 @@ impl Player {
         }
     }
 
-    fn can_dash(&self) -> bool {
+    pub(crate) fn can_dash(&self) -> bool {
         if self.dash_charge.ready == 0 {
             return false;
         }
@@ -2159,6 +2159,37 @@ mod tests {
         println!("{ways} of 20 heights to strike from");
         //* Not for free: too early or too late and she is in the metal.
         assert!((5..20).contains(&ways), "{ways}");
+    }
+
+    //? Running into a wall and jumping takes her up it, not nowhere.
+    #[test]
+    fn a_jump_pressed_against_a_wall_still_goes_up() {
+        let floor = AABB::new(Vec2::new(0.0, 60.0), Vec2::new(4000.0, 96.0));
+        let wall = AABB::new(Vec2::new(-60.0, -20.0), Vec2::new(64.0, 64.0));
+        let config = PhysicsConfig::default();
+        for grabbable in [false, true] {
+            for wait in 20..40u64 {
+                let walls = if grabbable { vec![wall] } else { vec![] };
+                let mut p = Player::new(Vec2::new(0.0, 0.0));
+                let mut top = 0.0f32;
+                let mut from = 0.0;
+                for tick in 1..wait + 30 {
+                    p.frame_input.move_x = -1.0;
+                    p.frame_input.jump_held = tick >= wait;
+                    p.jump_to_consume = tick == wait;
+                    if tick == wait {
+                        from = p.position().y;
+                        assert!(p.is_grounded() && p.position().x < -20.0);
+                    }
+                    let solids = [floor, wall];
+                    p.fixed_update(1.0 / 60.0, tick, 60, &solids, &[], &walls, &config);
+                    if tick >= wait {
+                        top = top.max(from - p.position().y);
+                    }
+                }
+                assert!(top > 60.0, "{grabbable}, {wait}: only {top} px");
+            }
+        }
     }
 
     #[test]

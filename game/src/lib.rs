@@ -8,8 +8,11 @@ pub mod audio;
 pub mod autoplay;
 pub mod beat;
 mod benchmark;
+#[cfg(feature = "bot")]
+mod bot;
 pub mod combat;
 pub mod config;
+pub mod duel;
 pub mod enemy;
 pub mod entity;
 pub mod foley;
@@ -80,6 +83,7 @@ fn floor_name(level_id: &str) -> Option<&'static str> {
         "Floor2_TuningHall" => Some("THE TUNING HALL"),
         "Floor3_ChainShafts" => Some("THE CHAIN SHAFTS"),
         "Floor4_Furnaces" => Some("THE FURNACES"),
+        "Floor5_CastingFloor" => Some("THE CASTING FLOOR"),
         _ => None,
     }
 }
@@ -284,6 +288,13 @@ pub struct JourneyGame {
     //? How thick the embers are, 0 to 1; it follows her depth slowly.
     ember_depth: f32,
     tuner: art::tuner::Tuner,
+    //? Floor 5's Warden wears the same figure (duel.rs), and fights the last of it in the dark.
+    listener: art::tuner::Tuner,
+    //* She was parrying last tick: only the start of a parry draws a Moulder.
+    was_parrying: bool,
+    hush: f32,
+    //* Light off the last blow that met a blade, going out.
+    spark: f32,
     //? Seconds of play shown, for animated art.
     art_time: f32,
     menu_time: f32,
@@ -343,6 +354,8 @@ pub struct JourneyGame {
     pending_game_audio: Vec<AudioEvent>,
     //? JOURNEY_AT: where she starts instead of the level's spawn (testing only).
     test_start: Option<engine::Vec2>,
+    #[cfg(feature = "bot")]
+    bot: bot::Bot,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -759,6 +772,12 @@ impl JourneyGame {
                     enemy.wade = Some(wader::Wade::new(lo, hi, surface));
                     enemy.entity.position.y = surface - wader::CHEST;
                 }
+                //* The casting floor's has ears.
+                if kind == enemy::EnemyType::Warden
+                    && (level.floor == Some(4) || level.is_test("Test_Listener"))
+                {
+                    enemy.duel = Some(duel::Duel::new());
+                }
                 if kind == enemy::EnemyType::Warden {
                     match level.floor.and_then(|f| met.get(f, i)) {
                         Some(true) => enemy.kneel(),
@@ -1022,6 +1041,98 @@ impl JourneyGame {
         }
         self.pending_game_audio.push(AudioEvent::Turned);
         self.pending_game_audio.push(AudioEvent::ParryNote(note));
+    }
+
+    //? A Moulder sees her raise a parry. Not one thrown at somebody else's blow, or at a drop:
+    //? what she has to answer, she can answer.
+    fn show_flinch(&mut self) {
+        let combat = &self.player.entity.combat;
+        let parrying = combat.current_move == Some(combat::moves::MoveId::Parry);
+        let raised = parrying && !self.was_parrying;
+        self.was_parrying = parrying;
+        let her = self.player.position();
+        if !raised || self.molten.near(her, 70.0) {
+            return;
+        }
+        let near = |e: &Enemy| e.is_alive() && (e.entity.position - her).length() < 90.0;
+        let meant = |e: &Enemy| {
+            let coming = matches!(
+                e.state,
+                enemy::EnemyState::MeleeWindup { .. } | enemy::EnemyState::Attacking
+            );
+            coming && (e.enemy_type != enemy::EnemyType::Moulder || e.glints())
+        };
+        if self.enemies.iter().any(|e| near(e) && meant(e)) {
+            return;
+        }
+        for e in self.enemies.iter_mut().filter(|e| near(e)) {
+            e.sees_parry = true;
+        }
+    }
+
+    //? A mould gone to pieces: loam and sparks, and the crack of it.
+    fn burst_moulds(&mut self, ctx: &mut Context<JourneyAction>, tick_rate: u32) {
+        let mut any = false;
+        for e in self.enemies.iter_mut().filter(|e| e.burst) {
+            e.burst = false;
+            any = true;
+            let long = config::scale_ticks(26, tick_rate);
+            for up in [-12.0, 6.0] {
+                let position = e.entity.position + engine::Vec2::new(0.0, up);
+                self.vfx_bursts.push(VfxBurst {
+                    position,
+                    timer: long,
+                    max_timer: long,
+                });
+                self.molten.splash(position);
+            }
+        }
+        if any {
+            self.pending_game_audio.push(AudioEvent::Hit);
+            self.pending_game_audio.push(AudioEvent::Turned);
+            self.clock.hitstop(6);
+            if self.menus.settings.shake {
+                ctx.trigger_shake(6.0, 0.25);
+            }
+        }
+    }
+
+    //? The dark the Listener fights in: everything but a little round her rod, and more of it
+    //? for a moment whenever bronze meets bronze.
+    fn draw_hush(&self, ctx: &mut Context<JourneyAction>) {
+        if self.hush < 0.02 {
+            return;
+        }
+        const CELL: f32 = 8.0;
+        let cam = engine::Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y);
+        let her = self.player.interp_position(ctx.interpolation_alpha);
+        let reach = 22.0 + 130.0 * self.spark;
+        let at = |n: i32, from: f32| ((from / CELL).floor() + n as f32) * CELL;
+        for j in 0..=(ctx.screen_height / CELL) as i32 + 1 {
+            let y = at(j, cam.y);
+            let mut run: Option<(f32, f32)> = None;
+            let last = (ctx.screen_width / CELL) as i32 + 2;
+            for i in 0..=last {
+                let x = at(i, cam.x);
+                let d = (engine::Vec2::new(x + 4.0, y + 4.0) - her).length();
+                let lit = (1.0 - (d - reach * 0.4).max(0.0) / reach).clamp(0.0, 1.0);
+                //* In steps, so that rows of cells draw as one.
+                let a = ((1.0 - 0.85 * lit) * 8.0).round() / 8.0;
+                let same = run.is_some_and(|(_, was)| was == a);
+                if same && i < last {
+                    continue;
+                }
+                if let Some((from, was)) = run {
+                    ctx.draw_rect_layer(
+                        engine::RenderLayer::World,
+                        engine::Vec2::new(from, y),
+                        engine::Vec2::new(x - from, CELL),
+                        [0.004, 0.004, 0.006, 0.93 * was * self.hush],
+                    );
+                }
+                run = Some((x, a));
+            }
+        }
     }
 
     fn respawn_after_level_edit(&mut self) {
@@ -1323,7 +1434,7 @@ impl GameApp for JourneyGame {
     type Action = JourneyAction;
 
     fn window_title() -> &'static str {
-        "Journey"
+        "Strike A Note"
     }
 
     fn window_icon() -> Option<&'static [u8]> {
@@ -1403,6 +1514,10 @@ impl GameApp for JourneyGame {
             falling_in: false,
             ember_depth: 0.0,
             tuner: art::tuner::Tuner::new(),
+            listener: art::tuner::Tuner::new(),
+            was_parrying: false,
+            hush: 0.0,
+            spark: 0.0,
             art_time: 0.0,
             menu_time: 0.0,
             was_playing: false,
@@ -1459,6 +1574,8 @@ impl GameApp for JourneyGame {
             audio_options_ducked: false,
             pending_game_audio: Vec::new(),
             test_start: None,
+            #[cfg(feature = "bot")]
+            bot: bot::Bot::default(),
         };
         //? JOURNEY_CHECKPOINT=n starts at shrine n as if rung (for testing a floor's later parts).
         #[cfg(not(target_arch = "wasm32"))]
@@ -1519,6 +1636,10 @@ impl GameApp for JourneyGame {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(script) = &mut self.autoplay {
             script.apply(fixed_time.tick, ctx);
+        }
+        #[cfg(feature = "bot")]
+        if self.state == GameState::InGame {
+            bot::step(self, ctx, fixed_time.tick);
         }
         if self.state == GameState::Benchmark {
             self.benchmark.fixed_update(ctx, fixed_time);
@@ -1875,10 +1996,16 @@ impl GameApp for JourneyGame {
         let hurt = self.player.entity.hurtbox();
         let burnt = self.level.burns(&hurt) || self.pours.iter().any(|p| p.burns(&hurt));
         if !self.player.is_dead && burnt {
-            self.note_death("molten metal");
-            let feet = self.player.position() + engine::Vec2::new(0.0, 10.0);
-            self.molten.splash(feet);
-            self.pending_game_audio.push(AudioEvent::Splash);
+            //* On the casting floor there are rods down there, and nothing to splash.
+            if self.level.floor == Some(4) {
+                self.note_death("rods");
+                self.pending_game_audio.push(AudioEvent::Hit);
+            } else {
+                self.note_death("molten metal");
+                let feet = self.player.position() + engine::Vec2::new(0.0, 10.0);
+                self.molten.splash(feet);
+                self.pending_game_audio.push(AudioEvent::Splash);
+            }
             self.player.enter_death();
             self.death_respawn_timer = config::scale_ticks(60, fixed_time.tick_rate()) as u32;
             if self.menus.settings.shake {
@@ -2017,6 +2144,8 @@ impl GameApp for JourneyGame {
             }
         }
 
+        self.show_flinch();
+
         //? Freeze stagger timer for the enemy the player is grappling toward
         {
             let (all_aabbs, wall_aabbs, wall_grid) = self.level.enemy_collision_parts();
@@ -2100,6 +2229,21 @@ impl GameApp for JourneyGame {
                 }
             }
         }
+
+        self.burst_moulds(ctx, fixed_time.tick_rate());
+
+        //? The Listener needs no light. Twice cracked, they fight in none.
+        let dark = self
+            .enemies
+            .iter()
+            .any(|e| e.duel.is_some() && e.cracks == 2 && e.in_fight());
+        let to = if dark && !self.player.is_dead {
+            1.0
+        } else {
+            0.0
+        };
+        self.hush += (to - self.hush) * 0.05;
+        self.spark *= 0.90;
 
         self.strike_down(ctx);
 
@@ -2243,6 +2387,39 @@ impl GameApp for JourneyGame {
                 //? Bearer's bell, from the front.
                 if !enemy.can_be_struck_from(self.player.entity.position.x) {
                     enemy.rung_for = 0;
+                    //? Nothing where the burnt one stood.
+                    if enemy.enemy_type == enemy::EnemyType::Moulder && !enemy.mould {
+                        if enemy.emerging == 0 {
+                            enemy.slip();
+                            self.pending_game_audio.push(AudioEvent::Fling);
+                        }
+                        break;
+                    }
+                    //? The Listener's rod meets hers, and theirs is on its way.
+                    if enemy.duel.is_some() {
+                        let answered = enemy.catch();
+                        let away = if self.player.facing_right() {
+                            -1.0
+                        } else {
+                            1.0
+                        };
+                        entity::apply_knockback(
+                            &mut self.player.entity,
+                            engine::Vec2::new(70.0, 0.0),
+                            away,
+                        );
+                        log::debug!(
+                            "PLAY {} caught: answer {answered}, chain {}",
+                            self.clock.beat.tick(),
+                            enemy.duel.map_or(0, |d| d.chain)
+                        );
+                        self.spark = 1.0;
+                        self.clock.hitstop(3);
+                        self.pending_game_audio
+                            .push(AudioEvent::ParryNote(enemy.strike_note.min(7)));
+                        self.pending_game_audio.push(AudioEvent::Turned);
+                        break;
+                    }
                     let away = if self.player.facing_right() {
                         -1.0
                     } else {
@@ -2255,7 +2432,9 @@ impl GameApp for JourneyGame {
                     );
                     let dull = matches!(
                         enemy.enemy_type,
-                        enemy::EnemyType::Bearer | enemy::EnemyType::Stoker
+                        enemy::EnemyType::Bearer
+                            | enemy::EnemyType::Stoker
+                            | enemy::EnemyType::Moulder
                     );
                     let sound = if dull {
                         AudioEvent::Turned
@@ -2319,6 +2498,7 @@ impl GameApp for JourneyGame {
                         enemy.cracks
                     );
                     note = Some(enemy.strike_note);
+                    self.spark = 1.0;
                     //? A Warden laid open: the deepest note under the parry's.
                     if result == enemy::Parried::Opened {
                         self.pending_game_audio.push(AudioEvent::ParryNote(0));
@@ -3055,6 +3235,7 @@ impl GameApp for JourneyGame {
                     Some(1) => "THE HALL WARDEN",
                     Some(2) => "THE SHAFT WARDEN",
                     Some(3) => "THE FURNACE WARDEN",
+                    Some(4) => "THE LISTENER",
                     _ => "THE TOWER WARDEN",
                 },
                 enemy::WARDEN_BLOWS.saturating_sub(w.cracks),
@@ -3196,6 +3377,7 @@ impl GameApp for JourneyGame {
                     }),
                     time: self.art_time,
                     embers: self.ember_depth,
+                    hush: self.hush,
                 },
             );
             for pair in &self.rigging.pairs {
@@ -3346,6 +3528,9 @@ impl GameApp for JourneyGame {
         for enemy in &self.enemies {
             if enemy.wade.is_some() && art_active {
                 //* Drawn with the metal he stands in.
+            } else if enemy.duel.is_some() {
+                let look = art::tuner::Look::from_listener(enemy);
+                self.listener.draw(ctx, &look, self.art_time);
             } else if enemy.is_worker() {
                 let targeted = self
                     .player
@@ -3362,6 +3547,8 @@ impl GameApp for JourneyGame {
                 enemy::render_enemy(ctx, enemy);
             }
         }
+
+        self.draw_hush(ctx);
 
         //? Render projectiles
         projectile::render_projectiles(ctx, &self.projectiles);

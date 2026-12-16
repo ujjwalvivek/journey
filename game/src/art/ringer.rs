@@ -83,6 +83,11 @@ pub struct Look {
     pub cracks: u8,
     //? How far into its stagger it is, 0..1.
     pub stagger_t: f32,
+    //? Moulder: how far into a false drop it is, and whether the real blow is on its way.
+    pub dip: f32,
+    pub glints: bool,
+    //? Moulder: still in its mould.
+    pub mould: bool,
 }
 
 impl Look {
@@ -116,6 +121,9 @@ impl Look {
             speed: enemy.hang.map_or(0.0, |h| h.speed),
             ring: (1.0 - f32::from(enemy.rung_for) / 24.0).max(0.0),
             cracks: enemy.cracks,
+            dip: enemy.dip(),
+            glints: enemy.glints(),
+            mould: enemy.mould,
             stagger_t: match enemy.state {
                 EnemyState::Staggered { timer } => {
                     1.0 - timer as f32 / enemy.stagger_total.max(1) as f32
@@ -619,6 +627,7 @@ pub fn picture(look: &Look, time: f32) -> Canvas {
         EnemyType::Caster => workers::caster(&mut c, look, time),
         EnemyType::Bearer => workers::bearer(&mut c, look, time),
         EnemyType::Stoker => workers::stoker(&mut c, look, time),
+        EnemyType::Moulder => workers::moulder(&mut c, look, time),
         EnemyType::Rigger => workers::rigger(&mut c, look, time),
         EnemyType::Warden if look.hang.is_some() => workers::shaft_warden(&mut c, look, time),
         _ => rasterise(&mut c, &pose(look, time), look),
@@ -707,6 +716,7 @@ pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
         EnemyType::Caster => workers::caster(&mut c, look, time),
         EnemyType::Bearer => workers::bearer(&mut c, look, time),
         EnemyType::Stoker => workers::stoker(&mut c, look, time),
+        EnemyType::Moulder => workers::moulder(&mut c, look, time),
         EnemyType::Rigger => {
             draw_chain(ctx, look);
             workers::rigger(&mut c, look, time)
@@ -738,6 +748,14 @@ pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
     }
 
     let heat = match look.state {
+        //* A Moulder's outline only burns once it means it.
+        EnemyState::MeleeWindup { .. } if look.kind == EnemyType::Moulder => {
+            if look.glints {
+                1.0
+            } else {
+                0.25
+            }
+        }
         EnemyState::MeleeWindup { .. } | EnemyState::Aim { .. } => 0.35 + 0.65 * look.windup_t,
         _ => 0.0,
     };
@@ -791,7 +809,9 @@ pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
     //? The tell: a flash on the weapon as it starts to rise, a growing glint at the top.
     if matches!(look.state, EnemyState::MeleeWindup { .. }) {
         let g = to_world(hammer_head).round();
-        let (size, a) = if look.windup_t < 0.15 {
+        let (size, a) = if look.kind == EnemyType::Moulder {
+            (if look.glints { 9.0 } else { 0.0 }, 1.0)
+        } else if look.windup_t < 0.15 {
             (3.0 + 6.0 * (1.0 - look.windup_t / 0.15), 0.9)
         } else if look.windup_t > 0.6 {
             (2.0 + 5.0 * (look.windup_t - 0.6) / 0.4, 0.85)
@@ -800,6 +820,15 @@ pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
         };
         if size > 0.0 {
             let arm = size.round();
+            //* Dark behind it, or it is lost against the great bell.
+            if look.kind == EnemyType::Moulder {
+                for (o, s) in [
+                    (Vec2::new(-arm - 1.0, -1.0), Vec2::new(arm * 2.0 + 3.0, 3.0)),
+                    (Vec2::new(-1.0, -arm - 1.0), Vec2::new(3.0, arm * 2.0 + 3.0)),
+                ] {
+                    ctx.draw_rect_layer(RenderLayer::World, g + o, s, [0.01, 0.005, 0.01, 1.0]);
+                }
+            }
             for (o, s) in [
                 (Vec2::new(-arm, 0.0), Vec2::new(arm * 2.0 + 1.0, 1.0)),
                 (Vec2::new(0.0, -arm), Vec2::new(1.0, arm * 2.0 + 1.0)),
@@ -860,6 +889,9 @@ mod tests {
             ring: 0.0,
             cracks: 0,
             stagger_t: 0.0,
+            dip: 0.0,
+            glints: false,
+            mould: true,
         };
         let mut c = Canvas::new(CANVAS, CANVAS);
         let (l0, l1) = (

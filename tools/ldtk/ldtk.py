@@ -189,6 +189,7 @@ ENEMY_KINDS = [
     ("Bearer", 0x907050),
     ("Rigger", 0x70A0A0),
     ("Stoker", 0xFF9040),
+    ("Moulder", 0xC0B090),
     ("Warden", 0xF0E0A0),
 ]
 

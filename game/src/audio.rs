@@ -989,7 +989,7 @@ fn ui_checkbox_off_spec() -> SoundSpec {
 }
 
 // ---------------------------------------------------------------------------
-// Bells, the hammer and the beat (Strike Note, step 5)
+// Bells, the hammer and the beat (Strike A Note, step 5)
 // ---------------------------------------------------------------------------
 
 const BELL_RATE: u32 = 44_100;

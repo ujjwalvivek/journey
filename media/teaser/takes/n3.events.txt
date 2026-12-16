@@ -1,0 +1,3 @@
+PLAY 174 Moulder hears the note
+PLAY 193 Caster hears the note
+PLAY 199 died by=drop doing=None/Idle/0 at [1641, -996]

@@ -1,0 +1,6 @@
+PLAY 95 died by=rods doing=None/Idle/0 at [1226.3337, -798.97736]
+PLAY 247 died by=rods doing=None/Idle/0 at [1221.3337, -799.3774]
+PLAY 392 died by=rods doing=None/Idle/0 at [1128.0001, -798.31067]
+PLAY 574 died by=rods doing=None/Idle/0 at [1224.0988, -798.5718]
+PLAY 719 died by=rods doing=None/Idle/0 at [1128.0001, -798.31067]
+PLAY 863 died by=rods doing=None/Idle/0 at [1123.0001, -796.9329]

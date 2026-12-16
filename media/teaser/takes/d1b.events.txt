@@ -1,0 +1,2 @@
+PLAY 36 blow Ringer#0 left=1 gap=15
+PLAY 36 parried Ringer: Staggered, cracks 0

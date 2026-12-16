@@ -1,0 +1,4 @@
+PLAY 90 blow Moulder#0 left=1 gap=19
+PLAY 90 parried Moulder: InPhrase, cracks 0
+PLAY 162 blow Moulder#0 left=1 gap=15
+PLAY 162 parried Moulder: Staggered, cracks 0

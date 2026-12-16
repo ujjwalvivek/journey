@@ -1,0 +1,47 @@
+PLAY 34 Furnaces comes in
+PLAY 154 died by=molten metal doing=None/Idle/0 at [1273.378, 225.06668]
+PLAY 792 parried drop
+PLAY 803 drop back at Warden: InPhrase
+PLAY 872 parried drop
+PLAY 883 drop back at Warden: InPhrase
+PLAY 953 parried drop
+PLAY 960 drop back at Warden: InPhrase
+PLAY 999 blow Warden#10 left=3 gap=42
+PLAY 999 parried Warden: InPhrase, cracks 0
+PLAY 1026 blow Warden#10 left=2 gap=42
+PLAY 1026 parried Warden: InPhrase, cracks 0
+PLAY 1071 blow Warden#10 left=1 gap=44
+PLAY 1071 parried Warden: Opened, cracks 0
+PLAY 1129 bounce off cracked helm
+PLAY 1219 blow Warden#10 left=0 gap=138
+PLAY 1340 parried drop
+PLAY 1352 drop back at Warden: InPhrase
+PLAY 1414 parried drop
+PLAY 1425 drop back at Warden: InPhrase
+PLAY 1494 parried drop
+PLAY 1502 drop back at Warden: InPhrase
+PLAY 1530 blow Warden#10 left=4 gap=42
+PLAY 1530 parried Warden: InPhrase, cracks 1
+PLAY 1584 blow Warden#10 left=3 gap=42
+PLAY 1584 parried Warden: InPhrase, cracks 1
+PLAY 1611 blow Warden#10 left=2 gap=42
+PLAY 1611 parried Warden: InPhrase, cracks 1
+PLAY 1638 blow Warden#10 left=1 gap=43
+PLAY 1638 parried Warden: Opened, cracks 1
+PLAY 1695 bounce off cracked helm
+PLAY 1785 blow Warden#10 left=0 gap=143
+PLAY 1823 blow Warden#10 left=0 gap=144
+PLAY 2016 parried drop
+PLAY 2027 drop back at Warden: InPhrase
+PLAY 2089 parried drop
+PLAY 2096 drop back at Warden: InPhrase
+PLAY 2124 blow Warden#10 left=5 gap=42
+PLAY 2124 parried Warden: InPhrase, cracks 2
+PLAY 2160 blow Warden#10 left=4 gap=42
+PLAY 2160 parried Warden: InPhrase, cracks 2
+PLAY 2187 blow Warden#10 left=3 gap=42
+PLAY 2187 parried Warden: InPhrase, cracks 2
+PLAY 2241 blow Warden#10 left=2 gap=48
+PLAY 2241 parried Warden: InPhrase, cracks 2
+PLAY 2268 blow Warden#10 left=1 gap=59
+PLAY 2268 parried Warden: Opened, cracks 2

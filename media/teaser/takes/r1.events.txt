@@ -1,0 +1,6 @@
+PLAY 54 blow Ringer#1 left=1 gap=18
+PLAY 54 died by=Ringer doing=None/Idle/0 at [536, -388]
+PLAY 171 blow Ringer#1 left=1 gap=18
+PLAY 171 died by=Ringer doing=None/Idle/0 at [536, -388]
+PLAY 288 blow Ringer#1 left=1 gap=18
+PLAY 288 died by=Ringer doing=None/Idle/0 at [536, -388]

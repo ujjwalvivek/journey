@@ -1,0 +1,9 @@
+PLAY 81 blow Bearer#5 left=3 gap=17
+PLAY 81 parried Bearer: InPhrase, cracks 0
+PLAY 117 blow Bearer#5 left=2 gap=17
+PLAY 117 parried Bearer: InPhrase, cracks 0
+PLAY 144 blow Bearer#5 left=1 gap=17
+PLAY 144 parried Bearer: Opened, cracks 0
+PLAY 243 blow Ringer#4 left=1 gap=15
+PLAY 243 parried Ringer: Staggered, cracks 0
+PLAY 351 died by=fire doing=None/Idle/0 at [1776.3079, -516]

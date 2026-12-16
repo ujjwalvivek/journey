@@ -1,0 +1,5 @@
+30 hold MoveRight
+95 release MoveRight
+183 tap Dash
+196 tap Attack
+330 quit

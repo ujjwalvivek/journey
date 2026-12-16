@@ -1,0 +1,19 @@
+PLAY 19 Hall comes in
+PLAY 360 blow Warden#5 left=4 gap=18
+PLAY 360 parried Warden: InPhrase, cracks 0
+PLAY 400 blow Warden#5 left=3 gap=18
+PLAY 400 parried Warden: InPhrase, cracks 0
+PLAY 430 blow Warden#5 left=2 gap=18
+PLAY 430 parried Warden: InPhrase, cracks 0
+PLAY 460 blow Warden#5 left=1 gap=18
+PLAY 460 parried Warden: Opened, cracks 0
+PLAY 550 blow Warden#5 left=4 gap=18
+PLAY 550 parried Warden: InPhrase, cracks 1
+PLAY 580 blow Warden#5 left=3 gap=18
+PLAY 580 parried Warden: InPhrase, cracks 1
+PLAY 630 blow Warden#5 left=2 gap=18
+PLAY 630 parried Warden: InPhrase, cracks 1
+PLAY 660 blow Warden#5 left=1 gap=18
+PLAY 660 parried Warden: Opened, cracks 1
+PLAY 750 blow Warden#5 left=4 gap=18
+PLAY 750 parried Warden: InPhrase, cracks 2

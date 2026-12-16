@@ -1,0 +1,12 @@
+PLAY 96 blow Bearer#4 left=3 gap=17
+PLAY 96 parried Bearer: InPhrase, cracks 0
+PLAY 122 blow Rigger#6 left=0 gap=238
+PLAY 144 blow Bearer#4 left=2 gap=17
+PLAY 144 parried Bearer: InPhrase, cracks 0
+PLAY 164 died by=Rigger doing=Some(Parry)/Recovery/16 at [1490, -580]
+PLAY 312 blow Bearer#4 left=3 gap=18
+PLAY 312 parried Bearer: InPhrase, cracks 0
+PLAY 337 blow Rigger#6 left=0 gap=242
+PLAY 360 blow Bearer#4 left=2 gap=18
+PLAY 360 parried Bearer: InPhrase, cracks 0
+PLAY 380 died by=Rigger doing=Some(Parry)/Recovery/16 at [1486, -580]

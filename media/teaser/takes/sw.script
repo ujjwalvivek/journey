@@ -1,0 +1,3 @@
+90 hold MoveLeft
+170 release MoveLeft
+700 quit

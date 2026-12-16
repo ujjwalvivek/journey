@@ -1,0 +1,6 @@
+PLAY 91 died by=molten metal doing=None/Idle/0 at [913.6508, -318.52527]
+PLAY 231 died by=molten metal doing=None/Idle/0 at [943.00006, -318.97784]
+PLAY 374 died by=molten metal doing=None/Idle/0 at [928.00006, -316.9334]
+PLAY 554 died by=molten metal doing=None/Idle/0 at [816.0897, -318.16025]
+PLAY 702 died by=molten metal doing=None/Idle/0 at [844.6669, -319.46674]
+PLAY 845 died by=molten metal doing=None/Idle/0 at [928.00006, -316.9334]

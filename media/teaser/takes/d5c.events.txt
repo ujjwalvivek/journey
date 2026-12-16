@@ -1,0 +1,13 @@
+PLAY 76 parried drop
+PLAY 82 blow Moulder#6 left=1 gap=19
+PLAY 82 parried Moulder: InPhrase, cracks 0
+PLAY 109 drop back at Caster: Staggered
+PLAY 153 blow Moulder#6 left=1 gap=19
+PLAY 153 parried Moulder: Staggered, cracks 0
+PLAY 259 died by=rods doing=None/Idle/0 at [1211.705, -799.59985]
+PLAY 391 parried drop
+PLAY 397 blow Moulder#6 left=1 gap=19
+PLAY 397 parried Moulder: InPhrase, cracks 0
+PLAY 422 drop back at Caster: Staggered
+PLAY 468 blow Moulder#6 left=1 gap=19
+PLAY 468 parried Moulder: Staggered, cracks 0

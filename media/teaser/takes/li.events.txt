@@ -1,0 +1,41 @@
+PLAY 22 Listener comes in
+PLAY 466 caught: answer true, chain 0
+PLAY 504 blow Warden#11 left=1 gap=18
+PLAY 504 parried Warden: InPhrase, cracks 0
+PLAY 530 caught: answer true, chain 1
+PLAY 558 blow Warden#11 left=1 gap=18
+PLAY 558 parried Warden: InPhrase, cracks 0
+PLAY 594 caught: answer true, chain 2
+PLAY 639 blow Warden#11 left=1 gap=15
+PLAY 639 parried Warden: Opened, cracks 0
+PLAY 685 caught: answer true, chain 0
+PLAY 720 blow Warden#11 left=1 gap=15
+PLAY 720 parried Warden: InPhrase, cracks 1
+PLAY 746 caught: answer true, chain 1
+PLAY 792 blow Warden#11 left=1 gap=15
+PLAY 792 parried Warden: InPhrase, cracks 1
+PLAY 827 caught: answer true, chain 2
+PLAY 864 blow Warden#11 left=1 gap=15
+PLAY 864 parried Warden: InPhrase, cracks 1
+PLAY 890 caught: answer true, chain 3
+PLAY 918 blow Warden#11 left=1 gap=15
+PLAY 918 parried Warden: Opened, cracks 1
+PLAY 964 caught: answer true, chain 0
+PLAY 1035 blow Warden#11 left=2 gap=15
+PLAY 1035 parried Warden: InPhrase, cracks 2
+PLAY 1062 blow Warden#11 left=1 gap=15
+PLAY 1062 parried Warden: InPhrase, cracks 2
+PLAY 1088 caught: answer true, chain 1
+PLAY 1125 blow Warden#11 left=1 gap=15
+PLAY 1125 parried Warden: InPhrase, cracks 2
+PLAY 1160 caught: answer true, chain 2
+PLAY 1224 blow Warden#11 left=1 gap=15
+PLAY 1224 parried Warden: InPhrase, cracks 2
+PLAY 1250 caught: answer true, chain 3
+PLAY 1287 blow Warden#11 left=1 gap=15
+PLAY 1287 parried Warden: InPhrase, cracks 2
+PLAY 1322 caught: answer true, chain 4
+PLAY 1368 blow Warden#11 left=2 gap=15
+PLAY 1368 parried Warden: InPhrase, cracks 2
+PLAY 1395 blow Warden#11 left=1 gap=15
+PLAY 1395 parried Warden: Opened, cracks 2

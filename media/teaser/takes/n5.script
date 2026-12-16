@@ -1,0 +1,4 @@
+30 tap MoveRight
+50 hold Note
+150 release Note
+420 quit

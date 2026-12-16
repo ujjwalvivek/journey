@@ -1,0 +1,19 @@
+PLAY 19 Tower comes in
+PLAY 333 blow Warden#3 left=3 gap=18
+PLAY 333 parried Warden: InPhrase, cracks 0
+PLAY 378 blow Warden#3 left=2 gap=18
+PLAY 378 parried Warden: InPhrase, cracks 0
+PLAY 405 blow Warden#3 left=1 gap=18
+PLAY 405 parried Warden: Opened, cracks 0
+PLAY 495 blow Warden#3 left=3 gap=18
+PLAY 495 parried Warden: InPhrase, cracks 1
+PLAY 522 blow Warden#3 left=2 gap=18
+PLAY 522 parried Warden: InPhrase, cracks 1
+PLAY 567 blow Warden#3 left=1 gap=18
+PLAY 567 parried Warden: Opened, cracks 1
+PLAY 657 blow Warden#3 left=3 gap=18
+PLAY 657 parried Warden: InPhrase, cracks 2
+PLAY 693 blow Warden#3 left=2 gap=18
+PLAY 693 parried Warden: InPhrase, cracks 2
+PLAY 720 blow Warden#3 left=1 gap=18
+PLAY 720 parried Warden: Opened, cracks 2

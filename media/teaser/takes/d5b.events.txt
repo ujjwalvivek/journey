@@ -1,0 +1,6 @@
+PLAY 81 blow Moulder#1 left=1 gap=19
+PLAY 81 parried Moulder: InPhrase, cracks 0
+PLAY 153 blow Moulder#1 left=1 gap=21
+PLAY 153 blow Ringer#2 left=1 gap=17
+PLAY 153 parried Moulder: Staggered, cracks 0
+PLAY 153 parried Ringer: Staggered, cracks 0

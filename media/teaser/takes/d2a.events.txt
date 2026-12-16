@@ -1,0 +1,8 @@
+PLAY 50 blow Ringer#3 left=1 gap=15
+PLAY 50 parried Ringer: Staggered, cracks 0
+PLAY 220 blow Bearer#4 left=3 gap=19
+PLAY 220 parried Bearer: InPhrase, cracks 0
+PLAY 260 blow Bearer#4 left=2 gap=19
+PLAY 260 parried Bearer: InPhrase, cracks 0
+PLAY 290 blow Bearer#4 left=1 gap=19
+PLAY 290 parried Bearer: Opened, cracks 0

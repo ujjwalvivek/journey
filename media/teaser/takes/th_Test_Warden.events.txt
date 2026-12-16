@@ -1,0 +1,5 @@
+PLAY 189 blow Warden#0 left=3 gap=21
+PLAY 189 through
+PLAY 209 cut Warden: MeleeWindup { timer: 23 }
+PLAY 242 blow Warden#0 left=2 gap=65
+PLAY 261 blow Warden#0 left=1 gap=65

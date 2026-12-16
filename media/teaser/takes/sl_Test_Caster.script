@@ -1,0 +1,5 @@
+30 hold MoveRight
+60 release MoveRight
+240 tap Grapple
+255 tap Grapple
+360 quit

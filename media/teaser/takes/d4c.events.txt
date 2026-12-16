@@ -1,0 +1,3 @@
+PLAY 29 died by=molten metal doing=None/Idle/0 at [1005.8, -318.7334]
+PLAY 119 died by=molten metal doing=None/Idle/0 at [1008.4889, -309.93335]
+PLAY 209 died by=molten metal doing=None/Idle/0 at [1008.4889, -309.93335]

@@ -21,7 +21,8 @@ False drops never glint and real blows always do, as on floor 5. No gap between 
 - The founder is 1.6 times the size of the first version, over three times her height, drawn at full resolution and not stretched. His reach, his chain and the rim grew with him.
 - The bell is 1.4 times the size. Her throw off the lip is stronger here than off any other hook and always gives its full height, or the crown would be out of reach.
 - Rings of small arched galleries run right round the well, some lit: they are what says how big it is. A crank wheel and its pinion, chains with links as tall as she is, and grit shaken out of the vault by every toll.
-- The lining is old: bricks gone, rock showing where it has come down, cracks, lime and rust in runs, hoops rusted through and hanging, galleries choked with rubble.
+- The look took three goes. The first worn walls were noise and rust over everything: "too much towards realism, and misses the charm of other 5 levels". Even blocks and flat arches alone were "too plain and basic". Kept, between the two: clean shapes, wine red so that the bell is the only gold, and a surface on them, with wear that is drawn (bricks gone in steps with rock behind, faces broken off along the joints, a fallen gallery, a parted hoop, thin cracks).
+- The bell, its rope, crown and wheels are painted like the tower's bells, dithered, on one sheet (art/great_bell.rs) and turned by the engine (`draw_sprite_turned_layer`), which samples once for every whole pixel, so nothing turned ever leaves the pixel grid.
 - SO THAT I MAY HEAR IT, and under it in small letters ONE LAST TIME (Vivek's line; floor 5 does not have it), is cast low on the bell, under the fight's view and clear of his health bar. The ending shows it whole, with him above it, before it cracks.
 
 ## Where

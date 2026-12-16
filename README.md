@@ -131,7 +131,7 @@ It is a hard action platformer about parrying. A parry rings an enemy's armour a
 
 Grey is the keyboard and mouse, blue the gamepad; the arrows and the D-pad move her too. Dash, hook and the long note come on the way down. Gamepads work in the downloaded version, not yet in the browser.
 
-**Download:** [the latest release](https://github.com/ujjwalvivek/journey/releases/latest). From the next release on there is a macOS app too, and an `install.sh` in the Linux archive that puts the game in your menu. The app is not signed by Apple, so macOS will ask you to allow it the first time, under Privacy & Security. Until then the browser has the newest version.
+**Download:** [the latest release](https://github.com/ujjwalvivek/journey/releases/latest) has it for Windows, Linux and macOS (both kinds of Mac). On Linux, `install.sh` in the archive puts it in your menu. The macOS app is not signed by Apple, so macOS will ask you to allow it the first time, under Privacy & Security.
 
 The design is written down as it was made: [the plan](docs/VISION.md), [the decisions](docs/ADR.md), [the levels](docs/LEVELS.md), [the cast](docs/CAST.md) and [every step](docs/steps/).
 

@@ -150,13 +150,13 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            artifact_name: journey-engine-linux.tar.gz
+            artifact_name: strike-a-note-linux-x86_64.tar.gz
             bin_path: target/release/journey
           - os: windows-latest
-            artifact_name: journey-engine-windows.zip
+            artifact_name: strike-a-note-windows-x86_64.zip
             bin_path: target\release\journey.exe
           - os: macos-latest
-            artifact_name: journey-engine-macos.zip
+            artifact_name: strike-a-note-macos.zip
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -196,7 +196,8 @@ jobs:
       - name: Package Windows Binary and Hash
         if: runner.os == 'Windows'
         run: |
-          Compress-Archive -Path ${{ matrix.bin_path }} -DestinationPath ${{ matrix.artifact_name }}
+          Copy-Item ${{ matrix.bin_path }} "Strike A Note.exe"
+          Compress-Archive -Path "Strike A Note.exe" -DestinationPath ${{ matrix.artifact_name }}
           (Get-FileHash ${{ matrix.artifact_name }} -Algorithm SHA256).Hash | Out-File -FilePath "${{ matrix.artifact_name }}.sha256" -Encoding ascii
 
       - name: Upload Native Artifact
@@ -306,7 +307,7 @@ jobs:
       - name: Download Native Artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: journey-engine-*
+          pattern: strike-a-note-*
           path: release-artifacts
           merge-multiple: true
 

@@ -119,5 +119,7 @@ jobs:
       - name: The App Can Be Put Together
         if: runner.os == 'macOS'
         run: |
-          packaging/macos/package.sh 0.0.0 app.zip target/release/journey
+          rustup target add x86_64-apple-darwin
+          cargo build --release -p journey-game --target x86_64-apple-darwin
+          packaging/macos/package.sh 0.0.0 app.zip target/release/journey target/x86_64-apple-darwin/release/journey
           unzip -l app.zip

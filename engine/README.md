@@ -16,7 +16,9 @@ A cross-platform 2D game engine built with Rust and wGPU.
 - **Atmosphere rendering** with linear sky gradients and chunky Perlin fog
 - **Asset-agnostic animation** state machine with frame timing and looping
 - **Cross-platform audio** via Kira with music, ambience, SFX, and UI sub-tracks
-- **Orthographic camera** with screen shake
+- **Orthographic camera** with zoom and screen shake
+- **Turned sprites** that stay on the pixel grid
+- **Frame capture**: one frame as a PNG, or every frame of a run
 - **egui integration** for debug UI overlays
 - **Optional features** `egui`, `audio` and `image` (all on by default): a web scene that needs none of them builds with `default-features = false`, at less than half the size
 - **Web pause** with `engine::set_paused`, so a hidden scene requests no frames
@@ -33,45 +35,58 @@ journey-sound = "1.5"
 journey-sequencer = "1.5"
 ```
 
-Implement the `GameApp` trait:
+Implement the `GameApp` trait. This is a whole game, a square you can move with A and D:
 
 ```rust
-use engine::{Context, GameAction, InputState, Key, InputMap};
+use engine::{Context, FixedTime, GameAction, GameApp, Key, Vec2};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Action {
-    MoveLeft,
-    MoveRight,
-    Jump,
+    Left,
+    Right,
 }
 
-impl GameAction for Action {}
+impl GameAction for Action {
+    fn count() -> usize {
+        2
+    }
+    fn index(&self) -> usize {
+        *self as usize
+    }
+    fn from_index(i: usize) -> Option<Self> {
+        [Self::Left, Self::Right].get(i).copied()
+    }
+}
 
-struct MyGame;
+struct Square {
+    at: Vec2,
+}
 
-impl engine::GameApp for MyGame {
+impl GameApp for Square {
     type Action = Action;
 
     fn init(ctx: &mut Context<Action>) -> Self {
-        ctx.input.map.bind_key(Key::ArrowLeft, Action::MoveLeft);
-        ctx.input.map.bind_key(Key::ArrowRight, Action::MoveRight);
-        ctx.input.map.bind_key(Key::Space, Action::Jump);
-        MyGame
+        let keys = ctx.input.input_map_mut();
+        keys.bind_key(Key::A, Action::Left);
+        keys.bind_key(Key::D, Action::Right);
+        Self { at: Vec2::new(320.0, 180.0) }
     }
 
-    fn update(&mut self, ctx: &mut Context<Action>) {
-        if ctx.input.is_action_just_pressed(Action::Jump) {
-            //? Handle jump
-        }
+    // Sixty times a second, whatever the screen does.
+    fn fixed_update(&mut self, ctx: &mut Context<Action>, time: &FixedTime) {
+        let held = |a| f32::from(u8::from(ctx.input.is_action_pressed(a)));
+        self.at.x += (held(Action::Right) - held(Action::Left)) * 120.0 * time.fixed_dt;
     }
+
+    fn update(&mut self, _ctx: &mut Context<Action>) {}
 
     fn render(&mut self, ctx: &mut Context<Action>) {
-        //? Draw sprites via ctx.draw_sprite()
+        ctx.draw_rect(self.at, Vec2::splat(16.0), [0.62, 0.80, 1.0, 1.0]);
     }
 }
 
 fn main() {
-    engine::run::<MyGame>();
+    engine::run::<Square>();
 }
 ```
 

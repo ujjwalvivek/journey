@@ -146,6 +146,6 @@ The design is written down as it was made: [the plan](docs/VISION.md), [the deci
 
 ## Why
 
-<img src="docs/assets/why.png" width="100%" alt="From the GPU to the last boss. Made to find out what it takes to make the whole thing, and to show the work. A living proof of work for a technical program manager. The games that shaped it: Sekiro, the clash. Nine Sols, parry in 2D. Hollow Knight, the way down. Katana Zero, one hit, again. Ghostrunner, momentum.">
+<img src="docs/assets/why.png" width="100%" alt="From the GPU to the last boss. Made to find out what it takes to make the whole thing, and to show the work. A living proof of work for a technical product manager. The games that shaped it: Sekiro, the clash. Nine Sols, parry in 2D. Hollow Knight, the way down. Katana Zero, one hit, again. Ghostrunner, momentum.">
 
 Licensed under [MIT](LICENSE).

@@ -20,7 +20,7 @@ const BEAM: Rgb = rgb(96, 68, 42);
 const BEAM_HI: Rgb = rgb(140, 102, 62);
 const BEAM_DARK: Rgb = rgb(52, 36, 24);
 
-fn head() -> &'static Canvas {
+pub(super) fn head() -> &'static Canvas {
     static PICTURE: OnceLock<Canvas> = OnceLock::new();
     PICTURE.get_or_init(|| {
         let (w, h) = (HEAD.x as i32, HEAD.y as i32);

@@ -24,7 +24,7 @@ const H: i32 = 52;
 //? How far it leans when it pours.
 const LEANS: f32 = 0.95;
 
-fn ladle() -> &'static Canvas {
+pub(super) fn ladle() -> &'static Canvas {
     static PICTURE: OnceLock<Canvas> = OnceLock::new();
     PICTURE.get_or_init(|| {
         let mut c = Canvas::new(W as u32, H as u32);

@@ -9,6 +9,7 @@ pub mod audio;
 pub mod autoplay;
 pub mod beat;
 mod benchmark;
+pub mod book;
 #[cfg(feature = "bot")]
 mod bot;
 pub mod combat;
@@ -120,6 +121,12 @@ fn draw_cut(ctx: &mut Context<JourneyAction>, from: engine::Vec2, to: engine::Ve
 }
 
 //? Floor names by LDtk level (LEVELS.md).
+//? JOURNEY_BARE: the picture without menus or anything in its corners, for films.
+pub(crate) fn bare() -> bool {
+    static BARE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BARE.get_or_init(|| std::env::var_os("JOURNEY_BARE").is_some())
+}
+
 fn floor_name(level_id: &str) -> Option<&'static str> {
     match level_id {
         "Floor1_BellTower" => Some("THE BELL TOWER"),
@@ -885,6 +892,7 @@ impl JourneyGame {
             settings: self.menus.settings,
             run: self.run.clone(),
             finished: self.menus.finished,
+            book: self.menus.book,
         });
     }
 
@@ -1939,6 +1947,7 @@ impl JourneyGame {
     fn finish(&mut self, ctx: &mut Context<JourneyAction>) {
         let done = self.level.floor.map_or(0, |f| f as u8 + 1);
         self.menus.finished = self.menus.finished.max(done);
+        self.menus.book.open(book::Leaf::Founder);
         self.run = None;
         self.menus.can_continue = false;
         self.save();
@@ -2422,6 +2431,67 @@ impl JourneyGame {
         }
     }
 
+    //? The pages of the Listener's book that open here: what she stands close to, and whoever
+    //? is beaten. Returns whether one did.
+    fn read_on(&mut self) -> bool {
+        use book::Leaf;
+        //* A few times a second is often enough.
+        let due = self.clock.beat.tick().is_multiple_of(10) && !self.player.is_dead;
+        let Some(floor) = self.level.floor.filter(|_| due) else {
+            return false;
+        };
+        let her = self.player.position();
+        let near = |at: engine::Vec2, x: f32, y: f32| {
+            let d = (at - her).abs();
+            d.x < x && d.y < y
+        };
+        let mut seen: Vec<Leaf> = book::place(floor).into_iter().collect();
+        for e in self
+            .enemies
+            .iter()
+            .filter(|e| near(e.entity.position, 130.0, 70.0))
+        {
+            if e.enemy_type != enemy::EnemyType::Warden {
+                seen.extend(book::worker(e.enemy_type));
+            } else if e.is_kneeling() || !e.is_alive() {
+                seen.extend(book::boss(floor));
+                if e.duel.is_some() {
+                    seen.push(Leaf::Tuner);
+                }
+            }
+        }
+        if let Some(animals) = &self.animals {
+            let lift = engine::Vec2::new(0.0, self.level.top);
+            let close = animals
+                .shown()
+                .into_iter()
+                .filter(|a| near(a.at + lift, 110.0, 80.0));
+            seen.extend(close.map(|a| book::creature(a.species)));
+        }
+        if !self.rung.is_empty() {
+            seen.push(Leaf::Shrines);
+        }
+        if self.hammers.iter().any(|h| near(h.foot, 90.0, 60.0)) {
+            seen.push(Leaf::Hammers);
+        }
+        if self.level.pours.iter().any(|p| near(p.1, 150.0, 160.0)) {
+            seen.push(Leaf::Ladles);
+        }
+        //* Out on its face, and not only in sight of it.
+        let wide = self.level.materials.as_ref().map_or(1, |m| m.cols) as f32 * 16.0;
+        let across = her.x / wide;
+        if floor == 4 && (0.25..0.75).contains(&across) {
+            seen.push(Leaf::GreatBell);
+        }
+        seen.into_iter().fold(false, |any, leaf| {
+            let new = self.menus.book.open(leaf);
+            if new {
+                log::debug!("PLAY {} page {leaf:?}", self.clock.beat.tick());
+            }
+            any | new
+        })
+    }
+
     //? They go on through entrances and all the rest: nothing there is about them.
     fn step_animals(&mut self) {
         let lift = engine::Vec2::new(0.0, self.level.top);
@@ -2567,6 +2637,10 @@ impl GameApp for JourneyGame {
         Some(include_bytes!("../../web/public/favicon.png"))
     }
 
+    fn app_id() -> Option<&'static str> {
+        Some("strike-a-note")
+    }
+
     fn wasm_ready_event() -> Option<&'static str> {
         Some("journey:first-frame")
     }
@@ -2657,6 +2731,7 @@ impl GameApp for JourneyGame {
                 let mut m = screens::Menus::new(Self::dev_requested());
                 m.settings = saved.settings;
                 m.finished = saved.finished;
+                m.book = saved.book;
                 m.can_continue = saved.run.is_some();
                 m.load_pages(ctx);
                 m.title_style = art::title::TitleStyle::from_env();
@@ -4104,6 +4179,10 @@ impl GameApp for JourneyGame {
             progress |= floor > 0 || !self.rung.is_empty();
         }
         self.bring_back(ctx);
+        let read = self.read_on();
+        if read && !progress {
+            self.save();
+        }
 
         if progress {
             self.record_run();
@@ -4671,7 +4750,7 @@ impl GameApp for JourneyGame {
         }
 
         //? Her moves with a recharge, bottom left: only the ones she has.
-        let plain = self.entrance.is_none() && self.near < 1.01;
+        let plain = self.entrance.is_none() && self.near < 1.01 && !bare();
         if self.state == GameState::InGame && !self.player.is_dead && plain {
             let has = self.player.abilities;
             let held = [

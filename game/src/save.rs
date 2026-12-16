@@ -5,6 +5,7 @@
  *?  on the web in localStorage. A missing or broken file means defaults.
  *?  JOURNEY_SAVE=path points it elsewhere (native).
  *--------------------------------------------------------------------------------**/
+use crate::book::Open;
 use crate::met::Met;
 use crate::player::Move;
 use crate::screens::Settings;
@@ -39,6 +40,8 @@ pub struct Saved {
     pub run: Option<Run>,
     //? Floors finished, in order (0 = none yet).
     pub finished: u8,
+    //? Pages of the Listener's book, open for good.
+    pub book: Open,
 }
 
 impl Saved {
@@ -55,6 +58,7 @@ impl Saved {
             s.counter,
             self.finished
         );
+        text += &format!("book={}\n", self.book.to_text());
         if let Some(run) = &self.run {
             let list = |v: &[usize]| v.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
             text += &format!(
@@ -81,6 +85,7 @@ impl Saved {
         let mut saved = Self::default();
         let (mut floor, mut rung, mut taken) = (None, Vec::new(), Vec::new());
         let mut tuned = None;
+        let mut book = None;
         let mut met = Met::default();
         let mut tally = Tally::default();
         for line in text.lines() {
@@ -108,6 +113,7 @@ impl Saved {
                 "parries" => tally.parries = value.parse().unwrap_or(0),
                 "deaths" => tally.deaths = value.parse().unwrap_or(0),
                 "finished" => saved.finished = num().unwrap_or(0).min(6),
+                "book" => book = Some(Open::from_text(value)),
                 "floor" => floor = value.parse::<usize>().ok(),
                 "rung" => rung = list(),
                 "taken" => taken = list(),
@@ -121,6 +127,7 @@ impl Saved {
                 _ => {}
             }
         }
+        saved.book = book.unwrap_or_else(|| Open::after(saved.finished));
         saved.run = floor.map(|floor| Run {
             floor,
             rung,
@@ -203,6 +210,7 @@ mod tests {
         saved.settings.counter = false;
         saved.settings.music = 4;
         saved.finished = 1;
+        saved.book.open(crate::book::Leaf::Cat);
         assert_eq!(Saved::from_text(&saved.to_text()), saved);
         saved.run = Some(Run {
             floor: 1,

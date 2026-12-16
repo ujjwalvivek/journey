@@ -176,6 +176,8 @@ pub struct Menus {
     pub debug_panels: bool,
     //? How many floors are finished (saved); unlocks the floors list.
     pub finished: u8,
+    //? The pages of the Listener's book that are open (saved).
+    pub book: crate::book::Open,
     //? A descent is under way: the title offers CONTINUE first.
     pub can_continue: bool,
     //? The last device used was a gamepad: prompts show its buttons.
@@ -203,6 +205,7 @@ impl Menus {
             dev,
             debug_panels: dev,
             finished: 0,
+            book: crate::book::Open::default(),
             can_continue: false,
             gamepad: false,
             title_style: TitleStyle::Bell,
@@ -970,6 +973,9 @@ impl Menus {
             |dx| bell_ring_y(BELL_TITLE_Y, dx / r) - front,
             |dx| (bell_lit(dx / r, front) * 1.2).max(0.46),
         );
+        if crate::bare() {
+            return;
+        }
         let items = self.items(Screen::Title);
         for (i, &item) in items.iter().enumerate() {
             let theta = (i as f32 - spin) * BELL_STEP;

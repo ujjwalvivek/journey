@@ -1374,6 +1374,28 @@ fn to_world(look: &Look, p: Vec2) -> Vec2 {
     )
 }
 
+//? One of the two standing still, as a picture: her, or the Listener.
+pub(super) fn portrait(listener: bool) -> Canvas {
+    let look = if listener {
+        let mut e = crate::enemy::Enemy::new(Vec2::ZERO, crate::enemy::EnemyType::Warden);
+        e.duel = Some(crate::duel::Duel::new());
+        e.entity.facing_right = true;
+        Look::from_listener(&e)
+    } else {
+        let mut look = Look::from_player(&Player::new(Vec2::ZERO), Vec2::ZERO);
+        (look.grounded, look.facing_right, look.cape) = (true, true, true);
+        look
+    };
+    let mut tuner = Tuner::new();
+    for _ in 0..90 {
+        tuner.step(&look, 1.0 / 60.0);
+    }
+    let pose = tuner.pose(&look, 0.4);
+    tuner.rasterise(&pose, &look);
+    outline(&mut tuner.canvas);
+    tuner.canvas
+}
+
 pub fn ease(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }

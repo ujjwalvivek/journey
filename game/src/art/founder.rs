@@ -608,6 +608,17 @@ fn draw_weapon(
     }
 }
 
+//? Him, standing, as a picture.
+pub(super) fn portrait() -> Canvas {
+    let mut c = Canvas::new(CANVAS, CANVAS);
+    let e = Enemy::new(Vec2::ZERO, crate::enemy::EnemyType::Warden);
+    let f = Founder::new(Vec2::new(40.0, 10.0));
+    let p = pose(&e, &f, 0.4);
+    rasterise(&mut c, &p, f.weapon / K + ORIGIN, None, None, false);
+    outline(&mut c);
+    c
+}
+
 pub fn draw(ctx: &mut Context<JourneyAction>, e: &Enemy, f: &Founder, time: f32) {
     let mut c = Canvas::new(CANVAS, CANVAS);
     let side = if e.entity.facing_right { 1.0 } else { -1.0 };

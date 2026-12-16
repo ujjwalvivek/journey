@@ -6,7 +6,7 @@
  *?  directions go to whatever lies nearest that way, so a page is only a list of
  *?  places. The world is not drawn and does not move behind it.
  *?  Moves are tuned on the tree, at a shrine or where one is picked up (tuning.rs); anywhere
- *?  else it can only be looked at. Every page of the book is still blank.
+ *?  else it can only be looked at. The book's pages open as she meets what is on them (book.rs).
  *--------------------------------------------------------------------------------**/
 use crate::art::canvas::{Rgb, mix, rgb, scale};
 use crate::art::font::Font;
@@ -14,6 +14,7 @@ use crate::art::pages::{
     FIELD, FORK, LEAF, PAUSE, PAUSE_BELL, PAUSE_FIELD, PagesArt, Ring, STOREY, VIEW,
 };
 use crate::audio::AudioEvent;
+use crate::book::{ACROSS, ENTRIES};
 use crate::input::JourneyAction;
 use crate::player::{Abilities, Move};
 use crate::screens::{
@@ -237,11 +238,12 @@ const SLING_ICON: [&[u8; 14]; 14] = [
     b"......SW......",
 ];
 
-//? The book: how many pages, and the grid they lie in on the left leaf.
-const LEAVES: usize = 28;
-const ACROSS: usize = 4;
-const CELL: Vec2 = Vec2::new(48.0, 29.0);
-const CELL_GAP: f32 = 6.0;
+//? The book: the grid its pages lie in on the left leaf, a part of it to a row.
+const CELL: Vec2 = Vec2::new(36.0, 32.0);
+const CELL_GAP: Vec2 = Vec2::new(5.0, 9.0);
+//? On the right leaf: the drawing, and how wide the words run under it.
+const DRAWING: Vec2 = Vec2::new(340.0, 66.0);
+const WORDS: f32 = 2.0 * crate::art::book::W as f32;
 const BINDING: f32 = VIEW.x / 2.0;
 
 //? The right half of the tree and of the settings: what is chosen, spelled out.
@@ -315,11 +317,13 @@ fn nearest(spots: &[Spot], from: usize, way: (i32, i32)) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
-//? The tabs along the top, left to right. From the title there is no descent to look at, and
-//? no floors until one is finished.
-fn tabs(from: Opened, finished: u8) -> Vec<(Page, Spot)> {
+//? The tabs along the top, left to right. From the title there is no descent to look at, no
+//? book before a page of it is open, and no floors until one is finished.
+fn tabs(from: Opened, finished: u8, book: bool) -> Vec<(Page, Spot)> {
     let pages: &[Page] = match (from, finished) {
+        (Opened::Title, 0) if book => &[Page::Book, Page::Settings],
         (Opened::Title, 0) => &[Page::Settings],
+        (Opened::Title, _) if book => &[Page::Book, Page::Floors, Page::Settings],
         (Opened::Title, _) => &[Page::Floors, Page::Settings],
         _ => &Page::ALL,
     };
@@ -380,13 +384,14 @@ impl Menus {
                 .map(|n| (n.ring.at(n.u) - Vec2::splat(NODE / 2.0), Vec2::splat(NODE)))
                 .collect(),
             Page::Book => {
-                let wide = ACROSS as f32 * (CELL.x + CELL_GAP) - CELL_GAP;
+                let step = CELL + CELL_GAP;
+                let wide = ACROSS as f32 * step.x - CELL_GAP.x;
                 let x0 = BINDING - LEAF.x + ((LEAF.x - wide) / 2.0).round() - 4.0;
-                (0..LEAVES)
+                (0..ENTRIES.len())
                     .map(|i| {
-                        let (col, row) = ((i % ACROSS) as f32, (i / ACROSS) as f32);
-                        let step = CELL + Vec2::splat(CELL_GAP);
-                        (Vec2::new(x0, 64.0) + step * Vec2::new(col, row), CELL)
+                        let cell = Vec2::new((i % ACROSS) as f32, (i / ACROSS) as f32);
+                        //* Five rows: hers lies at the end of the last.
+                        (Vec2::new(x0, 80.0) + step * cell, CELL)
                     })
                     .collect()
             }
@@ -421,7 +426,7 @@ impl Menus {
         audio: &mut Vec<AudioEvent>,
     ) -> Option<Choice> {
         let input = &ctx.input;
-        let tabs = tabs(from, self.finished);
+        let tabs = tabs(from, self.finished, self.book.any());
         let click = input.is_mouse_just_pressed(MouseBinding::Left);
         let cursor = input.cursor();
 
@@ -604,7 +609,7 @@ impl Menus {
         self.draw_tabs(ctx, font, from, camera);
         match self.pages.page {
             Page::Tree => self.draw_tree(ctx, font, art, camera, time),
-            Page::Book => self.draw_book(ctx, art, camera, time),
+            Page::Book => self.draw_book(ctx, font, art, camera, time),
             Page::Floors => self.draw_floors(ctx, font, art, from, camera, time),
             Page::Settings => self.draw_settings(ctx, font, camera, time),
         }
@@ -675,7 +680,7 @@ impl Menus {
     }
 
     fn draw_tabs(&self, ctx: &mut Context<JourneyAction>, font: &Font, from: Opened, camera: Vec2) {
-        let tabs = tabs(from, self.finished);
+        let tabs = tabs(from, self.finished, self.book.any());
         for (page, (at, size)) in &tabs {
             draw_name(
                 ctx,
@@ -805,7 +810,14 @@ impl Menus {
         }
     }
 
-    fn draw_book(&self, ctx: &mut Context<JourneyAction>, art: &PagesArt, camera: Vec2, time: f32) {
+    fn draw_book(
+        &self,
+        ctx: &mut Context<JourneyAction>,
+        font: &Font,
+        art: &PagesArt,
+        camera: Vec2,
+        time: f32,
+    ) {
         let top = FIELD.y + 12.0;
         art.draw_leaf(ctx, camera + Vec2::new(BINDING - LEAF.x, top), false);
         art.draw_leaf(ctx, camera + Vec2::new(BINDING, top), true);
@@ -816,11 +828,14 @@ impl Menus {
             rect(ctx, at, Vec2::new(14.0, 5.0), rgb(92, 84, 88), 1.0);
             rect(ctx, at, Vec2::new(14.0, 1.0), rgb(168, 158, 158), 1.0);
         }
-        let chosen = self.pages.at[1].min(LEAVES - 1);
+        let chosen = self.pages.at[1].min(ENTRIES.len() - 1);
         for (i, (at, size)) in self.spots(Page::Book).into_iter().enumerate() {
             let at = camera + at;
-            //* Sunk a little into the sheet, nothing in it yet.
+            //* Sunk a little into the sheet, with nothing in it till she has met it.
             rect(ctx, at, size, rgb(0, 0, 0), 0.22);
+            if self.book.has(ENTRIES[i].leaf) {
+                art.draw_glance(ctx, at, i);
+            }
             rect(ctx, at, Vec2::new(size.x, 1.0), PLATE_BOTTOM, 0.9);
             rect(ctx, at, Vec2::new(1.0, size.y), PLATE_BOTTOM, 0.9);
             let foot = at + Vec2::new(0.0, size.y - 1.0);
@@ -828,6 +843,29 @@ impl Menus {
             if i == chosen {
                 frame_chosen(ctx, at, size, time);
             }
+        }
+        let page = &ENTRIES[chosen];
+        if !self.book.has(page.leaf) {
+            return;
+        }
+        let at = camera + DRAWING;
+        let size = Vec2::new(WORDS, 2.0 * crate::art::book::H as f32);
+        rect(
+            ctx,
+            at - Vec2::ONE,
+            size + Vec2::splat(2.0),
+            PLATE_BOTTOM,
+            1.0,
+        );
+        let foot = at + Vec2::new(0.0, size.y);
+        rect(ctx, foot, Vec2::new(size.x, 1.0), PLATE_TOP, 0.8);
+        art.draw_drawing(ctx, at, chosen);
+        let mut y = at.y + size.y + 9.0;
+        font.draw(ctx, page.name, Vec2::new(at.x, y), 2.0, TEXT_LIT, 1.0);
+        y += 23.0;
+        for line in wrap(page.words, WORDS) {
+            font.draw(ctx, &line, Vec2::new(at.x, y), 1.0, TEXT_LIT, 1.0);
+            y += 12.0;
         }
     }
 
@@ -1154,11 +1192,13 @@ mod tests {
     }
 
     #[test]
-    fn the_title_has_no_tree_and_no_book() {
-        assert_eq!(tabs(Opened::Title, 0).len(), 1);
-        assert_eq!(tabs(Opened::Title, 0)[0].0, Page::Settings);
-        assert_eq!(tabs(Opened::Title, 1)[0].0, Page::Floors);
-        assert_eq!(tabs(Opened::Pause, 0).len(), 4);
+    fn the_title_has_no_tree_and_the_book_once_it_is_begun() {
+        assert_eq!(tabs(Opened::Title, 0, true)[0].0, Page::Book);
+        assert_eq!(tabs(Opened::Title, 2, true).len(), 3);
+        assert_eq!(tabs(Opened::Title, 0, false).len(), 1);
+        assert_eq!(tabs(Opened::Title, 0, false)[0].0, Page::Settings);
+        assert_eq!(tabs(Opened::Title, 1, false)[0].0, Page::Floors);
+        assert_eq!(tabs(Opened::Pause, 0, false).len(), 4);
         let mut menus = Menus::new(false);
         let tree = Tree {
             tuned: Abilities::NONE,
@@ -1167,6 +1207,23 @@ mod tests {
         };
         menus.open_pages(Some(Page::Settings), tree, None);
         assert_eq!(menus.pages.page, Page::Settings);
+    }
+
+    #[test]
+    fn every_page_of_the_book_fits_its_leaf() {
+        let foot = DRAWING.y + 2.0 * crate::art::book::H as f32 + 32.0;
+        for e in &ENTRIES {
+            assert!(Font::width(e.name, 2.0) <= WORDS, "{}", e.name);
+            let lines = wrap(e.words, WORDS).len() as f32;
+            assert!(
+                foot + lines * 12.0 < FIELD.y + 12.0 + LEAF.y - 6.0,
+                "{} {lines}",
+                e.name
+            );
+            for ch in e.words.chars().filter(|c| !c.is_whitespace()) {
+                assert!(crate::art::font::known(ch), "no {ch:?} in the font");
+            }
+        }
     }
 
     #[test]

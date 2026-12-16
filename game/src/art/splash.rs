@@ -27,6 +27,7 @@ pub struct Splash {
     //* The same sand with the metal's light on it.
     lit: usize,
     says: [[Cast; 2]; 2],
+    bare: bool,
 }
 
 //? Black sand, rammed flat: grain, a few brighter ones, soft swells, dark at the sides.
@@ -76,8 +77,20 @@ impl Splash {
         Self {
             sand: ctx.create_texture_rgba(sand.w, sand.h, sand.px, "splash sand"),
             lit: ctx.create_texture_rgba(lit.w, lit.h, lit.px, "splash lit sand"),
-            says: SAYS.map(|lines| lines.map(Cast::word)),
+            says: Self::words().map(|lines| lines.map(|l| Cast::word(&l))),
+            bare: crate::bare(),
         }
+    }
+
+    //? JOURNEY_SAYS=a/b/c/d pours other lines, for films (tools/teaser).
+    fn words() -> [[String; 2]; 2] {
+        let mut words = SAYS.map(|lines| lines.map(String::from));
+        if let Ok(other) = std::env::var("JOURNEY_SAYS") {
+            for (line, new) in words.iter_mut().flatten().zip(other.split('/')) {
+                *line = new.into();
+            }
+        }
+        words
     }
 
     //? Draw whichever is up `t` seconds after the first came, its top left at `camera`.
@@ -107,7 +120,11 @@ impl Splash {
             run += cast.wide;
         }
 
-        let text = "MADE WITH JOURNEY ENGINE";
+        let text = if self.bare {
+            ""
+        } else {
+            "MADE WITH JOURNEY ENGINE"
+        };
         let at = Vec2::new(MIDDLE.x - Font::width(text, 1.0) / 2.0, H as f32 - 22.0);
         font.draw(ctx, text, (camera + at).round(), 1.0, rgb(112, 80, 50), 1.0);
 

@@ -1,5 +1,6 @@
 //? Art drawn in code: no sprite sheets (ADR D-006).
 pub mod animals;
+pub mod book;
 pub mod canvas;
 pub mod casting;
 pub mod font;

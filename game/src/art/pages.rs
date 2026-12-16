@@ -154,6 +154,7 @@ pub struct PagesArt {
     bell: usize,
     rings: usize,
     leaf: usize,
+    drawings: usize,
     storeys: usize,
     hanging: usize,
     turning: usize,
@@ -170,6 +171,7 @@ impl PagesArt {
             bell: up(bell(), "pages bell"),
             rings: up(rings(), "pages rings"),
             leaf: up(leaf(), "pages leaf"),
+            drawings: up(super::book::sheet(), "book drawings"),
             storeys: up(storeys(), "pages storeys"),
             hanging: up(hanging(), "pause board"),
             turning: up(turning(0.0), "turning bell"),
@@ -210,6 +212,35 @@ impl PagesArt {
             let at = camera + Vec2::new(0.0, ring.y() - STRIP as f32 / 2.0);
             Self::put(ctx, at, from, false, self.rings);
         }
+    }
+
+    //? Page `i`'s drawing, `at` its top left, every pixel of it two of the screen's.
+    pub fn draw_drawing(&self, ctx: &mut Context<JourneyAction>, at: Vec2, i: usize) {
+        let size = Vec2::new(super::book::W as f32, super::book::H as f32);
+        let from = Rect::new(0.0, i as f32 * size.y, size.x, size.y);
+        self.put_drawing(ctx, at, size * 2.0, from);
+    }
+
+    //? The little one, at the screen's own size.
+    pub fn draw_glance(&self, ctx: &mut Context<JourneyAction>, at: Vec2, i: usize) {
+        let (x, y) = super::book::glance(crate::book::ENTRIES[i].leaf);
+        let (w, h) = super::book::SMALL;
+        let size = Vec2::new(w as f32, h as f32);
+        let top = i as f32 * super::book::H as f32 + y as f32;
+        self.put_drawing(ctx, at, size, Rect::new(x as f32, top, size.x, size.y));
+    }
+
+    fn put_drawing(&self, ctx: &mut Context<JourneyAction>, at: Vec2, size: Vec2, from: Rect) {
+        //* With the words: the leaves are on the layer under them.
+        ctx.draw_sprite_from_sheet_layer(
+            RenderLayer::Debug,
+            at.round(),
+            size,
+            [1.0; 4],
+            from,
+            false,
+            self.drawings,
+        );
     }
 
     //? A leaf, `right` of the binding or left of it.
@@ -327,7 +358,7 @@ fn little_bell(x: f32, y: f32, cx: f32, top: f32, tall: f32) -> bool {
         || (-0.12..0.0).contains(&t) && (x - cx).abs() < tall * 0.10
 }
 
-fn storey(floor: usize, px: i32, py: i32) -> Rgb {
+pub(super) fn storey(floor: usize, px: i32, py: i32) -> Rgb {
     let (x, y) = (px as f32 + 0.5, py as f32 + 0.5);
     let ground = 33.0;
     let brick = (px + (py / 4) * 5) % 10 == 0 || py % 4 == 0;

@@ -2599,7 +2599,7 @@ fn paint_atlas() -> Canvas {
 }
 
 //? The checkpoint: a small bell frame on a stone plinth, with a pull cord.
-fn paint_shrine(c: &mut Canvas, ox: i32, oy: i32) {
+pub(super) fn paint_shrine(c: &mut Canvas, ox: i32, oy: i32) {
     let (w, h) = (SHRINE.w as i32, SHRINE.h as i32);
     //? Plinth.
     for y in h - 5..h {

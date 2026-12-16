@@ -82,6 +82,11 @@ pub(crate) fn dot(c: char, x: i32, y: i32) -> bool {
     })
 }
 
+#[cfg(test)]
+pub(crate) fn known(c: char) -> bool {
+    glyph_index(c).is_some()
+}
+
 fn glyph_index(c: char) -> Option<usize> {
     let c = c.to_ascii_uppercase();
     GLYPHS.iter().position(|(g, _)| *g == c)

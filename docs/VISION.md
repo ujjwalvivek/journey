@@ -75,7 +75,7 @@ No more floors and no more enemies. The game can be played from start to credits
 | Step | What | Done when |
 | ---- | ---- | --------- |
 | 17 | An entrance scene for every boss, all six ([LEVELS](LEVELS.md)). First pass done: [steps/17](steps/17-entrances.md) | Each plays once, can be skipped, and gives nothing away |
-| 18 | The full-screen game UI ([UI](UI.md)) and the skill tree in it ([PROGRESSION](PROGRESSION.md)) | A new descent buys its moves in the order the floors need, and a wrong choice can always be mended |
+| 18 | The full-screen game UI ([UI](UI.md)) and the skill tree in it ([PROGRESSION](PROGRESSION.md)). The screen is built, the tree can only be looked at: [steps/18](steps/18-pages.md) | A new descent buys its moves in the order the floors need, and a wrong choice can always be mended |
 | 19 | The Listener's book ([LORE](LORE.md), [UI](UI.md)) and the small animals ([LEVELS](LEVELS.md)) | Every page opens in one full descent |
 | 20 | Two splash screens and the title's tune on the A's pendulum ([UI](UI.md)) | From launch to title it looks and sounds like one thing |
 | 21 | Put off from step 15, and again on 2026-12-16 (it does not hold up step 22): the founder fought to the end by hand, and the whole game checked in a browser | Vivek has beaten him, and the web build plays every floor |

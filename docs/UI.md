@@ -20,9 +20,9 @@ Accepted 2026-12-15; first pass built (steps/06-ui.md). Everything the player se
 | Floor title | Entering a floor, its name appears stamped in bronze for a few seconds, then fades. |
 | Move unlock | The move's name stamped once, plus the button glyph. No tutorial popups after that. |
 | Death | No screen. The tuner's rod cracks a note, a short white flash, back at the last bell. |
-| Pause | Bronze plates swing down on chains over a dimmed world: Resume, Settings, Floors, Quit. |
-| Settings | Video (scale, fullscreen, vsync), Audio (volume, music, effects; built), Controls (remap keys and pad), Accessibility. |
-| Floors | After a floor is finished, it can be replayed from the title. |
+| Pause | A small slab of the same bronze casting as the full screen comes down into view on its chains, runs a little too far and settles, over a dimmed world. On its left a bell turns slowly, on its right the plates: Resume, Settings, Return to title screen, Return to desktop. |
+| Settings | The last page of the full screen (below), from the title and from the pause plates too. Built: volume, music, effects, fullscreen, screen shake, beat cue, counter. Not built: scale, vsync, remapping keys and pad. |
+| Floors | A page of the full screen (below), in play and from the title once a floor is finished. The foundry from the side, six windows one above the other, each in its floor's own light; those not reached are bricked up and have no name. A light of hers marks the floor she is on. Starting one ends the descent under way, so it takes a second press. |
 | End | The great bell rings out; the bell tower at night is the credits' backdrop, with the workers she spared ringing its bells (steps/10). |
 
 ## Accessibility
@@ -42,9 +42,9 @@ Only bosses get a bar; Ringers die to one strike and show none. Once a Warden st
 
 The stick, the d-pad and the keys all move and change values; the stick repeats while held. B, Esc or right-click goes back, so no screen has a BACK plate. A stick still held from running does nothing in a menu that opens over play until it is let go.
 
-## The full-screen game UI (agreed 2026-12-16, MVP2, not built)
+## The full-screen game UI (agreed 2026-12-16, MVP2; the screen and the settings are built, steps/18-pages.md)
 
-- **One screen, three pages:** the tree (PROGRESSION.md), the book (below) and the settings. Opened with one button in play, or at a shrine. Pages turn with the shoulder buttons or Q and E. The world is hidden behind it and the fight stands still.
+- **One screen, four pages:** the tree (PROGRESSION.md), the book (below), the floors and the settings. Opened with one button in play: Tab, or the pad's View button. Pages turn with the shoulder buttons or Q and E. The world is hidden behind it and the fight stands still.
 - **Tuning happens at a shrine,** or where a needed move's point is picked up. Anywhere else the tree can only be looked at.
 - **Pause stays small.** Resume, settings and quit keep the plates on chains. The full screen is for looking things up, not for stopping.
 - **Same making as the rest:** cast bronze, stamped letters, drawn in code, square corners.

@@ -35,65 +35,6 @@ pub(crate) fn menu_letterbox_rect(ctx: &egui::Context) -> egui::Rect {
 impl JourneyGame {
     //? Unreachable since step 6: the title and the Workshop replaced it. Kept on purpose, not
     //? deleted (Vivek's call); see docs/steps/06-ui.md.
-    pub(crate) fn show_splash_screen(&mut self, ctx: &egui::Context, timer: f32) {
-        let alpha = if timer > 2.5 {
-            (3.0 - timer) / 0.5
-        } else if timer < 0.5 {
-            timer / 0.5
-        } else {
-            1.0
-        };
-        let theme = journey_ui::theme();
-        let color = egui::Color32::from_rgba_unmultiplied(
-            theme.text.r(),
-            theme.text.g(),
-            theme.text.b(),
-            (255.0 * alpha.clamp(0.0, 1.0)) as u8,
-        );
-
-        let splash_bg = theme.bg_deep;
-        let letterbox = menu_letterbox_rect(ctx);
-        ctx.layer_painter(egui::LayerId::new(
-            egui::Order::Background,
-            egui::Id::new("splash_bg"),
-        ))
-        .rect_filled(letterbox, 0.0, splash_bg);
-
-        let ui_scale = (letterbox.height() / 1080.0).clamp(0.3, 1.0);
-
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(ctx, |_| {});
-
-        egui::Area::new(egui::Id::new("splash_center"))
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
-                let padded_w = (letterbox.width() - 80.0 * ui_scale).max(160.0);
-                ui.set_min_width(padded_w);
-                ui.vertical_centered(|ui| {
-                    ui.label(
-                        egui::RichText::new("Untitled Game")
-                            .size(48.0 * ui_scale)
-                            .strong()
-                            .color(color),
-                    );
-                    ui.add_space(12.0 * ui_scale);
-                    ui.label(
-                        egui::RichText::new("Journey Engine")
-                            .size(16.0 * ui_scale)
-                            .color(egui::Color32::from_rgba_unmultiplied(
-                                theme.accent.r(),
-                                theme.accent.g(),
-                                theme.accent.b(),
-                                (180.0 * alpha.clamp(0.0, 1.0)) as u8,
-                            )),
-                    );
-                });
-            });
-    }
-
-    //? Unreachable since step 6: the title and the Workshop replaced it. Kept on purpose, not
-    //? deleted (Vivek's call); see docs/steps/06-ui.md.
     pub(crate) fn show_start_menu(
         &mut self,
         ctx: &egui::Context,

@@ -159,10 +159,7 @@ impl AudioAssets {
                 .iter()
                 .map(|p| score::parry_bells(p).into_iter().map(rendered).collect())
                 .collect(),
-            drones: score::pieces()
-                .iter()
-                .map(|p| rendered(score::drone(p)))
-                .collect(),
+            drones: score::together(score::pieces(), |p| rendered(score::drone(p))),
             piece: 0,
             score_voices: score::instruments()
                 .into_iter()

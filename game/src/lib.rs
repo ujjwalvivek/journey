@@ -28,6 +28,7 @@ pub mod level_editor;
 pub mod met;
 pub mod molten;
 pub mod offering;
+pub mod overture;
 pub mod pages;
 mod player;
 pub mod pour;
@@ -274,11 +275,8 @@ pub enum GameState {
     Workshop,
     //? After the last floor there is: credits over the tower.
     End,
-    //? Unreachable since step 6: the title and the Workshop replaced it. Kept on purpose, not
-    //? deleted (Vivek's call); see docs/steps/06-ui.md.
-    Splash {
-        timer: f32,
-    },
+    //? Two lines before the title, which finishes the second (art/splash.rs).
+    Splash,
     //? Unreachable since step 6: the title and the Workshop replaced it. Kept on purpose, not
     //? deleted (Vivek's call); see docs/steps/06-ui.md.
     StartMenu {
@@ -362,6 +360,10 @@ pub struct JourneyGame {
     menus: screens::Menus,
     font: art::font::Font,
     title_art: art::title::TitleArt,
+    splash_art: art::splash::Splash,
+    //? A button was down on the last frame of the splash: a held one skips nothing.
+    splash_held: bool,
+    overture: overture::Overture,
     //? Great bells on chains that can be cut down (the Warden's hall).
     great_bells: Vec<hanging_bell::HangingBell>,
     //? The one over the founder's pit that she stands on, and whether she is on it or over it.
@@ -432,7 +434,8 @@ pub struct JourneyGame {
     //? The drone loudness last asked for, so it is only changed when it must.
     drone_level: f64,
     //? She has come to a floor with another drone: one gives way to the other.
-    new_drone: bool,
+    //? The piece whose drone is playing.
+    drone_of: Option<usize>,
     frame_log: FrameLog,
     tally: save::Tally,
     //? This death is in the tally.
@@ -553,6 +556,7 @@ impl JourneyGame {
             Choice::ToTitle => {
                 self.reset_run();
                 self.menus.index = 0;
+                self.overture = overture::Overture::struck();
                 self.state = GameState::Title { leave: None };
             }
             Choice::Quit => ctx.request_exit = true,
@@ -1039,10 +1043,7 @@ impl JourneyGame {
             .iter()
             .position(|p| std::ptr::eq(*p, piece))
             .unwrap_or(0);
-        if self.audio_assets.piece != place {
-            self.audio_assets.piece = place;
-            self.new_drone = true;
-        }
+        self.audio_assets.piece = place;
         self.clock.set_bpm(piece.bpm);
         self.score = score::Score::new(piece);
         self.score_notes.clear();
@@ -1982,6 +1983,10 @@ impl JourneyGame {
         }
     }
 
+    fn starts_with_splash() -> bool {
+        std::env::var_os("JOURNEY_SPLASH").is_some() || !Self::autoplay_requested()
+    }
+
     fn autoplay_requested() -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -2181,7 +2186,6 @@ impl JourneyGame {
 
     fn update_music_state(&mut self, ctx: &mut Context<JourneyAction>) {
         let desired = match self.state {
-            GameState::Splash { .. } => AudioMusicState::None,
             GameState::StartMenu { .. }
             | GameState::Options {
                 return_state: MenuReturnState::StartMenu,
@@ -2192,6 +2196,7 @@ impl JourneyGame {
             GameState::InGame
             | GameState::Paused
             | GameState::Options { .. }
+            | GameState::Splash
             | GameState::Title { .. }
             | GameState::Pages { .. }
             | GameState::Workshop
@@ -2378,10 +2383,32 @@ impl JourneyGame {
         );
     }
 
+    //? Splash, title and what is opened from them: the overture plays.
+    fn before_play(&self) -> bool {
+        matches!(
+            self.state,
+            GameState::Splash
+                | GameState::Title { leave: None }
+                | GameState::Workshop
+                | GameState::Pages {
+                    from: pages::Opened::Title
+                }
+        )
+    }
+
+    //? The title's tune is the tower's, whichever floor is waiting behind it.
+    fn drone_wanted(&self) -> usize {
+        if self.before_play() {
+            0
+        } else {
+            self.audio_assets.piece
+        }
+    }
+
     //? The floors have the score's drone under them; old ASCII levels keep their loop.
     fn floor_music(&self) -> Option<&engine::StaticSoundData> {
         if self.level.materials.is_some() {
-            self.audio_assets.drones[self.audio_assets.piece].as_ref()
+            self.audio_assets.drones[self.drone_wanted()].as_ref()
         } else {
             self.audio_assets.bg_music.as_ref()
         }
@@ -2428,11 +2455,16 @@ impl JourneyGame {
             self.drone_level = -1.0;
             return;
         }
-        if std::mem::take(&mut self.new_drone)
-            && let Some(data) = self.floor_music()
-        {
-            ctx.audio.play_music(data, 3.0);
-            self.drone_level = -1.0;
+        let wanted = Some(self.drone_wanted());
+        if self.drone_of != wanted {
+            //* The first one was started by `update_music_state`.
+            if self.drone_of.is_some()
+                && let Some(data) = self.floor_music()
+            {
+                ctx.audio.play_music(data, 3.0);
+                self.drone_level = -1.0;
+            }
+            self.drone_of = wanted;
         }
         //? The drone rises for a fight and sinks behind the menus.
         let quiet = self
@@ -2577,6 +2609,13 @@ impl GameApp for JourneyGame {
             },
             font: art::font::Font::new(ctx),
             title_art: art::title::TitleArt::new(ctx, art::title::TitleStyle::from_env()),
+            splash_art: art::splash::Splash::new(ctx),
+            splash_held: true,
+            overture: if Self::starts_with_splash() {
+                overture::Overture::default()
+            } else {
+                overture::Overture::struck()
+            },
             great_bells,
             great_swing,
             great_art: None,
@@ -2618,8 +2657,11 @@ impl GameApp for JourneyGame {
             vfx_bursts: Vec::new(),
             using_gamepad: false,
             menu_index: 0,
-            //? Scripted play skips the title unless JOURNEY_TITLE is set.
-            state: if Self::autoplay_requested() && std::env::var_os("JOURNEY_TITLE").is_none() {
+            //? Scripted play skips the title unless JOURNEY_TITLE is set, and the splash unless
+            //? JOURNEY_SPLASH is.
+            state: if Self::starts_with_splash() {
+                GameState::Splash
+            } else if Self::autoplay_requested() && std::env::var_os("JOURNEY_TITLE").is_none() {
                 GameState::InGame
             } else {
                 GameState::Title { leave: None }
@@ -2629,7 +2671,7 @@ impl GameApp for JourneyGame {
             score: score::Score::default(),
             score_notes: Vec::new(),
             drone_level: -1.0,
-            new_drone: false,
+            drone_of: None,
             frame_log: FrameLog::default(),
             tally: save::Tally::default(),
             death_counted: false,
@@ -2704,6 +2746,12 @@ impl GameApp for JourneyGame {
         if self.state == GameState::InGame {
             bot::step(self, ctx, fixed_time.tick);
         }
+        //? The title's clock; leaving, the clapper swings on but nothing more is played.
+        if self.before_play() {
+            self.overture.tick(&mut self.score_notes);
+        } else if matches!(self.state, GameState::Title { .. }) {
+            self.overture.tick(&mut Vec::new());
+        }
         if self.state == GameState::Benchmark {
             self.benchmark.fixed_update(ctx, fixed_time);
             return;
@@ -2711,7 +2759,7 @@ impl GameApp for JourneyGame {
 
         //? State Machine Handling
         match self.state {
-            GameState::Splash { .. }
+            GameState::Splash
             | GameState::StartMenu { .. }
             | GameState::Options { .. }
             | GameState::Paused
@@ -4193,6 +4241,26 @@ impl GameApp for JourneyGame {
             }
         }
 
+        self.menus.tune = self.overture.seconds(ctx.interpolation_alpha);
+        if self.state == GameState::Splash {
+            ctx.camera_zoom = 1.0;
+            ctx.camera_offset_x = self.camera_x.round();
+            ctx.camera_offset_y = self.camera_y.round();
+            let down = ctx.input.any_keyboard_or_mouse()
+                || ctx.input.any_gamepad()
+                || ctx.input.is_key_pressed(engine::Key::Enter);
+            let skip = down && !self.splash_held;
+            self.splash_held = down;
+            if skip {
+                self.overture = overture::Overture::struck();
+            }
+            if skip || self.menus.tune >= 0.0 {
+                self.state = GameState::Title { leave: None };
+                self.menus.ignore_held_stick();
+            }
+            return;
+        }
+
         //? Title, pause and settings: the plates take the input; the world waits behind them.
         if let Some(screen) = self.current_screen() {
             ctx.camera_zoom = 1.0;
@@ -4306,15 +4374,7 @@ impl GameApp for JourneyGame {
 
         //? State Machine Handling
         match self.state {
-            GameState::Splash { ref mut timer } => {
-                *timer -= ctx.delta_time;
-                if *timer <= 0.0 {
-                    self.state = GameState::StartMenu {
-                        animation_progress: 0.0,
-                    };
-                }
-                return;
-            }
+            GameState::Splash => return,
             GameState::StartMenu {
                 ref mut animation_progress,
             } => {
@@ -4488,10 +4548,13 @@ impl GameApp for JourneyGame {
             return;
         }
 
-        if matches!(
-            self.state,
-            GameState::Splash { .. } | GameState::StartMenu { .. }
-        ) {
+        if matches!(self.state, GameState::StartMenu { .. }) {
+            return;
+        }
+        if self.state == GameState::Splash {
+            let camera = engine::Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y);
+            let t = self.menus.tune + overture::LEAD as f32;
+            self.splash_art.draw(ctx, &self.font, camera, t);
             return;
         }
 
@@ -5053,9 +5116,6 @@ impl GameApp for JourneyGame {
         params: &mut engine::SceneParams,
     ) {
         match self.state {
-            GameState::Splash { timer } => {
-                self.show_splash_screen(ctx, timer);
-            }
             GameState::StartMenu { animation_progress } => {
                 self.show_start_menu(ctx, engine_ctx, animation_progress);
             }
@@ -5067,7 +5127,8 @@ impl GameApp for JourneyGame {
                 self.show_options_menu(ctx, engine_ctx, params, return_state, current_tab);
             }
             //? The game's own menus are drawn in render(), not in egui.
-            GameState::Paused
+            GameState::Splash
+            | GameState::Paused
             | GameState::Title { .. }
             | GameState::Pages { .. }
             | GameState::Workshop

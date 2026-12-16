@@ -15,6 +15,7 @@ pub mod pour;
 pub mod ringer;
 pub mod shaft;
 mod shafts;
+pub mod splash;
 pub mod surge;
 pub mod title;
 pub mod tower;

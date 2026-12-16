@@ -181,6 +181,8 @@ pub struct Menus {
     //? The last device used was a gamepad: prompts show its buttons.
     pub gamepad: bool,
     pub title_style: TitleStyle,
+    //? Seconds since the first blow of the title's tune (overture.rs).
+    pub tune: f32,
     //? The bell title turns toward the chosen word: where it is now, and when it was last drawn.
     spin: Cell<f32>,
     logo: crate::art::logo::Logo,
@@ -204,6 +206,7 @@ impl Menus {
             can_continue: false,
             gamepad: false,
             title_style: TitleStyle::Bell,
+            tune: 0.0,
             spin: Cell::new(0.0),
             logo: crate::art::logo::Logo::new(),
             last_draw: Cell::new(0.0),
@@ -963,7 +966,7 @@ impl Menus {
         self.logo.draw(
             ctx,
             camera + Vec2::new(BELL_CX, front - 3.0),
-            (time, alpha),
+            (self.tune, alpha),
             |dx| bell_ring_y(BELL_TITLE_Y, dx / r) - front,
             |dx| (bell_lit(dx / r, front) * 1.2).max(0.46),
         );

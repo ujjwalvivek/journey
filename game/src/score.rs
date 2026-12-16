@@ -535,6 +535,11 @@ pub enum Voice {
     Anvil(u8),
     //? The Warden's bell.
     Toll(u8),
+    //? The title's (overture.rs): the great bell struck, a low rod left to ring, and strings
+    //? held for so many seconds.
+    Knell(u8),
+    Rod(u8),
+    Held(u8, u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -845,7 +850,7 @@ fn placed(dry: &[f32], pan: f32, wet: f32, peak: f32) -> Vec<Frame> {
 //? The bells parries ring on a floor: struck hard, close by.
 pub fn parry_bells(piece: &Piece) -> Vec<Vec<Frame>> {
     let ring = |&b: &(u8, bool)| placed(&tuned_bell(b, 2.6, 0.1), 0.0, 0.35, 0.55);
-    piece.bells.iter().map(ring).collect()
+    together(&piece.bells, ring)
 }
 
 pub fn drone(piece: &Piece) -> Vec<Frame> {
@@ -877,7 +882,66 @@ fn render(voice: Voice) -> Vec<Frame> {
             let dry = inst::bell(RATE, hz(note), 4.0, Tierce::Minor, 0.45);
             placed(&dry, 0.0, 0.5, 0.6)
         }
+        Voice::Knell(note) => {
+            let dry = inst::bell(RATE, hz(note), 8.0, Tierce::Minor, 0.7);
+            placed(&dry, 0.0, 0.6, 0.6)
+        }
+        Voice::Rod(note) => {
+            let part = |ratio: f32, amp, decay| inst::Partial {
+                freq: hz(note) * ratio,
+                amp,
+                decay,
+            };
+            let dry = inst::struck(
+                RATE,
+                4.0,
+                &[
+                    part(1.0, 0.8, 1.1),
+                    part(1.003, 0.25, 1.5),
+                    part(2.0, 0.30, 0.8),
+                    part(3.0, 0.12, 0.45),
+                    part(4.02, 0.07, 0.25),
+                    part(6.1, 0.03, 0.08),
+                ],
+            );
+            placed(&dry, 0.0, 0.5, 0.5)
+        }
+        Voice::Held(note, seconds) => {
+            let dry = inst::bowed(RATE, hz(note), f32::from(seconds) * 1.35 + 0.8, 0.45, 0.5);
+            placed(&dry, 0.0, 0.6, 0.42)
+        }
     }
+}
+
+//? Work out many sounds at once, as many as there are cores, in the order given.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn together<T: Sync, R: Send>(of: &[T], make: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let cores = std::thread::available_parallelism().map_or(4, usize::from);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut made: Vec<(usize, R)> = std::thread::scope(|s| {
+        let work = || {
+            let mut mine = Vec::new();
+            loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(one) = of.get(i) else {
+                    return mine;
+                };
+                mine.push((i, make(one)));
+            }
+        };
+        let hands: Vec<_> = (0..cores.min(of.len())).map(|_| s.spawn(work)).collect();
+        hands
+            .into_iter()
+            .flat_map(|h| h.join().expect("a sound could not be made"))
+            .collect()
+    });
+    made.sort_by_key(|(i, _)| *i);
+    made.into_iter().map(|(_, r)| r).collect()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn together<T, R>(of: &[T], make: impl Fn(&T) -> R) -> Vec<R> {
+    of.iter().map(make).collect()
 }
 
 //? Every sound the pieces can ask for, each once.
@@ -896,9 +960,10 @@ pub fn instruments() -> Vec<(Voice, Vec<Frame>)> {
         voices.extend(tune.map(|&(_, n, long)| Voice::Tune(p.bars[usize::from(n)], long)));
         voices.push(Voice::Toll(p.toll));
     }
+    voices.extend(crate::overture::voices());
     let mut seen = std::collections::HashSet::new();
     voices.retain(|v| seen.insert(*v));
-    voices.into_iter().map(|v| (v, render(v))).collect()
+    together(&voices, |v| (*v, render(*v)))
 }
 
 #[cfg(test)]

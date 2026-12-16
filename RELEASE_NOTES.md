@@ -21,7 +21,7 @@ Sound made from modelled bells, bars and strings, sprites turned without leaving
 ### What you may have to change
 
 - A `match` over `Key` or `RenderLayer` without a wildcard arm needs the new variants.
-- If you build `SpriteInstance` field by field, it has a new field, `turn`. `None` is what it was before.
+- If you build a `sprite::Sprite` field by field, it has a new field, `turn`. `None` is what it was before.
 
 ### The game
 

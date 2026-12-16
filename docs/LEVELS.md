@@ -25,7 +25,7 @@ Rules:
 | 2. Tuning hall | Rows of bells on lathes, galleries above | Deflecting drops; breaking a Bearer | Ringers, Casters, Bearers | Dash |
 | 3. Chain shafts | Deep vertical shafts, chains, drop hammers | Swinging anchors; falling while fighting | Riggers, Ringers | Swing |
 | 4. Furnaces | Ladles that fill the pits, steam vents, heat haze | Bouncing off what is below her; crossing between pours; mixed groups | All, and the Stoker | Down strike |
-| 5. Casting floor | The great bell hanging over the pit | Everything, at the hardest | All, then the floor's Warden | The way down |
+| 5. Casting floor | Four galleries down the face of the great bell; ash and sand, no fire | Reading a feint; attacking to open a fight | All, the Moulder, then the Listener | The way down |
 | 6. The pit | Under the great bell | The founder | The founder | The end |
 
 The starting move set is smaller than today's; moves unlock as above.

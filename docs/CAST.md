@@ -44,6 +44,7 @@ No loot system. Each floor's new move comes with a piece of kit that shows on he
 | Bearer | Heavy, a small bell as a shield | Plants feet, shield lowers | Needs three parries in one phrase to break; its back is bare (steps/11) | Doesn't move: launches you straight up |
 | Rigger | Hangs from chains, swings across shafts | Swing slows at the top | Staggers mid-air | A moving anchor: you swing with it |
 | Stoker | A lit stove strapped to its chest; a sheet of fire along the floor that no parry answers | Feet planted, the grate goes white, the lid rattles | Nothing to parry; too hot to strike until a blow from above slams the lid | Same as Ringer, once its lid is down |
+| Moulder | In a mould no blade goes through; burnt and quick once out of it | Iron overhead; flinch and it stops and waits. Only the blow that is meant glints | The mould bursts; the second time it staggers | Same as Ringer, once out |
 | Warden | One per floor, a bell on a chain as a flail | The bell rings before each phrase | Parry a whole phrase to crack the bell | — |
 
 Not enemies, but part of the fights: drop hammers that fall on the beat and can't be parried, ladles that fill their pits with metal and let them drain, steam vents that carry her up, and hanging bells that ring when you grapple, pass or strike them.
@@ -70,3 +71,8 @@ This replaces the one-beat tell and the rhythm patterns above. Waiting for the b
 - She can parry and strike on the rope: one hand holds on, the swing goes on.
 - A Rigger or the shafts' Warden hits with its whole body for the whole pass, in both directions.
 - The Warden takes three blows. Answering a whole phrase staggers it and opens it to one blow; that blow cracks its bell and it is back on guard. Outside a stagger its armour turns the blade. (Before, parrying alone cracked the bell and only the last blow was hers.)
+
+## Floor 5's two (2026-12-16, duel.rs)
+
+- **The Moulder**, second version. Packed in the loam mould of a bell, hooped with iron, fire showing in its cracks; no blade goes through that. It watches her: a parry thrown before its blow glints stops the blow in the air, and it lands 17 ticks later, while that parry (20) is running out. It can be drawn twice in one attack. Once it has glinted, for the last 12 ticks, it is meant and a parry works. It also makes false drops of its own, always one in its first attack. A parry thrown at somebody else's blow or at a drop does not draw it, so a group can always be answered. One answer, or a blow from above, bursts the mould. What steps out is burnt, lean and three times as quick, slips a blade it sees coming, and is open only once parried or for a moment after its own swing.
+- **The Listener**, floor 5's Warden. Catches every blade, from any side, and answers it. Parry the answer and strike again within 48 ticks; three answers in one breath open them, then four, then five. Every second one they step back and have to be followed. Parrying what they start themselves opens nothing, so waiting never wins. With one crack their answers have false drops in them, with two some are double, and the light goes out: what is left is a little round her rod, the glint, and the flash when bronze meets bronze.

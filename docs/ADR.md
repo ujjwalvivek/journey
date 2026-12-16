@@ -15,7 +15,7 @@ Each decision gets a number, a status and the reason. Proposed means open for di
 | D-009 | Setting: a bell foundry | Accepted | 2026-12-15 |
 | D-010 | Cast: the tuner and five enemy types (CAST.md) | Accepted | 2026-12-15 |
 | D-011 | Levels: floor flow and five floors (LEVELS.md), authored in LDtk; replaces D-005 | Accepted | 2026-12-15 |
-| D-012 | Story (LORE.md), the name Strike Note, the founder as a sixth fight | Accepted | 2026-12-15 |
+| D-012 | Story (LORE.md), the name Strike Note (now Strike A Note), the founder as a sixth fight | Accepted | 2026-12-15 |
 
 ## D-001: game/ is a mock
 
@@ -120,6 +120,6 @@ Characters: drawn by code from a few pixels and shapes, animated by the simulati
 
 ## D-012: Story and name
 
-**Decision.** The story in LORE.md: a deaf founder melting every bell into one great bell so that he may hear it; the tuner goes down from the tower; spared workers fill the tower in the credits. The game is called Strike Note. The tuner's face is never shown. The founder is a sixth fight after the five floors.
+**Decision.** The story in LORE.md: a deaf founder melting every bell into one great bell so that he may hear it; the tuner goes down from the tower; spared workers fill the tower in the credits. The game is called Strike Note (Strike A Note since 2026-12-16). The tuner's face is never shown. The founder is a sixth fight after the five floors.
 
 **Why.** Every mechanic has a reason in the story (rhythm from deafness and the hammers, stagger from a ringing parry, killing costs anchors and the ending), and it is told without text apart from one inscription.

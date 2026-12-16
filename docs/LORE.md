@@ -24,8 +24,18 @@ The tuner works alone at the top of the bell tower. A tuner must hear: they shav
 | 2. Tuning hall | Lathes stopped, half-tuned bells dragged off on rails toward the stairs. Casters guarding the carts. | Bells aren't being made anymore, only collected. |
 | 3. Chain shafts | Bells sinking down the shafts on chains, Riggers riding them. You grapple from bell to bell as they go down. | They all go to one place. |
 | 4. Furnaces | Bells tipped into the melt. The dented bell from the tower goes in while you watch. | They are being destroyed to make one thing. |
-| 5. Casting floor | The great bell, finished, hanging over the pit on one rope. Its inscription runs around the rim: SO THAT I MAY HEAR IT. The floor's Warden guards the way down to it. | Why. |
+| 5. Casting floor | The great bell, finished, hanging on one rope, packed in clay to keep it quiet. Cast round it, a line to a storey: SO THAT I MAY HEAR IT. Under its mouth, a pair of ear wraps on a post, clean, a row of tuning forks, and somebody with bare ears. | Why. And that somebody here can hear. |
 | 6. The pit | The founder, alone with his bell. | The last fight. |
+
+## The Listener (the twist, agreed 2026-12-16)
+
+A deaf founder cannot tell whether his bell is any good. Somebody has to hear it for him. The tuner before her went down to do it: the same coat gone the colour of ash, the same rod, hair gone grey, the Wardens' red on the shoulders, no wraps.
+
+The bell is flawed. The Listener knows, and has never told him.
+
+Nothing says so. What the player can see: wraps that were never worn, forks in a row, a figure who stands with their back turned and moves only when they hear her land, who fights as she fights, and who needs no light. And at the end the great bell rings once and cracks, and one person in the foundry is not surprised. Spared, they ring in the tower with the others.
+
+This is the one exception to everyone below being deaf.
 
 ## Why the workers fight, and why in rhythm
 
@@ -47,6 +57,6 @@ Killing a worker is always allowed and often easier. It also removes an anchor i
 
 ## Decided
 
-- **Name: Strike Note.** In bell founding, the strike note is the pitch you hear the moment a bell is struck. A strike, a note: the game's two halves in a real word from the trade. No game under that name turned up in a search.
+- **Name: Strike A Note** (2026-12-16; Strike Note until then). In bell founding, the strike note is the pitch you hear the moment a bell is struck. A strike and a note are the game's two halves, and said as an order it is what she does: to a bell, with her rod, and to everyone in her way.
 - **The tuner's face is never shown.** At play scale the head is a shape, and there is no close-up anywhere, the ending included. The player fills it in.
 - **The founder is a grand sixth fight**, after the floor 5 Warden.

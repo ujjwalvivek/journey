@@ -1,4 +1,4 @@
-# Strike Note
+# Strike A Note
 
 The game built on the Journey engine. The engine, journey-sound and journey-sequencer stay; everything in game/ is a mock being replaced.
 
@@ -64,7 +64,7 @@ Each floor adds one enemy, one move with its gear, and one material set for the 
 | 11 | 2. Tuning hall. First pass done: [steps/11](steps/11-tuning-hall.md) | Caster (molten drops to deflect), Bearer (three parries in a phrase), Dash and the greaves; lathes, rails, galleries |
 | 12 | 3. Chain shafts. First pass done: [steps/12](steps/12-chain-shafts.md) | Rigger (a moving anchor), drop hammers on the beat, the swing (hold the grapple) and the longer cape; chains, shafts |
 | 13 | 4. Furnaces. First pass done: [steps/13](steps/13-furnaces.md) | Ladles that fill the pits, steam vents, the down strike and the pauldron, the Stoker (fire no parry answers), a Warden standing in the melt |
-| 14 | 5. Casting floor | Everything together, the floor's Warden, the great bell over the pit |
+| 14 | 5. Casting floor. First pass done: [steps/14](steps/14-casting-floor.md) | The great bell as the level, the Moulder (feints), the Listener (a Warden who has to be attacked) |
 | 15 | 6. The pit | The founder, three parts (LEVELS.md) |
 | 16 | The ending | The great bell falls; the tower at night with the workers who were spared |
 

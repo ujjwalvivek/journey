@@ -48,6 +48,8 @@ pub struct Context<A: GameAction> {
     pub screen_height: f32,
     pub camera_offset_x: f32,
     pub camera_offset_y: f32,
+    //? How close the view is, about its own middle: 2.0 shows half as much, twice as big.
+    pub camera_zoom: f32,
     pub fps: f32,
     pub frame_time_ms: f32,
     perf: FrameStats,
@@ -109,6 +111,7 @@ impl<A: GameAction> Context<A> {
             sprite_batch: Vec::new(),
             camera_offset_x: 0.0,
             camera_offset_y: 0.0,
+            camera_zoom: 1.0,
             fps: 0.0,
             frame_time_ms: 0.0,
             perf: FrameStats::default(),

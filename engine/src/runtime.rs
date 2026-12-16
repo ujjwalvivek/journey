@@ -1388,6 +1388,7 @@ impl<G: GameApp> EngineState<G> {
         self.context.drain_ui_audio_events();
 
         //? Update camera position based on context before rendering.
+        self.camera.zoom = self.context.camera_zoom;
         self.camera
             .set_offset(self.context.camera_offset_x, self.context.camera_offset_y);
         self.sprite_renderer

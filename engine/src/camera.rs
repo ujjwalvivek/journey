@@ -81,6 +81,9 @@ pub struct Camera {
     pub offset_x: f32,
     pub offset_y: f32,
 
+    //* How close it is, about the middle of the view. 1.0 is the whole of it.
+    pub zoom: f32,
+
     //* Active screen shakes.
     pub shakes: Vec<ScreenShake>,
 
@@ -93,7 +96,7 @@ impl Camera {
     //* Create a new camera with given size, no offset.
     //* Computes the initial projection matrix and uniform.
     pub fn new(width: f32, height: f32) -> Self {
-        let view_proj = Self::build_projection(width, height, 0.0, 0.0);
+        let view_proj = Self::build_projection(width, height, 0.0, 0.0, 1.0);
         let uniform = CameraUniform::new(view_proj);
 
         Self {
@@ -101,6 +104,7 @@ impl Camera {
             height,
             offset_x: 0.0,
             offset_y: 0.0,
+            zoom: 1.0,
             shakes: Vec::new(),
             view_proj,
             uniform,
@@ -118,6 +122,7 @@ impl Camera {
             height,
             self.offset_x + shake.x,
             self.offset_y + shake.y,
+            self.zoom,
         );
         self.uniform = CameraUniform::new(self.view_proj);
     }
@@ -133,6 +138,7 @@ impl Camera {
             self.height,
             self.offset_x + shake.x,
             self.offset_y + shake.y,
+            self.zoom,
         );
         self.uniform = CameraUniform::new(self.view_proj);
     }
@@ -164,14 +170,27 @@ impl Camera {
     //* Build orthographic projection matrix.
     //* Maps (0, 0) at top-left to (width, height) at bottom-right → NDC [-1, 1].
     //? Shift the view by offset_x to follow the player
-    fn build_projection(width: f32, height: f32, offset_x: f32, offset_y: f32) -> Mat4 {
-        Mat4::orthographic_rh(
-            offset_x,
-            width + offset_x,
-            height + offset_y,
-            offset_y,
-            -1.0,
-            1.0,
-        )
+    fn build_projection(width: f32, height: f32, offset_x: f32, offset_y: f32, zoom: f32) -> Mat4 {
+        let zoom = zoom.max(0.01);
+        let (w, h) = (width / zoom, height / zoom);
+        let (x, y) = (offset_x + (width - w) / 2.0, offset_y + (height - h) / 2.0);
+        Mat4::orthographic_rh(x, x + w, y + h, y, -1.0, 1.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_keeps_the_middle_where_it_is() {
+        let at = |zoom: f32, x: f32, y: f32| {
+            Camera::build_projection(640.0, 360.0, 100.0, 50.0, zoom)
+                .project_point3(glam::Vec3::new(x, y, 0.0))
+        };
+        assert!(at(1.0, 420.0, 230.0).truncate().length() < 1e-5);
+        assert!(at(2.0, 420.0, 230.0).truncate().length() < 1e-5);
+        assert!((at(1.0, 740.0, 230.0).x - 1.0).abs() < 1e-5);
+        assert!((at(2.0, 580.0, 230.0).x - 1.0).abs() < 1e-5);
     }
 }

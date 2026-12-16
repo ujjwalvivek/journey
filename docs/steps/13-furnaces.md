@@ -63,7 +63,23 @@ wader.rs, art/wader.rs. He wades after her to a hammer's length, waist deep, and
 - Out of his reach she gets balls of metal. Sent back, they do nothing to him.
 - His ladle floods the low plates every round. The two high ones stay clear, and then they are in his reach.
 
-A scripted player answered a phrase, cracked the helm and landed back on the plate. The whole fight has not been won by hand or by script.
+Beaten by script on 2026-12-16: a bot that watches him and presses the buttons won four fights out of four without dying, in 42 to 44 seconds each, with every helm earned by a whole phrase. It starts at the shrine by his pit and fights on the left plates only. It found four faults, all fixed:
+
+- His metal took its height from any ladle in line with him, whatever the storey. The second one along the top of the floor hangs over the left end of his pit, and while that one was full he was lifted out of his own, some 80 cells up.
+- Standing on a high plate right over him, the ball could be on her the tick it left his hand. He now throws it from behind his back there, and it takes 19 ticks or more from anywhere.
+- A ball sent back counted as an answered blow, and after a crack it opened him by itself. It does nothing to him now, as written above.
+- The few ticks the game holds when she parries a ball came off the gap between his first two blows: 22 ticks, where a parry needs 25. His blows now keep their times.
+
+A phrase answered on a high plate while the metal drains bows him with his helm out of reach under the plate. The bot found no strike from there. The fifth blow of the last phrase usually comes that late, so the last crack is easiest from the low plates.
+
+### How he looks
+
+As first drawn: a chest like a boiler with a grate, a bell for a helm, one iron arm with the maul and one bare. Two redraws were tried and thrown out on 2026-12-16: an iron giant with chimneys and layered plates ("too heavy", "like a Japanese general from sekiro"), then a lean half-machine ("his anatomy is all over the place", the hands looked broken). Vivek: "The first warden was much better. Restore that but fix his bottoms." What changed on the first one:
+
+- He was cut off a few pixels over the metal, so nothing showed below his chest as it rose and sank. He now has hips and legs, and is drawn before the metal, which covers him with its own moving surface and heaps up a little round him. A test looks for him under the surface in every pose.
+- What he throws is seen in his hand, round, growing as he winds up, and leaves from there. With her right over him the arm is cocked behind his shoulder. A test holds the hand to where the ball starts.
+
+`cargo run --release --example wader -- out.ppm` writes his poses.
 
 ## The look
 
@@ -87,6 +103,7 @@ Test_Strike in game/assets/levels/dev.ldtk, made by tools/ldtk/test_strike.py: a
 
 ## Not checked
 
-- The Furnace Warden fought to the end by hand. Vivek played the floor down to his pit on 2026-12-16 and passed it ("all good"); by the log about 49 of 54 deaths were at the four bells, four in the Warden's pit, and none of his phrases was answered.
+- The Furnace Warden fought to the end by hand. Vivek played the floor down to his pit on 2026-12-16 and passed it ("all good", and the four bells "were fine"); none of his phrases was answered in that run.
+- His right-hand plates, by anyone.
 - How the music sounds, and the sounds borrowed for the bounce, pour, steam, fire and waves.
 - The web build in a browser; it now paints a fourth floor before it is needed.

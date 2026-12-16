@@ -4,6 +4,7 @@ pub mod font;
 mod hall;
 pub mod hammer;
 pub mod hangings;
+pub mod pour;
 pub mod ringer;
 pub mod shaft;
 mod shafts;

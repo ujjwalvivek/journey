@@ -479,14 +479,15 @@ impl Tuner {
                 }
             }
             S::AttackDown => {
-                let swing = ease(((t - 0.05) / 0.4).clamp(0.0, 1.0));
+                //* Point down at once: it can meet something three ticks in.
+                let swing = ease((t / 0.14).clamp(0.0, 1.0));
                 Pose {
                     lean: 0.15,
-                    front_arm: (0.4 - 0.5 * swing, 0.1),
-                    back_arm: (-1.0, 0.4),
-                    front_leg: (0.9, 1.3),
-                    back_leg: (0.2, 1.1),
-                    rod: -0.4 * swing,
+                    front_arm: (0.9 - 0.85 * swing, 0.5 - 0.5 * swing),
+                    back_arm: (-1.0 + 0.9 * swing, 0.3),
+                    front_leg: (1.2, 1.7),
+                    back_leg: (0.5, 1.7),
+                    rod: -0.9 * (1.0 - swing),
                     ..rest
                 }
             }

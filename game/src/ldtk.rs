@@ -52,6 +52,7 @@ pub struct LdtkEntity {
     pub identifier: String,
     //* Pivot position in level pixels.
     pub px: [f32; 2],
+    pub size: [f32; 2],
     //* Enum or string fields by name, e.g. an Enemy's "kind".
     pub fields: Vec<(String, String)>,
 }
@@ -108,6 +109,10 @@ struct EntityJson {
     #[serde(rename = "__identifier")]
     identifier: String,
     px: [f32; 2],
+    #[serde(default)]
+    width: f32,
+    #[serde(default)]
+    height: f32,
     #[serde(rename = "fieldInstances", default)]
     field_instances: Vec<FieldJson>,
 }
@@ -158,6 +163,7 @@ pub fn read_level(project_json: &str, level: Option<&str>) -> Result<LdtkLevel, 
                 .map(|e| LdtkEntity {
                     identifier: e.identifier.clone(),
                     px: e.px,
+                    size: [e.width, e.height],
                     fields: e
                         .field_instances
                         .iter()

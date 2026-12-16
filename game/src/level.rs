@@ -165,6 +165,11 @@ pub struct Level {
     pub bolts: Vec<f32>,
     //* Molten metal, a cell each: death to touch.
     pub molten: Vec<AABB>,
+    //* Pits the ladles fill: the room the metal takes, the lip it leaves by, and which third
+    //* of the round it starts on.
+    pub pours: Vec<(AABB, Vec2, u64)>,
+    //* Steam vents, where each stands on the floor.
+    pub vents: Vec<Vec2>,
     pub bell_floors: Vec<f32>,
     //* Moves gained on the way: where they lie (standing position) and which.
     pub unlocks: Vec<(Vec2, crate::player::Move)>,
@@ -302,6 +307,8 @@ impl Level {
             pairs: Vec::new(),
             bolts: Vec::new(),
             molten: Vec::new(),
+            pours: Vec::new(),
+            vents: Vec::new(),
             bell_floors: Vec::new(),
             unlocks: Vec::new(),
             materials: None,
@@ -329,6 +336,8 @@ impl Level {
         self.pairs.clear();
         self.bolts.clear();
         self.molten.clear();
+        self.pours.clear();
+        self.vents.clear();
         self.bell_floors.clear();
         self.unlocks.clear();
 
@@ -376,6 +385,12 @@ impl Level {
             }
         }
 
+        //? Which third of its round a hammer or a ladle keeps to.
+        let turn = |e: &ldtk::LdtkEntity| match LdtkLevel::field(e, "turn").as_deref() {
+            Some("Second") => 1,
+            Some("Third") => 2,
+            _ => 0,
+        };
         for entity in &source.entities {
             let pivot = Vec2::new(entity.px[0], top + entity.px[1]);
             //? Standing entities have their pivot on the ground; the game places them a tile and a half up,
@@ -401,14 +416,10 @@ impl Level {
                 "DropHammer" => {
                     //* Just inside the air it stands in.
                     let at = Vec2::new(entity.px[0], entity.px[1] - 1.0);
-                    let turn = match LdtkLevel::field(entity, "turn").as_deref() {
-                        Some("Second") => 1,
-                        Some("Third") => 2,
-                        _ => 0,
-                    };
                     let above = top + crate::art::world::chain_top(&source, at);
                     let foot = top + crate::art::world::floor_below(&source, at);
-                    self.hammers.push((Vec2::new(pivot.x, foot), above, turn));
+                    self.hammers
+                        .push((Vec2::new(pivot.x, foot), above, turn(entity)));
                 }
                 "Counterweight" => {
                     let at = Vec2::new(entity.px[0], entity.px[1]);
@@ -416,6 +427,18 @@ impl Level {
                     let axle = above + crate::rigging::WHEEL + 10.0;
                     self.pairs.push((pivot, axle));
                 }
+                "Pour" => {
+                    let size = Vec2::new(entity.size[0], entity.size[1]);
+                    let area = AABB::from_top_left(pivot, size);
+                    //* The ladle over it; without one it comes in from the middle, high up.
+                    let ladle = source.entities.iter().filter(|e| e.identifier == "Ladle");
+                    let over = ladle
+                        .map(|e| Vec2::new(e.px[0], top + e.px[1]))
+                        .find(|l| l.x > area.min().x && l.x < area.max().x && l.y < area.min().y);
+                    let lip = over.unwrap_or(Vec2::new(area.center.x, area.min().y - 160.0));
+                    self.pours.push((area, lip, turn(entity)));
+                }
+                "Vent" => self.vents.push(pivot),
                 "Anchor" => {
                     let at = Vec2::new(entity.px[0], entity.px[1]);
                     self.bolts
@@ -450,7 +473,7 @@ impl Level {
                 }
                 "Exit" => self.exit_spawn = Vec2::new(pivot.x, pivot.y - half_tile),
                 //* Decor, painted with the level by the world art.
-                "GreatBell" | "Column" | "Lathe" | "Cart" => {}
+                "GreatBell" | "Column" | "Lathe" | "Cart" | "Ladle" => {}
                 other => log::warn!("Level {}: unknown entity {other}", source.identifier),
             }
         }
@@ -504,6 +527,8 @@ impl Level {
         self.grapple_nodes.clear();
         self.bolts.clear();
         self.molten.clear();
+        self.pours.clear();
+        self.vents.clear();
         self.pairs.clear();
         self.hammers.clear();
         self.enemy_spawns.clear();
@@ -699,6 +724,14 @@ impl Level {
         }
     }
 
+    //? Whether the way on from `here` is to the right: toward the shrine after `checkpoint`,
+    //? or the exit past the last. None if it is straight up or down.
+    pub fn onward(&self, checkpoint: Option<usize>, here: f32) -> Option<bool> {
+        let next = checkpoint.map_or(0, |i| i + 1);
+        let on = self.bells.get(next).map_or(self.exit_spawn.x, |b| b.x);
+        ((on - here).abs() > 2.0).then_some(on > here)
+    }
+
     //? Whether a body is in molten metal.
     pub fn burns(&self, body: &AABB) -> bool {
         self.molten.iter().any(|m| m.check_collision(body))
@@ -737,6 +770,13 @@ impl Level {
             }
             for cell in &mut self.molten {
                 cell.center.y += dy;
+            }
+            for (area, lip, _) in &mut self.pours {
+                area.center.y += dy;
+                lip.y += dy;
+            }
+            for vent in &mut self.vents {
+                vent.y += dy;
             }
             for bell in &mut self.bells {
                 bell.y += dy;
@@ -966,6 +1006,47 @@ mod tests {
             level.shift(448.0);
             for (a, b) in before.iter().zip(placed(&level)) {
                 assert_eq!(a + 448.0, b, "{name}");
+            }
+        }
+    }
+
+    //? Which way the level goes on from its start and from each shrine, read off the maps.
+    #[test]
+    fn she_faces_the_way_on_from_every_start() {
+        let ways = ["RRLR", "LLRLRR", "LLLLLRRRLL"];
+        for (f, ways) in ways.iter().enumerate() {
+            let level = Level::load(640.0, 360.0, f);
+            assert_eq!(level.bells.len() + 1, ways.len(), "floor {}", f + 1);
+            for (n, way) in ways.chars().enumerate() {
+                let (at, here) = match n.checked_sub(1) {
+                    Some(i) => (Some(i), level.bells[i].x),
+                    None => (None, level.player_spawn.x),
+                };
+                assert_eq!(
+                    level.onward(at, here),
+                    Some(way == 'R'),
+                    "floor {}, start {n}",
+                    f + 1
+                );
+            }
+        }
+    }
+
+    //? Every worker that walks is held to a ledge, and one wide enough to fight on.
+    #[test]
+    fn every_worker_has_a_ledge_to_keep_to() {
+        for f in 0..FLOORS.len() {
+            let level = Level::load(640.0, 360.0, f);
+            for &(at, kind) in &level.enemy_spawns {
+                let hangs = kind == EnemyType::Rigger || kind == EnemyType::Warden && f == 2;
+                let mut e = crate::enemy::Enemy::new(at, kind);
+                e.bind_to_platform(level.all_aabbs());
+                let wide = e.spawn_platform.map_or(0.0, |p| p.size.x);
+                assert!(
+                    hangs || wide >= 14.0 * 16.0,
+                    "{kind:?} on floor {}: {wide}",
+                    f + 1
+                );
             }
         }
     }

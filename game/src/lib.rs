@@ -22,6 +22,7 @@ pub mod level_editor;
 pub mod met;
 pub mod molten;
 mod player;
+pub mod pour;
 pub mod projectile;
 pub mod rigger;
 pub mod rigging;
@@ -299,6 +300,7 @@ pub struct JourneyGame {
     hangings: Option<art::hangings::Hangings>,
     rigging: rigging::Rigging,
     hammers: Vec<hammer::Hammer>,
+    pours: Vec<pour::Pour>,
     //? Seconds since the floor's name was stamped on screen, while it shows.
     floor_title_t: Option<f32>,
     //? Unlocks already taken this run (indices into level.unlocks).
@@ -600,6 +602,7 @@ impl JourneyGame {
         self.hangings = Self::build_hangings(&self.level);
         self.rigging = rigging::Rigging::default();
         self.hammers.clear();
+        self.pours.clear();
         self.hang_bells();
         self.projectiles = ProjectilePool::new();
         self.molten = molten::Molten::default();
@@ -616,9 +619,15 @@ impl JourneyGame {
         log::debug!("floor {} in place, top at {top}", floor + 1);
     }
 
-    //? What hangs on this floor, and its hammers.
+    //? What hangs on this floor, its hammers and its ladles.
     fn hang_bells(&mut self) {
         self.rigging.place(&self.level);
+        if self.pours.len() != self.level.pours.len() {
+            let made = self.level.pours.iter();
+            self.pours = made
+                .map(|&(area, lip, turn)| pour::Pour::new(area, lip, turn))
+                .collect();
+        }
         if self.hammers.len() != self.level.hammers.len() {
             let made = self.level.hammers.iter();
             self.hammers = made
@@ -902,14 +911,8 @@ impl JourneyGame {
     //? or from the last one toward the way out.
     fn face_onward(&mut self) {
         let here = self.player.position().x;
-        let next = self.checkpoint.map_or(0, |i| i + 1);
-        let on = self
-            .level
-            .bells
-            .get(next)
-            .map_or(self.level.exit_spawn.x, |b| b.x);
-        if (on - here).abs() > 2.0 {
-            self.player.entity.facing_right = on > here;
+        if let Some(right) = self.level.onward(self.checkpoint, here) {
+            self.player.entity.facing_right = right;
         }
     }
 
@@ -922,6 +925,64 @@ impl JourneyGame {
         {
             false
         }
+    }
+
+    //? Her blade coming down on something: it throws her up again. A worker's helm rings and
+    //? it reels; nothing dies of it.
+    fn strike_down(&mut self, ctx: &mut Context<JourneyAction>) {
+        if self.player.is_dead || self.player.state != player::PlayerState::AttackDown {
+            return;
+        }
+        let Some(blade) = self
+            .player
+            .entity
+            .hitbox_volume
+            .as_ref()
+            .filter(|v| v.active)
+            .map(|v| v.world_aabb(self.player.entity.position, self.player.facing_right()))
+        else {
+            return;
+        };
+        let her = self.player.position();
+        let mut on = None;
+        if self.molten.struck(&blade) {
+            on = Some(("drop", 5));
+        } else if let Some(enemy) = self.enemies.iter_mut().find(|e| {
+            e.is_alive()
+                && !e.is_kneeling()
+                && her.y < e.entity.position.y - 8.0
+                && blade.check_collision(&e.entity.hurtbox())
+        }) {
+            enemy.ring_helm();
+            on = Some(("helm", 3));
+        } else if let Some(bell) = self.rigging.bells.iter_mut().find(|b| {
+            let body = engine::AABB::new(b.centre(), engine::Vec2::new(26.0, 26.0));
+            her.y < b.centre().y - 6.0 && blade.check_collision(&body)
+        }) {
+            let side = (bell.centre().x - her.x).clamp(-1.0, 1.0);
+            bell.knock(engine::Vec2::new(
+                side * 60.0 - self.player.velocity().x * 0.4,
+                0.0,
+            ));
+            on = Some(("bell", 2));
+        } else if self
+            .hammers
+            .iter()
+            .any(|h| her.y < h.head().min().y && blade.check_collision(&h.head()))
+        {
+            on = Some(("hammer", 1));
+        }
+        let Some((what, note)) = on else {
+            return;
+        };
+        log::debug!("PLAY {} bounce off {what}", self.clock.beat.tick());
+        self.player.bounce();
+        self.clock.hitstop(3);
+        if self.menus.settings.shake {
+            ctx.trigger_shake(1.5, 0.08);
+        }
+        self.pending_game_audio.push(AudioEvent::Turned);
+        self.pending_game_audio.push(AudioEvent::ParryNote(note));
     }
 
     fn respawn_after_level_edit(&mut self) {
@@ -1035,6 +1096,49 @@ impl JourneyGame {
 
     //? Play by play, for working out why she dies (RUST_LOG=game=debug): every press that
     //? matters in a fight and what she was doing when it came.
+    //? The metal standing in the channels, for drawing: each stretch of open cells, down to
+    //? the stone under it.
+    fn channels(&self) -> Vec<art::world::Channel> {
+        let Some(m) = &self.level.materials else {
+            return Vec::new();
+        };
+        let top = self.level.top;
+        let mut out: Vec<art::world::Channel> = Vec::new();
+        for (n, p) in self.pours.iter().enumerate() {
+            let Some(surface) = p.surface() else {
+                continue;
+            };
+            let row = ((surface - top) / 16.0).floor() as usize;
+            let last = ((p.area.max().y - top) / 16.0).round() as usize;
+            let cols = (p.area.min().x / 16.0) as usize..(p.area.max().x / 16.0) as usize;
+            for col in cols {
+                let deep = (row..last)
+                    .take_while(|&r| m.material_at(col, r).is_none())
+                    .count();
+                if deep == 0 {
+                    continue;
+                }
+                let (left, bottom) = (col as f32 * 16.0, top + (row + deep) as f32 * 16.0);
+                match out.last_mut() {
+                    Some(c) if c.seed == n && c.right == left && c.bottom == bottom => {
+                        c.right += 16.0;
+                    }
+                    _ => out.push(art::world::Channel {
+                        left,
+                        right: left + 16.0,
+                        surface,
+                        bottom,
+                        seed: n,
+                        lands: p.lands(),
+                        reach: p.reach(),
+                        stirred: p.stream().is_some_and(|s| s.max().y >= surface - 2.0),
+                    }),
+                }
+            }
+        }
+        out
+    }
+
     fn note_presses(&self, ctx: &Context<JourneyAction>) {
         for (action, name) in [
             (JourneyAction::Block, "parry"),
@@ -1274,6 +1378,7 @@ impl GameApp for JourneyGame {
             hangings,
             rigging: rigging::Rigging::default(),
             hammers: Vec::new(),
+            pours: Vec::new(),
             floor_title_t: None,
             collected: Vec::new(),
             rung: Vec::new(),
@@ -1535,6 +1640,20 @@ impl GameApp for JourneyGame {
                 }
             }
         }
+        //? The ladles pour, whatever she does.
+        for p in &mut self.pours {
+            let begins = p.step(&self.clock.beat);
+            if begins && p.lip.x > view_l - 80.0 && p.lip.x < view_r + 80.0 {
+                self.pending_game_audio.push(AudioEvent::Splash);
+            }
+            for enemy in self.enemies.iter_mut().filter(|e| e.is_alive()) {
+                if p.burns(&enemy.entity.hurtbox()) {
+                    enemy.kill();
+                    self.molten.splash(enemy.entity.position);
+                    log::debug!("metal takes {:?}", enemy.enemy_type);
+                }
+            }
+        }
         if under_hammer {
             self.note_death("hammer");
             self.player.enter_death();
@@ -1568,6 +1687,29 @@ impl GameApp for JourneyGame {
                 wall_aabbs,
                 &self.physics_config,
             );
+        }
+
+        //? Steam takes her up, unless metal stands over the vent.
+        let feet = self.player.position() + engine::Vec2::new(0.0, config::PLAYER_HEIGHT / 2.0);
+        if !self.player.is_dead
+            && !self.player.on_steam()
+            && !matches!(
+                self.player.state,
+                player::PlayerState::GrapplePull
+                    | player::PlayerState::Swing
+                    | player::PlayerState::Dash
+                    | player::PlayerState::AirDash
+            )
+            && let Some(vent) = self.level.vents.iter().find(|v| pour::lifts(**v, feet))
+            && !self
+                .pours
+                .iter()
+                .filter_map(|p| p.body())
+                .any(|m| m.min().y < vent.y - 4.0 && m.min().x < vent.x && m.max().x > vent.x)
+        {
+            log::debug!("PLAY steam at {feet}");
+            self.player.lift();
+            self.pending_game_audio.push(AudioEvent::Fling);
         }
 
         //? Workers' bodies block her, except while staggered (so the grapple can pass her
@@ -1670,7 +1812,9 @@ impl GameApp for JourneyGame {
             }
         }
 
-        if !self.player.is_dead && self.level.burns(&self.player.entity.hurtbox()) {
+        let hurt = self.player.entity.hurtbox();
+        let burnt = self.level.burns(&hurt) || self.pours.iter().any(|p| p.burns(&hurt));
+        if !self.player.is_dead && burnt {
             self.note_death("molten metal");
             let feet = self.player.position() + engine::Vec2::new(0.0, 10.0);
             self.molten.splash(feet);
@@ -1883,6 +2027,8 @@ impl GameApp for JourneyGame {
                 }
             }
         }
+
+        self.strike_down(ctx);
 
         //? Great bells: her strike cuts a chain; both cut, the bell falls and crushes what
         //? is under it.
@@ -2147,7 +2293,15 @@ impl GameApp for JourneyGame {
         }
 
         //? Molten drops: answered, they go back to the Caster that flung them.
-        if !self.molten.update(self.level.solid_aabbs()).is_empty() {
+        let channels: Vec<engine::AABB> = self.pours.iter().filter_map(|p| p.body()).collect();
+        let stops;
+        let stops = if channels.is_empty() {
+            self.level.solid_aabbs()
+        } else {
+            stops = [self.level.solid_aabbs(), &channels].concat();
+            &stops
+        };
+        if !self.molten.update(stops).is_empty() {
             self.pending_game_audio.push(AudioEvent::Splash);
         }
         if self.player.entity.combat.current_move == Some(combat::moves::MoveId::Parry)
@@ -2908,6 +3062,7 @@ impl GameApp for JourneyGame {
                             )
                         }),
                     rung: &self.rung,
+                    channels: &self.channels(),
                     //* Down in the shaft, if there is one.
                     exit: self.level.hatch.map_or(self.level.exit_spawn, |h| {
                         h.aabb.center + engine::Vec2::new(0.0, 22.0)
@@ -2934,6 +3089,12 @@ impl GameApp for JourneyGame {
                 {
                     art::hammer::draw(ctx, h, self.art_time);
                 }
+            }
+            for p in &self.pours {
+                art::pour::draw(ctx, p, self.art_time, art);
+            }
+            for v in &self.level.vents {
+                art::pour::draw_vent(ctx, *v, self.art_time);
             }
             art::shaft::draw(
                 ctx,

@@ -112,6 +112,13 @@ impl Charges {
         }
     }
 
+    pub fn refill(&mut self) {
+        if self.ready < self.max {
+            self.since_ready = 0;
+        }
+        self.ready = self.max;
+    }
+
     //? How far the next one has come back, 0 to 1.
     pub fn progress(&self) -> f32 {
         if self.ready == self.max {
@@ -192,6 +199,8 @@ pub struct Player {
     ended_jump_early: bool,
     //? Thrown upward by something other than her legs: letting go of jump doesn't cut it short.
     launched: bool,
+    //? Ticks the steam still has hold of her.
+    steam: u16,
     //? How fast she may go sideways through the air: faster than a run after letting go of a
     //? swing, until she lands, touches a wall or turns against it.
     carry: f32,
@@ -292,6 +301,7 @@ impl Player {
             buffered_jump_usable: false,
             ended_jump_early: false,
             launched: false,
+            steam: 0,
             carry: 0.0,
             rope: 0.0,
             grapple_hold: 0,
@@ -463,6 +473,44 @@ impl Player {
         self.launched = true;
     }
 
+    //? Off whatever her blade came down on: always the same height, jump held or not, and
+    //? with her dash back, so the next thing below her can be reached.
+    pub fn bounce(&mut self) {
+        self.launch_keeping_pace(config::BOUNCE);
+        self.entity.combat = crate::combat::CombatState::default();
+        entity::despawn_hitbox(&mut self.entity);
+        self.state = PlayerState::Jump;
+        self.last_worker = None;
+        self.last_bell = None;
+        self.last_anchor = None;
+    }
+
+    //? Steam: higher than a jump, and her own way through the air kept.
+    pub fn lift(&mut self) {
+        self.launch_keeping_pace(0.0);
+        self.steam = config::scale_ticks(config::STEAM_TICKS, self.tick_rate);
+        if !self.is_combat_fsm_state() {
+            self.state = PlayerState::Jump;
+        }
+    }
+
+    pub fn on_steam(&self) -> bool {
+        self.steam > 0
+    }
+
+    fn launch_keeping_pace(&mut self, speed: f32) {
+        self.entity.velocity.y = -speed;
+        self.entity.is_grounded = false;
+        self.ended_jump_early = false;
+        self.launched = true;
+        self.steam = 0;
+        self.coyote_usable = false;
+        self.jump_to_consume = false;
+        self.last_wall_jump_dir = 0.0;
+        self.has_air_dashed = false;
+        self.dash_charge.refill();
+    }
+
     fn execute_jump(&mut self) {
         self.launched = false;
         log::debug!("jump at tick {}", self.current_tick);
@@ -510,6 +558,19 @@ impl Player {
     }
 
     fn handle_gravity(&mut self, dt: f32) {
+        if self.steam > 0 {
+            //* Slow off the grate, then faster and faster: no kick.
+            let whole = f32::from(config::scale_ticks(config::STEAM_TICKS, self.tick_rate));
+            let t = 1.0 - f32::from(self.steam - 1) / whole;
+            self.steam -= 1;
+            self.launched = true;
+            self.entity.velocity.y = -config::STEAM_LIFT * (t * t * (3.0 - 2.0 * t)).max(0.05);
+            //* It carries her first and gives the steering back as she rises, or holding on
+            //* toward a ledge would put her into the wall under it.
+            let most = self.stats.max_speed * (0.2 + 0.8 * t * t);
+            self.entity.velocity.x = self.entity.velocity.x.clamp(-most, most);
+            return;
+        }
         if self.entity.is_grounded && self.entity.velocity.y >= 0.0 {
             self.entity.velocity.y = self.stats.grounding_force;
         } else {
@@ -774,6 +835,18 @@ impl Player {
 
         //? 4. Expire old buffer entries
         self.input_buffer.expire(tick);
+
+        //* Anything that takes her out of the air she rides takes her off the steam.
+        if !matches!(
+            self.state,
+            PlayerState::Jump
+                | PlayerState::Fall
+                | PlayerState::Parry
+                | PlayerState::AttackHorizontal
+                | PlayerState::AttackUp
+        ) {
+            self.steam = 0;
+        }
 
         //? 5. State-specific movement
         match self.state {
@@ -1175,6 +1248,17 @@ impl Player {
     }
 
     fn handle_combat_movement(&mut self, dt: f32) {
+        if self.state == PlayerState::AttackDown {
+            //* She steers on the way down, and is done with it once her feet are on something.
+            self.handle_direction(dt);
+            self.handle_gravity(dt);
+            if self.entity.is_grounded {
+                self.entity.combat = crate::combat::CombatState::default();
+                entity::despawn_hitbox(&mut self.entity);
+                self.state = PlayerState::Idle;
+            }
+            return;
+        }
         self.entity.velocity.x =
             move_towards(self.entity.velocity.x, 0.0, self.stats.ground_decel * dt);
         self.handle_gravity(dt);
@@ -1925,6 +2009,198 @@ mod tests {
             println!("{name}: {ways} of 36 ways across");
             assert!(ways >= 5, "{name}: only {ways} ways across");
         }
+    }
+
+    //? Runs off the edge of the test room's bell pit and comes down on each bell in turn.
+    //? `over` is how far above a bell's middle she strikes. True if she lands beyond it.
+    fn cross_on_bells(over: f32) -> bool {
+        let dev = include_str!("../assets/levels/dev.ldtk");
+        let source = crate::ldtk::read_level(dev, Some("Test_Strike")).unwrap();
+        let mut level = crate::level::Level::load(640.0, 360.0, 0);
+        level.reload_from_ldtk(source, 360.0);
+        let config = PhysicsConfig::default();
+        let (edge, far) = (36.0 * 16.0, 70.0 * 16.0);
+        let floor = level.bell_floors[0];
+        let mut p = Player::new(Vec2::new(edge - 120.0, floor - 12.5));
+        p.abilities = Abilities::ALL;
+        let bells: Vec<Vec2> = level.grapple_nodes.iter().map(|n| n.position).collect();
+        let mut next = 0;
+        for tick in 1..900u64 {
+            let pos = p.position();
+            if p.is_grounded() && pos.x > far {
+                return next == bells.len();
+            }
+            if level.burns(&p.entity.hurtbox()) {
+                return false;
+            }
+            p.frame_input = FrameInput::default();
+            p.frame_input.move_x = 1.0;
+            p.jump_to_consume = p.is_grounded() && edge - pos.x < 14.0 && pos.x < edge;
+            p.frame_input.jump_held = true;
+            if let Some(bell) = bells.get(next) {
+                let off = bell.x - pos.x;
+                if !p.is_grounded() {
+                    p.frame_input.move_x = (off / 12.0).clamp(-1.0, 1.0);
+                }
+                p.frame_input.move_y = 1.0;
+                p.combat_snapshot.attack_pressed = p.velocity().y > 0.0
+                    && bell.y - pos.y < over
+                    && p.state != PlayerState::AttackDown;
+                let blade = p.entity.hitbox_volume.as_ref().filter(|v| v.active);
+                let body = AABB::new(*bell, Vec2::splat(26.0));
+                if p.state == PlayerState::AttackDown
+                    && pos.y < bell.y - 6.0
+                    && blade.is_some_and(|v| v.world_aabb(pos, true).check_collision(&body))
+                {
+                    p.bounce();
+                    next += 1;
+                }
+            }
+            p.fixed_update(
+                1.0 / 60.0,
+                tick,
+                60,
+                level.solid_aabbs(),
+                level.one_way_aabbs(),
+                level.wall_aabbs(),
+                &config,
+            );
+        }
+        false
+    }
+
+    #[test]
+    fn she_can_cross_on_bells_by_striking_down() {
+        let ways: Vec<i32> = (30..110)
+            .step_by(4)
+            .filter(|o| cross_on_bells(*o as f32))
+            .collect();
+        println!("strikes from {ways:?} px over");
+        assert!(ways.len() >= 5, "{ways:?}");
+        //* Not for free: too early or too late and she is in the metal.
+        assert!(ways.len() < 20);
+    }
+
+    #[test]
+    fn steam_takes_her_up_gently() {
+        let config = PhysicsConfig::default();
+        let floor = AABB::new(Vec2::new(0.0, 60.0), Vec2::new(4000.0, 96.0));
+        let mut p = Player::new(Vec2::new(0.0, 0.0));
+        p.fixed_update(1.0 / 60.0, 1, 60, &[floor], &[], &[], &config);
+        let from = p.position().y;
+        p.entity.velocity.x = 300.0;
+        p.lift();
+        let (mut top, mut last, mut jerk) = (0.0f32, 0.0f32, 0.0f32);
+        for tick in 2..80u64 {
+            p.frame_input.move_x = 1.0;
+            p.fixed_update(1.0 / 60.0, tick, 60, &[floor], &[], &[], &config);
+            let vy = p.velocity().y;
+            if vy < 0.0 {
+                jerk = jerk.max((vy - last).abs());
+            }
+            last = vy;
+            top = top.max(from - p.position().y);
+            if p.is_grounded() {
+                assert!(tick > 60, "down again at {tick}");
+                break;
+            }
+        }
+        assert!((180.0..210.0).contains(&top), "{top}");
+        //* Never a kick, where a jump's is 600.
+        assert!(jerk < 40.0, "{jerk}");
+    }
+
+    //? Hooked from anywhere in reach over the pit and held, she hangs clear of the metal.
+    #[test]
+    fn hanging_from_the_pits_bells_is_safe() {
+        let dev = include_str!("../assets/levels/dev.ldtk");
+        let source = crate::ldtk::read_level(dev, Some("Test_Strike")).unwrap();
+        let mut level = crate::level::Level::load(640.0, 360.0, 0);
+        level.reload_from_ldtk(source, 360.0);
+        let config = PhysicsConfig::default();
+        for bell in 0..level.grapple_nodes.len() {
+            for (dx, dy) in [
+                (-125.0, -20.0),
+                (-90.0, -90.0),
+                (-60.0, 20.0),
+                (0.0, -120.0),
+            ] {
+                for down in [0.0, 1.0] {
+                    let mut rig = crate::rigging::Rigging::default();
+                    rig.place(&level);
+                    let hold = rig.bells[bell].hold();
+                    let from = hold + Vec2::new(dx, dy);
+                    if from.x < 36.5 * 16.0 && from.y > level.bell_floors[0] - 13.0 {
+                        continue;
+                    }
+                    let mut p = Player::new(from);
+                    p.abilities = Abilities::ALL;
+                    p.entity.velocity = Vec2::new(150.0, 300.0);
+                    let mut swung = false;
+                    for tick in 1..=400u64 {
+                        p.frame_input = FrameInput::default();
+                        p.frame_input.grapple_held = true;
+                        p.frame_input.move_y = down;
+                        if tick == 1 {
+                            p.grapple_target = Some(hold);
+                            p.grapple_bell = Some(bell);
+                            p.combat_snapshot.grapple_pressed = true;
+                        }
+                        let on = matches!(p.state, PlayerState::GrapplePull | PlayerState::Swing);
+                        if on {
+                            p.follow_hook(rig.bells[bell].hold());
+                        }
+                        p.fixed_update(
+                            1.0 / 60.0,
+                            tick,
+                            60,
+                            level.solid_aabbs(),
+                            level.one_way_aabbs(),
+                            level.wall_aabbs(),
+                            &config,
+                        );
+                        swung |= p.state == PlayerState::Swing;
+                        let burnt = level.burns(&p.entity.hurtbox());
+                        assert!(
+                            !burnt,
+                            "bell {bell} from {dx},{dy} down {down}, tick {tick}"
+                        );
+                        let on = matches!(p.state, PlayerState::GrapplePull | PlayerState::Swing);
+                        let hands = p.position() - Vec2::new(0.0, 8.0);
+                        rig.step(
+                            &level,
+                            1.0 / 60.0,
+                            0.0,
+                            on.then_some((bell, p.tug, hands)),
+                            None,
+                        );
+                    }
+                    assert!(swung, "bell {bell} from {dx},{dy}: never swung");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_bounce_is_the_same_whether_or_not_jump_is_held() {
+        let config = PhysicsConfig::default();
+        let height = |held: bool| {
+            let mut p = Player::new(Vec2::new(0.0, 0.0));
+            p.entity.velocity.y = 400.0;
+            p.has_air_dashed = true;
+            p.dash_charge.spend();
+            p.bounce();
+            assert!(p.can_dash(), "her dash comes back with it");
+            let mut top = 0.0f32;
+            for tick in 1..60u64 {
+                p.frame_input.jump_held = held;
+                p.fixed_update(1.0 / 60.0, tick, 60, &[], &[], &[], &config);
+                top = top.min(p.position().y);
+            }
+            -top
+        };
+        assert!((height(true) - height(false)).abs() < 0.01);
+        assert!((70.0..90.0).contains(&height(true)), "{}", height(true));
     }
 
     #[test]

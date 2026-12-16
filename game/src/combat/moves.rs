@@ -208,11 +208,12 @@ impl Default for MoveDatabase {
                     startup_frames: 2,
                     active_frames: 6,
                     recovery_frames: 10,
-                    damage: 25,
-                    knockback: Vec2::new(0.0, 60.0),
-                    recoil: Vec2::new(0.0, -120.0),
-                    hitbox_offset: Vec2::new(0.0, 12.0),
-                    hitbox_size: Vec2::new(14.0, 16.0),
+                    //* It rings a helm and throws her off it (player.rs, bounce); it never kills.
+                    damage: 0,
+                    knockback: Vec2::ZERO,
+                    recoil: Vec2::ZERO,
+                    hitbox_offset: Vec2::new(0.0, 17.0),
+                    hitbox_size: Vec2::new(20.0, 22.0),
                     cancel_window_pct: 0.0,
                 },
                 MoveData {

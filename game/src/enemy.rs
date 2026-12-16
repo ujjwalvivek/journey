@@ -43,6 +43,9 @@ pub enum EnemyType {
     Rigger,
 }
 
+//? How long a blow on the helm stuns. She is back down on it after 36.
+const HELM_TICKS: u16 = 34;
+
 //? Per-type tuning parameters. Mirrors the `MoveDatabase` pattern.
 #[derive(Debug, Clone)]
 pub struct EnemyConfig {
@@ -411,19 +414,19 @@ impl Enemy {
         }
     }
 
-    pub fn bind_to_platform(&mut self, solid_platforms: &[AABB]) {
-        //? Cast a thin probe downward from the enemy's feet
-        let feet_y = self.entity.position.y + ENEMY_HEIGHT / 2.0;
-        let probe = AABB::new(
-            Vec2::new(self.entity.position.x, feet_y + 2.0),
-            Vec2::new(ENEMY_WIDTH, 4.0),
-        );
-        for platform in solid_platforms {
-            if probe.check_collision(platform) {
-                self.spawn_platform = Some(*platform);
-                return;
-            }
-        }
+    //? The ledge it is placed over, which it keeps to: it does not step off after her. A
+    //? level places a worker a little above its floor.
+    pub fn bind_to_platform(&mut self, platforms: &[AABB]) {
+        let at = self.entity.position;
+        let under = |p: &&AABB| {
+            let below = p.min().y - at.y;
+            p.min().x <= at.x && p.max().x >= at.x && (0.0..48.0).contains(&below)
+        };
+        let ledge = platforms
+            .iter()
+            .filter(under)
+            .min_by(|a, b| a.min().y.total_cmp(&b.min().y));
+        self.spawn_platform = ledge.copied();
     }
 
     //? Fixed-rate update: AI decision → combat FSM → physics.
@@ -1626,6 +1629,22 @@ impl Enemy {
         self.state = EnemyState::Staggered { timer };
     }
 
+    //? Struck on the helm from above: it reels where it stands, about as long as she is in
+    //? the air. Never longer than a parry's stagger, and a parry's is not cut short by it.
+    //? A Warden's helm only rings.
+    pub fn ring_helm(&mut self) {
+        self.rung_for = 0;
+        let short = config::scale_ticks(HELM_TICKS, self.tick_rate);
+        let already = matches!(self.state, EnemyState::Staggered { timer } if timer >= short);
+        if self.enemy_type == EnemyType::Warden || already {
+            return;
+        }
+        self.enter_stagger();
+        self.entity.velocity.x = 0.0;
+        self.stagger_total = short;
+        self.state = EnemyState::Staggered { timer: short };
+    }
+
     //? Kill this enemy (called on player execute attack).
     pub fn kill(&mut self) {
         self.entity.combat.phase = CombatPhase::Idle;
@@ -1885,6 +1904,16 @@ mod tests {
         let mut e = Enemy::new(Vec2::new(100.0, 180.0), EnemyType::Grunt);
         e.bind_to_platform(&[platform]);
         assert!(e.spawn_platform.is_some());
+    }
+
+    #[test]
+    fn a_worker_over_a_channel_keeps_to_its_island() {
+        let island = AABB::from_top_left(Vec2::new(0.0, 200.0), Vec2::new(112.0, 112.0));
+        let channel = AABB::from_top_left(Vec2::new(-400.0, 296.0), Vec2::new(900.0, 64.0));
+        //* Placed as a level places it: a tile and a half over the floor.
+        let mut e = Enemy::new(Vec2::new(56.0, 176.0), EnemyType::Ringer);
+        e.bind_to_platform(&[channel, island]);
+        assert_eq!(e.spawn_platform.map(|p| p.min().y), Some(200.0));
     }
 
     #[test]
@@ -2241,6 +2270,29 @@ mod tests {
         );
         let gallery = AABB::new(Vec2::new(100.0, 110.0), Vec2::new(400.0, 32.0));
         assert!(throws(&[floor, gallery], Vec2::new(60.0, -110.0)).is_empty());
+    }
+
+    #[test]
+    fn a_rung_helm_stuns_for_less_than_a_parry_and_kills_nothing() {
+        for kind in [EnemyType::Ringer, EnemyType::Caster, EnemyType::Bearer] {
+            let mut e = Enemy::new(Vec2::ZERO, kind);
+            e.ring_helm();
+            assert!(e.is_alive() && e.is_staggered());
+            let EnemyState::Staggered { timer } = e.state else {
+                panic!()
+            };
+            //* A parry's stagger is not cut short by it.
+            e.enter_stagger();
+            let EnemyState::Staggered { timer: whole } = e.state else {
+                panic!()
+            };
+            assert!(timer < whole);
+            e.ring_helm();
+            assert_eq!(e.state, EnemyState::Staggered { timer: whole });
+        }
+        let mut warden = Enemy::new(Vec2::ZERO, EnemyType::Warden);
+        warden.ring_helm();
+        assert!(warden.is_alive() && !warden.is_staggered());
     }
 
     #[test]

@@ -152,6 +152,19 @@ impl Molten {
         answer
     }
 
+    //? Her blade comes down on a drop in the air: it is spent under her.
+    pub fn struck(&mut self, blade: &AABB) -> bool {
+        let found = self
+            .drops
+            .iter()
+            .position(|d| d.body().check_collision(blade));
+        if let Some(i) = found {
+            let d = self.drops.remove(i);
+            self.splash(d.pos);
+        }
+        found.is_some()
+    }
+
     //? Whether a drop has landed on her. It is spent.
     pub fn hits(&mut self, her: &AABB) -> bool {
         let found = self

@@ -88,6 +88,12 @@ pub const FLING_BRAKE: f32 = 1500.0;
 pub const KICK_OFF: engine::Vec2 = engine::Vec2::new(250.0, 470.0);
 //? Off a staggered Bearer, straight up: about eleven cells, past a gallery a jump can't reach.
 pub const BEARER_LAUNCH: f32 = 49.0 * PIXELS_PER_UNIT;
+//? Off what she strikes from above: a little under five cells. A jump is six and a half.
+pub const BOUNCE: f32 = 33.0 * PIXELS_PER_UNIT;
+//? A steam vent: it takes her up gently and gathers speed for half a second, then lets go.
+//? About twelve cells in all.
+pub const STEAM_LIFT: f32 = 31.0 * PIXELS_PER_UNIT;
+pub const STEAM_TICKS: u16 = 30;
 
 //* Hitstop parameters.
 pub const HITSTOP_PARRY_TICKS: u16 = 3;

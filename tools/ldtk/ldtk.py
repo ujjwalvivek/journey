@@ -306,6 +306,9 @@ def add_decor_defs(project):
     Column: a column standing back from the play plane, from the stone above it down to the floor.
     DropHammer: a drop hammer over the floor it stands on; turn is the third of the bar it falls on.
     Counterweight: two bells ten cells apart on one chain over wheels in the stone above; placed between them, at the height they hang when level.
+    Pour: the pit a ladle fills with metal, from the high mark down to its floor; give it a size. One pit each, with its own Ladle. turn is the third of the round it starts on.
+    Ladle: hangs over a Pour; placed by the lip the metal leaves by.
+    Vent: a steam vent in the floor it stands on.
     Lathe: a bell mouth up on a tuning lathe, stopped; stands on the floor.
     Cart: a bell lashed to a cart, and the rails it stands on as far as the floor goes.
     Safe to run on an existing project.
@@ -336,6 +339,21 @@ def add_decor_defs(project):
         defs["entities"].append(
             _entity_def(project, "Counterweight", "#E0B060", 176, 32, (0.5, 0.5))
         )
+    turn_enum = next(e for e in defs["enums"] if e["identifier"] == "Turn")
+    for entity in defs["entities"]:
+        if entity["identifier"] == "Pour" and not entity["fieldDefs"]:
+            entity["fieldDefs"] = [_enum_field_def(project, "turn", turn_enum, "First")]
+    for name, color, w, h, pivot in (
+        ("Pour", "#FFC060", 160, 96, (0, 0)),
+        ("Ladle", "#A06040", 64, 48, (0.5, 0)),
+        ("Vent", "#D0D8D8", 32, 16, (0.5, 1)),
+    ):
+        if name not in names:
+            entity = _entity_def(project, name, color, w, h, pivot)
+            if name == "Pour":
+                entity["fieldDefs"] = [_enum_field_def(project, "turn", turn_enum, "First")]
+            entity["resizableX"] = entity["resizableY"] = name == "Pour"
+            defs["entities"].append(entity)
     for enum in defs["enums"]:
         if enum["identifier"] == "Move":
             have = {v["id"] for v in enum["values"]}
@@ -461,13 +479,15 @@ def _entity_def_by_name(project, name):
     raise KeyError(name)
 
 
-def place(project, level_, entity, cx, cy, **fields):
+def place(project, level_, entity, cx, cy, size=None, **fields):
     """Place an entity with its pivot on cell (cx, cy).
 
     Bottom-pivot entities (PlayerStart, Enemy, Exit) stand on the bottom edge of
     the cell, so put them in the empty cell just above the ground.
+    size: cells wide and high, for entities that can be resized.
     """
     edef = _entity_def_by_name(project, entity)
+    w, h = (size[0] * GRID, size[1] * GRID) if size else (edef["width"], edef["height"])
     li = _layer(level_, "Entities")
     px = int(cx * GRID + GRID * edef["pivotX"])
     py = int(cy * GRID + GRID * edef["pivotY"])
@@ -493,8 +513,8 @@ def place(project, level_, entity, cx, cy, **fields):
             "__tile": None,
             "__smartColor": edef["color"],
             "iid": _iid(),
-            "width": edef["width"],
-            "height": edef["height"],
+            "width": w,
+            "height": h,
             "defUid": edef["uid"],
             "px": [px, py],
             "fieldInstances": field_instances,

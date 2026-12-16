@@ -102,7 +102,7 @@ const SHAFTS: Tone = Tone {
 fn tone_of(level: &LdtkLevel) -> &'static Tone {
     match level.identifier.as_str() {
         "Floor2_TuningHall" => &HALL,
-        "Floor3_ChainShafts" | "Test_Hammers" | "Test_Rigger" => &SHAFTS,
+        "Floor3_ChainShafts" | "Test_Hammers" | "Test_Rigger" | "Test_Strike" => &SHAFTS,
         _ => &TOWER,
     }
 }
@@ -183,6 +183,20 @@ pub struct WorldArt {
 }
 
 //? What the frame needs from the game to draw props.
+#[derive(Debug, Clone, Copy)]
+pub struct Channel {
+    pub left: f32,
+    pub right: f32,
+    pub surface: f32,
+    pub bottom: f32,
+    pub seed: usize,
+    //? Where the stream comes down, how far the metal has run from there, and whether the
+    //? stream is in it now.
+    pub lands: f32,
+    pub reach: f32,
+    pub stirred: bool,
+}
+
 pub struct DrawState<'a> {
     pub camera: Vec2,
     pub screen: Vec2,
@@ -193,6 +207,8 @@ pub struct DrawState<'a> {
     pub target: Option<usize>,
     //? Shrines rung this run (indices in level order): lit; the others dim.
     pub rung: &'a [usize],
+    //? Metal the ladles have poured, where it stands now.
+    pub channels: &'a [Channel],
     pub exit: Vec2,
     //* Seconds since the floor started, for particles and sway.
     pub time: f32,
@@ -466,8 +482,22 @@ impl WorldArt {
         const STEP: f32 = 2.0;
         //* A bubble's place along the pool, and how long one takes from start to start.
         const ROOM: f32 = 34.0;
-        for &(left, right, y) in &self.pools {
-            let y = (s.top + y).round();
+        let standing = self
+            .pools
+            .iter()
+            .map(|&(left, right, y)| (left, right, (s.top + y).round(), 18.0, y as i32));
+        //* A shallow one just starting to fill heaves less.
+        let poured = s.channels.iter().map(|c| {
+            let place = 7000 + c.seed as i32 * 31;
+            (
+                c.left,
+                c.right,
+                c.surface.round(),
+                c.bottom - c.surface.round(),
+                place,
+            )
+        });
+        for (left, right, y, depth, place) in standing.chain(poured) {
             if y < s.camera.y - 20.0 || y > s.camera.y + s.screen.y + 120.0 {
                 continue;
             }
@@ -479,7 +509,7 @@ impl WorldArt {
             //? The bubbles in reach: middle, how far up, how wide.
             let first = ((from - left) / ROOM).floor() as i32 - 1;
             let last = ((to - left) / ROOM).ceil() as i32 + 1;
-            let place = y as i32;
+            let calm = (depth / 18.0).clamp(0.0, 1.0);
             let bubbles: Vec<(f32, f32, f32, i32)> = (first..=last)
                 .map(|k| {
                     let takes = 2.2 + 3.4 * rand01(k, place, 301);
@@ -491,6 +521,9 @@ impl WorldArt {
                 })
                 .filter(|b| b.0 > left + 8.0 && b.0 < right - 8.0)
                 .collect();
+            let channel = usize::try_from(place - 7000)
+                .ok()
+                .and_then(|k| s.channels.iter().find(|c| c.seed * 31 == k));
             let lump = |x: f32| {
                 let t = s.time;
                 let slow = value_noise(x * 0.035 + t * 0.22, t * 0.31, 41) - 0.5;
@@ -515,6 +548,18 @@ impl WorldArt {
                         }
                     }
                 }
+                up *= calm;
+                if let Some(c) = channel {
+                    let d = (x - c.lands).abs();
+                    if c.stirred {
+                        //* Heaped under the stream, and rings going out from it.
+                        up += 8.0 * (-(d / 13.0).powi(2)).exp();
+                        up += 3.0 * (d * 0.22 - t * 13.0).sin() * (-d / 60.0).exp();
+                    }
+                    //* The wave's nose, rounded, while it is still running out.
+                    let nose = ((c.reach - d) / crate::pour::NOSE).clamp(0.0, 1.0);
+                    up -= (depth + 5.0) * (1.0 - (1.0 - (1.0 - nose).powi(2)).sqrt());
+                }
                 up.round()
             };
             let rect =
@@ -525,11 +570,15 @@ impl WorldArt {
             let mut x = from;
             while x < to {
                 let up = lump(x);
-                let top = y + 5.0 - up;
+                let top = y + 5.0 * calm - up;
                 let heat = fbm(x * 0.05 + s.time * 0.12, s.time * 0.2, 51, 2);
                 //* Plates of slag, drifting.
                 let slag = value_noise(x * 0.07 - s.time * 0.16, 3.0 + s.time * 0.05, 52) > 0.66;
-                let deep = y + 18.0 - top;
+                let deep = y + depth - top;
+                if deep < 1.0 {
+                    x += STEP;
+                    continue;
+                }
                 let body = mix(rgb(198, 58, 14), rgb(255, 146, 44), heat);
                 rect(ctx, x, top, STEP, deep, body);
                 if slag {
@@ -549,7 +598,58 @@ impl WorldArt {
                 }
                 x += STEP;
             }
+            //? A channel is deep enough to see into: the metal turns over in slow folds, five
+            //? heats of it, dulling towards the bottom.
+            if channel.is_some() && depth > 8.0 {
+                let heats = [
+                    rgb(148, 34, 10),
+                    rgb(186, 52, 12),
+                    rgb(220, 82, 20),
+                    rgb(246, 124, 36),
+                    rgb(255, 172, 70),
+                ];
+                let tops: Vec<f32> = (0..((to - from) / STEP).ceil() as i32)
+                    .map(|k| y + 5.0 * calm - lump(from + k as f32 * STEP))
+                    .collect();
+                //* Measured up from the bottom, so the folds do not slide as it fills.
+                let bottom = y + depth;
+                let mut up = STEP;
+                while bottom - up > y - 20.0 {
+                    let row = bottom - up;
+                    let mut start = from;
+                    let mut heat = None;
+                    for (k, under) in tops.iter().enumerate() {
+                        let x = from + k as f32 * STEP;
+                        let now = (row >= *under + 4.0).then(|| {
+                            let t = s.time;
+                            let fold = value_noise(x * 0.02 + t * 0.12, up * 0.03 + t * 0.2, 54);
+                            let warp = fold * 46.0;
+                            let n = value_noise(
+                                (x + warp) * 0.030 - t * 0.15,
+                                (up * 1.9 + warp) * 0.034 - t * 0.35,
+                                55,
+                            );
+                            let shade = n * 1.25 - 0.12 - 0.28 * ((row - *under) / 110.0);
+                            (shade * 5.0).clamp(0.0, 4.0) as usize
+                        });
+                        if now != heat {
+                            if let Some(h) = heat {
+                                rect(ctx, start, row, x - start, STEP, heats[h]);
+                            }
+                            (start, heat) = (x, now);
+                        }
+                    }
+                    if let Some(h) = heat {
+                        rect(ctx, start, row, to - start, STEP, heats[h]);
+                    }
+                    up += STEP;
+                }
+            }
             for &(bx, part, big, n) in &bubbles {
+                let there = |c: &&Channel| (bx - c.lands).abs() + 50.0 < c.reach && depth > 14.0;
+                if channel.is_some() && channel.filter(there).is_none() {
+                    continue;
+                }
                 if (0.2..0.72).contains(&part) && big > 6.0 {
                     //* A glint on the dome.
                     let r = big * (part / 0.72).powf(0.7);
@@ -574,7 +674,22 @@ impl WorldArt {
                     }
                 }
             }
-            //? Its light on the air, thinning upward.
+            //? Its light on the air, thinning upward. A channel's is soft all
+            //? round: between islands a column of light would stand there as a box.
+            if let Some(c) = channel {
+                let strong = 0.34 * calm;
+                let mut x = left + 12.0;
+                while x < right {
+                    let lit = ((c.reach - (x - c.lands).abs()) / 60.0).clamp(0.0, 1.0);
+                    if lit > 0.0 && x > from - 60.0 && x < to + 60.0 {
+                        let flick = 0.8 + 0.4 * value_noise(x * 0.1, s.time * 1.4, 56);
+                        let at = Vec2::new(x, y - 2.0);
+                        self.glow(ctx, at, 58.0, [1.0, 0.36, 0.09, strong * lit * flick]);
+                    }
+                    x += 26.0;
+                }
+                continue;
+            }
             let breathe = 0.85 + 0.15 * (s.time * 1.1 + left).sin();
             for k in 0..26 {
                 let a = 0.26 * (1.0 - k as f32 / 26.0).powi(3) * breathe;

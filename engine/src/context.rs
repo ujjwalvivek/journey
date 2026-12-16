@@ -364,6 +364,28 @@ impl<A: GameAction> Context<A> {
         );
     }
 
+    //? Draw a piece of a sheet turned clockwise by `angle` about `pivot` (pixels of
+    //? `source`), with that point at `at`. Its pixels stay on the world's own grid.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_sprite_turned_layer(
+        &mut self,
+        layer: RenderLayer,
+        blend_mode: BlendMode,
+        at: Vec2,
+        source: Rect,
+        pivot: Vec2,
+        angle: f32,
+        color: [f32; 4],
+        texture_id: usize,
+    ) {
+        self.sprite_batch.push(
+            Sprite::turned(at, source, pivot, angle, color)
+                .with_texture_id(texture_id)
+                .with_layer(layer)
+                .with_blend_mode(blend_mode),
+        );
+    }
+
     pub fn screen_center(&self) -> Vec2 {
         Vec2::new(self.screen_width / 2.0, self.screen_height / 2.0)
     }

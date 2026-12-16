@@ -22,12 +22,18 @@ struct InstanceInput {
     @location(2) color: vec4<f32>,       //* Tint color
     @location(3) uv_offset: vec2<f32>,   //* UV top-left (0.0-1.0)
     @location(4) uv_size: vec2<f32>,     //* UV width/height (0.0-1.0)
+    @location(5) turn: vec4<f32>,        //* Cosine, sine, source size; zero if not turned
+    @location(6) pivot: vec4<f32>,       //* Pivot in the box, pivot in the source (pixels)
 };
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) tex_coords: vec2<f32>,
     @location(1) color: vec4<f32>,
+    @location(2) local: vec2<f32>,
+    @location(3) @interpolate(flat) turn: vec4<f32>,
+    @location(4) @interpolate(flat) pivot: vec4<f32>,
+    @location(5) @interpolate(flat) region: vec4<f32>,
 };
 
 //? Vertex shader: procedurally generate a quad (6 vertices per instance)
@@ -60,6 +66,10 @@ fn vs_main(
     out.clip_position = camera.view_proj * vec4<f32>(vertex_pos, 0.0, 1.0);
     out.tex_coords = tex_coords;
     out.color = instance.color;
+    out.local = local_uv * instance.scale;
+    out.turn = instance.turn;
+    out.pivot = instance.pivot;
+    out.region = vec4<f32>(instance.uv_offset, instance.uv_size);
 
     return out;
 }
@@ -67,6 +77,19 @@ fn vs_main(
 //? Fragment shader: sample texture and multiply by tint color
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    let tex_color = textureSample(sprite_texture, sprite_sampler, in.tex_coords);
+    if in.turn.z > 0.0 {
+        //? Turned: which pixel of the source lies under the middle of this whole pixel.
+        let d = floor(in.local) + vec2<f32>(0.5, 0.5) - in.pivot.xy;
+        let p = vec2<f32>(
+            d.x * in.turn.x + d.y * in.turn.y,
+            d.y * in.turn.x - d.x * in.turn.y,
+        ) + in.pivot.zw;
+        if p.x < 0.0 || p.y < 0.0 || p.x >= in.turn.z || p.y >= in.turn.w {
+            discard;
+        }
+        let uv = in.region.xy + (floor(p) + vec2<f32>(0.5, 0.5)) / in.turn.zw * in.region.zw;
+        return textureSampleLevel(sprite_texture, sprite_sampler, uv, 0.0) * in.color;
+    }
+    let tex_color = textureSampleLevel(sprite_texture, sprite_sampler, in.tex_coords, 0.0);
     return tex_color * in.color;
 }

@@ -75,6 +75,10 @@ pub struct SpriteInstance {
     color: [f32; 4],
     uv_offset: [f32; 2], //* Top-left UV
     uv_size: [f32; 2],   //* UV width/height
+    //* Turned sprites only, zero otherwise: cosine, sine, and the source's size in pixels.
+    turn: [f32; 4],
+    //* The point it turns about: in the box it is drawn in, and in the source.
+    pivot: [f32; 4],
 }
 
 impl SpriteInstance {
@@ -91,8 +95,19 @@ impl SpriteInstance {
             color,
             uv_offset: uv_offset.to_array(),
             uv_size: uv_size.to_array(),
+            turn: [0.0; 4],
+            pivot: [0.0; 4],
         }
     }
+}
+
+//? How a sprite is turned. Its position and size are then the upright box round it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Turn {
+    //* Clockwise, in radians.
+    pub angle: f32,
+    pub in_box: Vec2,
+    pub in_source: Vec2,
 }
 
 //? High-level sprite data (user-facing).
@@ -105,6 +120,7 @@ pub struct Sprite {
     pub texture_id: usize, //* Which texture to use (0 = white pixel for rects)
     pub blend_mode: BlendMode,
     pub layer: RenderLayer,
+    pub turn: Option<Turn>,
 }
 
 //? User-facing sprite definition with various builder methods.
@@ -119,7 +135,34 @@ impl Sprite {
             texture_id: 0, //* Default to white pixel
             blend_mode: BlendMode::Alpha,
             layer: RenderLayer::World,
+            turn: None,
         }
+    }
+
+    //? A piece of a sheet turned about `pivot` (in pixels of `source`), which lands at `at`.
+    //? It is sampled once for every whole pixel of the world, so however it is turned its
+    //? pixels stay on the same grid as everyone else's.
+    pub fn turned(at: Vec2, source: Rect, pivot: Vec2, angle: f32, color: [f32; 4]) -> Self {
+        let (s, c) = angle.sin_cos();
+        let corners = [
+            Vec2::ZERO,
+            Vec2::new(source.w, 0.0),
+            Vec2::new(0.0, source.h),
+            Vec2::new(source.w, source.h),
+        ]
+        .map(|q| {
+            let d = q - pivot;
+            at + Vec2::new(d.x * c - d.y * s, d.x * s + d.y * c)
+        });
+        let low = corners.iter().fold(Vec2::MAX, |m, q| m.min(*q)).floor();
+        let high = corners.iter().fold(Vec2::MIN, |m, q| m.max(*q)).ceil();
+        let mut sprite = Self::new(low, high - low, color).with_source(source);
+        sprite.turn = Some(Turn {
+            angle,
+            in_box: at - low,
+            in_source: pivot,
+        });
+        sprite
     }
 
     pub fn with_source(mut self, rect: Rect) -> Self {
@@ -176,7 +219,14 @@ impl Sprite {
             (uv_offset, uv_size)
         };
 
-        SpriteInstance::new(self.position, self.size, self.color, uv_offset, uv_size)
+        let mut instance =
+            SpriteInstance::new(self.position, self.size, self.color, uv_offset, uv_size);
+        if let (Some(t), Some(src)) = (self.turn, self.source_rect) {
+            let (s, c) = t.angle.sin_cos();
+            instance.turn = [c, s, src.w, src.h];
+            instance.pivot = [t.in_box.x, t.in_box.y, t.in_source.x, t.in_source.y];
+        }
+        instance
     }
 }
 
@@ -372,6 +422,16 @@ impl SpriteRenderer {
                             offset: 40,
                             shader_location: 4,
                         },
+                        wgpu::VertexAttribute {
+                            format: wgpu::VertexFormat::Float32x4,
+                            offset: 48,
+                            shader_location: 5,
+                        },
+                        wgpu::VertexAttribute {
+                            format: wgpu::VertexFormat::Float32x4,
+                            offset: 64,
+                            shader_location: 6,
+                        },
                     ],
                 }],
                 compilation_options: Default::default(),
@@ -426,6 +486,16 @@ impl SpriteRenderer {
                     format: wgpu::VertexFormat::Float32x2,
                     offset: 40,
                     shader_location: 4,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 48,
+                    shader_location: 5,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 64,
+                    shader_location: 6,
                 },
             ],
         };
@@ -693,5 +763,32 @@ impl SpriteRenderer {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turned_sprite_keeps_its_pivot_and_stays_on_whole_pixels() {
+        let source = Rect::new(8.0, 4.0, 40.0, 20.0);
+        let at = Vec2::new(100.25, 60.5);
+        for angle in [0.0f32, 0.3, -1.2, 3.0] {
+            let sprite = Sprite::turned(at, source, Vec2::new(20.0, 0.0), angle, [1.0; 4]);
+            let turn = sprite.turn.unwrap();
+            assert_eq!(sprite.position, sprite.position.floor());
+            assert_eq!(sprite.size, sprite.size.ceil());
+            assert!((sprite.position + turn.in_box - at).length() < 1e-4);
+            //* The far corner is inside the box.
+            let (s, c) = angle.sin_cos();
+            let corner = at + Vec2::new(20.0 * c - 20.0 * s, 20.0 * s + 20.0 * c);
+            let high = sprite.position + sprite.size;
+            assert!(corner.cmpge(sprite.position).all() && corner.cmple(high).all());
+        }
+        assert_eq!(
+            Sprite::new(at, at, [1.0; 4]).to_instance(1.0, 1.0).turn,
+            [0.0; 4]
+        );
     }
 }

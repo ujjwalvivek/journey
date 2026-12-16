@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 description.workspace = true
 repository.workspace = true
+build = "build.rs"
 keywords.workspace = true
 
 [lib]
@@ -32,6 +33,9 @@ env_logger = "0.11"
 wasm-bindgen = "0.2"
 getrandom = { version = "0.2", features = ["js"] }
 web-sys = { version = "0.3.72", features = ["Window", "Storage", "Event", "EventTarget"] }
+
+[build-dependencies]
+winresource = "0.1"
 
 [features]
 # Bots that fight the bosses (game/src/bot, tools/play).

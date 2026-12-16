@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Strike A Note
+Comment=Parry your way down through a foundry that is melting every bell it ever made
+Exec=strike-a-note
+Icon=strike-a-note
+Terminal=false
+Categories=Game;ActionGame;
+StartupWMClass=strike-a-note

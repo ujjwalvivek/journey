@@ -155,6 +155,8 @@ jobs:
           - os: windows-latest
             artifact_name: journey-engine-windows.zip
             bin_path: target\release\journey.exe
+          - os: macos-latest
+            artifact_name: journey-engine-macos.zip
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -169,13 +171,26 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
 
       - name: Build Native Engine
+        if: runner.os != 'macOS'
         working-directory: ./game
         run: cargo build --release
+
+      - name: Build and Package macOS App and Hash
+        if: runner.os == 'macOS'
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release -p journey-game --target aarch64-apple-darwin
+          cargo build --release -p journey-game --target x86_64-apple-darwin
+          packaging/macos/package.sh "$VERSION" ${{ matrix.artifact_name }} \
+            target/aarch64-apple-darwin/release/journey target/x86_64-apple-darwin/release/journey
+          shasum -a 256 ${{ matrix.artifact_name }} > ${{ matrix.artifact_name }}.sha256
 
       - name: Package Linux Binary and Hash
         if: runner.os == 'Linux'
         run: |
-          tar -czvf ${{ matrix.artifact_name }} -C target/release journey
+          packaging/linux/package.sh ${{ matrix.bin_path }} ${{ matrix.artifact_name }}
           sha256sum ${{ matrix.artifact_name }} > ${{ matrix.artifact_name }}.sha256
 
       - name: Package Windows Binary and Hash

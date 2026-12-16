@@ -12,7 +12,9 @@ from pathlib import Path
 
 from PIL import Image
 
-OUT = Path(__file__).resolve().parents[2] / "web" / "public"
+REPO = Path(__file__).resolve().parents[2]
+OUT = REPO / "web" / "public"
+APP = REPO / "packaging" / "icon"  # for the programs: Windows, macOS, Linux
 
 NIGHT, GROUND, EDGE = (17, 12, 16), (34, 20, 22), (84, 40, 28)
 FIRE = [(140, 44, 18), (206, 82, 26), (250, 140, 46), (255, 200, 104), (255, 236, 176)]
@@ -115,6 +117,17 @@ def main():
     draw(32).save(OUT / "favicon-32.png")
     draw(64).resize((512, 512), Image.NEAREST).save(OUT / "favicon.png")
     draw(60).resize((180, 180), Image.NEAREST).save(OUT / "apple-touch-icon.png")
+
+    APP.mkdir(parents=True, exist_ok=True)
+    big = {n: draw(64).resize((n, n), Image.NEAREST) for n in (64, 128, 256, 512, 1024)}
+    small = {16: draw(16), 24: draw(24), 32: draw(32), 48: draw(48)}
+    sizes = {**small, **big}
+    # Pillow takes the sizes it is given and only shrinks for those it is not.
+    ico = [16, 24, 32, 48, 64, 128, 256]
+    sizes[256].save(APP / "strike-a-note.ico", sizes=[(n, n) for n in ico],
+                    append_images=[sizes[n] for n in ico[:-1]])
+    sizes[1024].save(APP / "strike-a-note.icns", append_images=[sizes[n] for n in (32, 64, 128, 256, 512)])
+    sizes[256].save(APP / "strike-a-note.png")
 
 
 if __name__ == "__main__":

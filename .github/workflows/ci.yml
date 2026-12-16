@@ -89,3 +89,35 @@ jobs:
 
       - name: Build Documentation
         run: mdbook build docs
+
+  native:
+    name: Build for ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: cargo build --release -p journey-game
+
+      - name: The Icon Is in the Program
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          ico = open("packaging/icon/strike-a-note.ico", "rb").read()
+          size, at = (int.from_bytes(ico[i:i + 4], "little") for i in (14, 18))
+          exe = open("target/release/journey.exe", "rb").read()
+          assert ico[at:at + size] in exe, "the icon is not in journey.exe"
+
+      - name: The App Can Be Put Together
+        if: runner.os == 'macOS'
+        run: |
+          packaging/macos/package.sh 0.0.0 app.zip target/release/journey
+          unzip -l app.zip

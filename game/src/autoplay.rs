@@ -140,6 +140,8 @@ fn key_by_name(name: &str) -> Option<Key> {
         "escape" | "esc" => Some(Key::Escape),
         "enter" => Some(Key::Enter),
         "f1" => Some(Key::F1),
+        "q" => Some(Key::Q),
+        "e" => Some(Key::E),
         _ => None,
     }
 }

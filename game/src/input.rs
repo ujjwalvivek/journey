@@ -17,11 +17,13 @@ pub enum JourneyAction {
     Grapple,
     //? Menus only: back out of a screen (B). Esc does the same on a keyboard.
     Back,
+    //? Opens and closes the full screen: the tree, the book, the settings (pages.rs).
+    Pages,
 }
 
 impl GameAction for JourneyAction {
     fn count() -> usize {
-        10
+        11
     }
 
     fn index(&self) -> usize {
@@ -40,6 +42,7 @@ impl GameAction for JourneyAction {
             7 => Some(Self::Dash),
             8 => Some(Self::Grapple),
             9 => Some(Self::Back),
+            10 => Some(Self::Pages),
             _ => None,
         }
     }
@@ -74,6 +77,7 @@ pub fn setup_default_bindings(input: &mut engine::InputState<JourneyAction>) {
     map.bind_key(Key::Space, JourneyAction::Jump);
     map.bind_key(Key::Shift, JourneyAction::Dash);
     map.bind_key(Key::Alt, JourneyAction::Grapple);
+    map.bind_key(Key::Tab, JourneyAction::Pages);
 
     //? Mouse
     map.bind_mouse(MouseBinding::Left, JourneyAction::Attack);
@@ -85,6 +89,7 @@ pub fn setup_default_bindings(input: &mut engine::InputState<JourneyAction>) {
         use engine::gilrs::Button;
         map.bind_button(Button::South, JourneyAction::Jump);
         map.bind_button(Button::East, JourneyAction::Back);
+        map.bind_button(Button::Select, JourneyAction::Pages);
         map.bind_button(Button::West, JourneyAction::Attack);
         map.bind_button(Button::LeftTrigger, JourneyAction::Block);
         map.bind_button(Button::RightTrigger2, JourneyAction::Dash);

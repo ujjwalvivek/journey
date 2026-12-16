@@ -1817,6 +1817,20 @@ pub(crate) const BELL_OUTLINE: Rgb = rgb(22, 13, 9);
 //? A bell in pixel art: canon loop, shoulder, waist, sound bow and lip, lit from the
 //? left with a warm bounce on the right, an inscription band, a dark outline.
 pub(crate) fn paint_bell(c: &mut Canvas, ox: i32, oy: i32, w: i32, h: i32, brightness: f32) {
+    paint_bell_with(c, (ox, oy, w, h), brightness, |_, x, y| {
+        let green = value_noise(x as f32 * 0.4, y as f32 * 0.12, 77) > 0.76;
+        ((x - ox) % 3 == 0, green)
+    });
+}
+
+//? The same bell with its own inscription and green: `marks` is asked how far across the bell
+//? a pixel is (-1 to 1) and where, and says whether a letter and whether patina is there.
+pub(crate) fn paint_bell_with(
+    c: &mut Canvas,
+    (ox, oy, w, h): (i32, i32, i32, i32),
+    brightness: f32,
+    marks: impl Fn(f32, i32, i32) -> (bool, bool),
+) {
     let cx = ox as f32 + w as f32 / 2.0;
     let crown_h = ((h as f32 * 0.14).round() as i32).max(3);
     let body_top = oy + crown_h;
@@ -1869,14 +1883,15 @@ pub(crate) fn paint_bell(c: &mut Canvas, ox: i32, oy: i32, w: i32, h: i32, brigh
             if t > 0.84 {
                 l += 0.10; //* sound bow catches more light
             }
+            let (letter, green) = marks(sx, x, y);
             //? Inscription band: two rule lines and a row of raised letters.
             if (t - 0.16).abs() < 0.02 || (t - 0.27).abs() < 0.02 {
                 l -= 0.18;
-            } else if (t - 0.215).abs() < 0.03 && (x - ox) % 3 == 0 {
+            } else if (t - 0.215).abs() < 0.03 && letter {
                 l += 0.24;
             }
             let mut col = ramp(&BRONZE_RAMP, l * brightness, x, y);
-            if value_noise(x as f32 * 0.4, y as f32 * 0.12, 77) > 0.76 {
+            if green {
                 col = mix(col, PATINA, 0.35);
             }
             c.set(x, y, col, 1.0);

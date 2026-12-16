@@ -28,6 +28,7 @@ pub mod level_editor;
 pub mod met;
 pub mod molten;
 pub mod offering;
+pub mod pages;
 mod player;
 pub mod pour;
 pub mod projectile;
@@ -228,14 +229,12 @@ pub enum GameState {
     Title {
         leave: Option<f32>,
     },
-    //? The game's settings, from the title or from the pause plates.
-    Settings {
-        from_pause: bool,
+    //? The full screen: the tree, the book and the settings (pages.rs).
+    Pages {
+        from: pages::Opened,
     },
     //? Developer tools: the home of the egui editor, benchmark and engine options.
     Workshop,
-    //? Finished floors, to play again.
-    Floors,
     //? After the last floor there is: credits over the tower.
     End,
     //? Unreachable since step 6: the title and the Workshop replaced it. Kept on purpose, not
@@ -351,6 +350,8 @@ pub struct JourneyGame {
     offering: Option<offering::Offering>,
     //? Seconds since the floor's name was stamped on screen, while it shows.
     floor_title_t: Option<f32>,
+    //? How dark the view still is after a floor was started from the pages: 1 to 0.
+    out_of_dark: f32,
     //? Unlocks already taken this run (indices into level.unlocks).
     collected: Vec<usize>,
     //? Shrines rung this run (indices into level.bells); the last one is where she comes back.
@@ -450,9 +451,8 @@ impl JourneyGame {
         match self.state {
             GameState::Title { .. } => Some(screens::Screen::Title),
             GameState::Paused => Some(screens::Screen::Pause),
-            GameState::Settings { from_pause } => Some(screens::Screen::Settings { from_pause }),
+            GameState::Pages { from } => Some(screens::Screen::Pages { from }),
             GameState::Workshop => Some(screens::Screen::Workshop),
-            GameState::Floors => Some(screens::Screen::Floors),
             GameState::End => Some(screens::Screen::End),
             _ => None,
         }
@@ -471,7 +471,9 @@ impl JourneyGame {
                 let run = self.run.clone().unwrap_or_default();
                 self.start_run(run, ctx);
             }
-            Choice::OpenFloors => self.state = GameState::Floors,
+            Choice::OpenFloors => {
+                self.open_pages(pages::Opened::Title, Some(pages::Page::Floors));
+            }
             Choice::StartFloor(n) => {
                 let floor = usize::from(n);
                 self.start_run(
@@ -484,9 +486,12 @@ impl JourneyGame {
             }
             Choice::Resume => self.state = GameState::InGame,
             Choice::OpenSettings => {
-                self.state = GameState::Settings {
-                    from_pause: screen == Screen::Pause,
-                }
+                let from = if screen == Screen::Pause {
+                    pages::Opened::Pause
+                } else {
+                    pages::Opened::Title
+                };
+                self.open_pages(from, Some(pages::Page::Settings));
             }
             Choice::ToTitle => {
                 self.reset_run();
@@ -513,19 +518,22 @@ impl JourneyGame {
             }
             Choice::Back => {
                 self.state = match screen {
-                    Screen::Settings { from_pause: true } => {
+                    Screen::Pages {
+                        from: pages::Opened::Play,
+                    } => GameState::InGame,
+                    Screen::Pages {
+                        from: pages::Opened::Pause,
+                    } => {
                         self.menus.index = 1;
                         GameState::Paused
                     }
-                    Screen::Settings { from_pause: false } => {
+                    Screen::Pages {
+                        from: pages::Opened::Title,
+                    } => {
                         self.menus.back_to_title_from(screen);
                         GameState::Title { leave: None }
                     }
                     Screen::Workshop => {
-                        self.menus.back_to_title_from(screen);
-                        GameState::Title { leave: None }
-                    }
-                    Screen::Floors => {
                         self.menus.back_to_title_from(screen);
                         GameState::Title { leave: None }
                     }
@@ -537,6 +545,16 @@ impl JourneyGame {
                 self.save();
             }
         }
+    }
+
+    fn open_pages(&mut self, from: pages::Opened, page: Option<pages::Page>) {
+        let floor = if from == pages::Opened::Title {
+            self.run.as_ref().map(|r| r.floor)
+        } else {
+            self.level.floor
+        };
+        self.menus.open_pages(page, self.player.abilities, floor);
+        self.state = GameState::Pages { from };
     }
 
     fn apply_settings(s: &screens::Settings, ctx: &mut Context<JourneyAction>) {
@@ -620,7 +638,18 @@ impl JourneyGame {
         self.face_onward();
         #[cfg(target_arch = "wasm32")]
         self.paint_next(ctx);
-        self.state = GameState::Title { leave: Some(0.0) };
+        //? From the title the scene fades into play; from a page opened in play there is no
+        //? title to fade, so the floor comes up out of the dark.
+        if let GameState::Pages {
+            from: pages::Opened::Play | pages::Opened::Pause,
+        } = self.state
+        {
+            self.state = GameState::InGame;
+            self.floor_title_t = Some(0.0);
+            self.out_of_dark = 1.0;
+        } else {
+            self.state = GameState::Title { leave: Some(0.0) };
+        }
     }
 
     fn look_at(&mut self, at: engine::Vec2, ctx: &Context<JourneyAction>) {
@@ -1850,9 +1879,8 @@ impl JourneyGame {
             | GameState::Paused
             | GameState::Options { .. }
             | GameState::Title { .. }
-            | GameState::Settings { .. }
+            | GameState::Pages { .. }
             | GameState::Workshop
-            | GameState::Floors
             | GameState::End => AudioMusicState::InGame,
         };
 
@@ -2229,6 +2257,7 @@ impl GameApp for JourneyGame {
                 m.settings = saved.settings;
                 m.finished = saved.finished;
                 m.can_continue = saved.run.is_some();
+                m.load_pages(ctx);
                 m.title_style = art::title::TitleStyle::from_env();
                 m
             },
@@ -2250,6 +2279,7 @@ impl GameApp for JourneyGame {
             surges: Vec::new(),
             offering: None,
             floor_title_t: None,
+            out_of_dark: 0.0,
             collected: Vec::new(),
             rung: Vec::new(),
             checkpoint: None,
@@ -2361,9 +2391,8 @@ impl GameApp for JourneyGame {
             | GameState::Options { .. }
             | GameState::Paused
             | GameState::Title { .. }
-            | GameState::Settings { .. }
+            | GameState::Pages { .. }
             | GameState::Workshop
-            | GameState::Floors
             | GameState::End
             | GameState::Benchmark => return,
             GameState::LevelEditor { .. } | GameState::InGame => {}
@@ -3683,6 +3712,7 @@ impl GameApp for JourneyGame {
         self.menus.gamepad = self.using_gamepad;
         if self.state == GameState::InGame {
             self.art_time += ctx.delta_time;
+            self.out_of_dark = (self.out_of_dark - ctx.delta_time / TITLE_FADE_SECONDS).max(0.0);
             self.hatch_t = (self.hatch_t + ctx.delta_time).min(art::shaft::HATCH_SECONDS);
             let rows = (self.level.bottom() - self.level.top).max(1.0);
             let depth = ((self.camera_y - self.level.top) / rows).clamp(0.0, 1.0);
@@ -3762,6 +3792,16 @@ impl GameApp for JourneyGame {
             self.note_presses(ctx);
             self.note_frame(ctx.delta_time);
         }
+        //? Not while a boss comes on or the great bell falls: those are for watching.
+        if self.state == GameState::InGame
+            && self.entrance.is_none()
+            && self.ending.is_none()
+            && ctx.input.is_action_just_pressed(JourneyAction::Pages)
+        {
+            self.pending_game_audio.push(AudioEvent::MenuNote(7));
+            self.open_pages(pages::Opened::Play, None);
+            return;
+        }
         let pause_pressed = ctx.input.is_key_just_pressed(engine::Key::Escape)
             || ctx.input.is_gamepad_start_just_pressed();
 
@@ -3771,6 +3811,7 @@ impl GameApp for JourneyGame {
                     self.menu_index = 0;
                     self.menus.index = 0;
                     self.menus.ignore_held_stick();
+                    self.menus.let_down = self.menu_time;
                     self.state = GameState::Paused;
                     return;
                 }
@@ -3844,9 +3885,8 @@ impl GameApp for JourneyGame {
             GameState::Options { .. }
             | GameState::Paused
             | GameState::Title { .. }
-            | GameState::Settings { .. }
+            | GameState::Pages { .. }
             | GameState::Workshop
-            | GameState::Floors
             | GameState::End => return,
             GameState::Benchmark => {
                 self.benchmark.update(ctx);
@@ -3994,13 +4034,7 @@ impl GameApp for JourneyGame {
                 _ => 1.0,
             };
             //? The title scene stands behind the title and the screens reached from it.
-            let behind_title = matches!(
-                self.state,
-                GameState::Title { .. }
-                    | GameState::Settings { from_pause: false }
-                    | GameState::Floors
-                    | GameState::Workshop
-            );
+            let behind_title = matches!(self.state, GameState::Title { .. } | GameState::Workshop);
             let camera = engine::Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y);
             if behind_title {
                 self.title_art.draw(ctx, camera, self.menu_time, alpha);
@@ -4009,7 +4043,9 @@ impl GameApp for JourneyGame {
             if let Some(tower) = tower {
                 tower.draw(ctx, camera);
             }
-            let covered = behind_title && alpha >= 1.0 || tower.is_some();
+            let covered = behind_title && alpha >= 1.0
+                || tower.is_some()
+                || matches!(self.state, GameState::Pages { .. });
             self.menus.draw(
                 ctx,
                 &self.font,
@@ -4023,6 +4059,15 @@ impl GameApp for JourneyGame {
             if covered {
                 return;
             }
+        }
+
+        if self.out_of_dark > 0.0 && self.state == GameState::InGame {
+            ctx.draw_rect_layer(
+                engine::RenderLayer::Debug,
+                engine::Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y),
+                engine::Vec2::new(ctx.screen_width, ctx.screen_height),
+                [0.0, 0.0, 0.0, self.out_of_dark],
+            );
         }
 
         //? A great bell's chain in reach glows like any other anchor. No button is shown:
@@ -4485,9 +4530,8 @@ impl GameApp for JourneyGame {
             //? The game's own menus are drawn in render(), not in egui.
             GameState::Paused
             | GameState::Title { .. }
-            | GameState::Settings { .. }
+            | GameState::Pages { .. }
             | GameState::Workshop
-            | GameState::Floors
             | GameState::End => {}
             GameState::LevelEditor { return_state } => {
                 self.level_editor.show_ui(

@@ -26,20 +26,20 @@ const PLATE_PAD: f32 = 10.0;
 const BOARD_PAD: f32 = 12.0;
 const LINE_H: f32 = 13.0;
 
-const TEXT: Rgb = rgb(198, 154, 94);
-const TEXT_DIM: Rgb = rgb(110, 84, 54);
-const TEXT_LIT: Rgb = rgb(252, 228, 162);
-const TITLE_COLOUR: Rgb = rgb(226, 176, 102);
+pub(crate) const TEXT: Rgb = rgb(198, 154, 94);
+pub(crate) const TEXT_DIM: Rgb = rgb(110, 84, 54);
+pub(crate) const TEXT_LIT: Rgb = rgb(252, 228, 162);
+pub(crate) const TITLE_COLOUR: Rgb = rgb(226, 176, 102);
 const PLATE: Rgb = rgb(66, 45, 27);
 const PLATE_LIT: Rgb = rgb(96, 66, 37);
-const PLATE_TOP: Rgb = rgb(168, 118, 62);
-const PLATE_BOTTOM: Rgb = rgb(30, 20, 13);
+pub(crate) const PLATE_TOP: Rgb = rgb(168, 118, 62);
+pub(crate) const PLATE_BOTTOM: Rgb = rgb(30, 20, 13);
 const RIVET: Rgb = rgb(226, 176, 102);
 const CHAIN: Rgb = rgb(120, 120, 132);
 const CHAIN_DARK: Rgb = rgb(58, 58, 66);
-const TUNER_BLUE: Rgb = rgb(158, 204, 255);
-const BOARD: Rgb = rgb(20, 18, 22);
-const FRAME: Rgb = rgb(110, 76, 42);
+pub(crate) const TUNER_BLUE: Rgb = rgb(158, 204, 255);
+pub(crate) const BOARD: Rgb = rgb(20, 18, 22);
+pub(crate) const FRAME: Rgb = rgb(110, 76, 42);
 
 //? The floors in order (LEVELS.md).
 pub const FLOOR_NAMES: [&str; 6] = [
@@ -72,9 +72,8 @@ const CREDITS: [&str; 2] = ["A GAME BY UJJWAL VIVEK", "BUILT ON THE JOURNEY ENGI
 pub enum Screen {
     Title,
     Pause,
-    Settings { from_pause: bool },
-    //? Floors reached so far, to play again.
-    Floors,
+    //? The full screen: the tree, the book and the settings (pages.rs).
+    Pages { from: crate::pages::Opened },
     //? After the last floor there is: credits over the tower.
     End,
     //? Developer tools (dev mode only).
@@ -82,15 +81,16 @@ pub enum Screen {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Item {
+pub(crate) enum Item {
     Continue,
     Begin,
     Floors,
-    Floor(u8),
     Resume,
     Settings,
     ToTitle,
     Quit,
+    //? The same from the pause plates.
+    ToDesktop,
     Workshop,
     Editor,
     Benchmark,
@@ -186,6 +186,9 @@ pub struct Menus {
     //? The stick as a menu control: the way it is pushed, and seconds until it repeats.
     stick: (i32, i32),
     stick_repeat: f32,
+    pub(crate) pages: crate::pages::Pages,
+    //? When the pause board was let down, on the menus' clock.
+    pub let_down: f32,
 }
 
 impl Menus {
@@ -204,6 +207,8 @@ impl Menus {
             last_draw: Cell::new(0.0),
             stick: (0, 0),
             stick_repeat: 0.0,
+            pages: crate::pages::Pages::default(),
+            let_down: 0.0,
         }
     }
 
@@ -212,15 +217,15 @@ impl Menus {
     }
 
     //? Floors she has finished, and the one after them, can be started from the list.
-    fn reached(&self, floor: u8) -> bool {
+    pub(crate) fn reached(&self, floor: u8) -> bool {
         floor <= self.finished && usize::from(floor) < crate::level::FLOORS.len()
     }
 
     //? Back on the title from another screen: the word that opened it is chosen.
     pub fn back_to_title_from(&mut self, screen: Screen) {
         let word = match screen {
-            Screen::Settings { .. } => Item::Settings,
-            Screen::Floors => Item::Floors,
+            Screen::Pages { .. } if self.pages.on_floors() => Item::Floors,
+            Screen::Pages { .. } => Item::Settings,
             Screen::Workshop => Item::Workshop,
             _ => Item::Begin,
         };
@@ -228,7 +233,7 @@ impl Menus {
         self.index = items.iter().position(|i| *i == word).unwrap_or(0);
     }
 
-    fn items(&self, screen: Screen) -> Vec<Item> {
+    pub(crate) fn items(&self, screen: Screen) -> Vec<Item> {
         let native = cfg!(not(target_arch = "wasm32"));
         let mut items = match screen {
             Screen::Title => {
@@ -244,9 +249,6 @@ impl Menus {
                 v
             }
             Screen::Pause => vec![Item::Resume, Item::Settings, Item::ToTitle],
-            Screen::Floors => {
-                return (0..FLOOR_NAMES.len() as u8).map(Item::Floor).collect();
-            }
             Screen::End => return vec![Item::ToTitle],
             Screen::Workshop => {
                 let mut v = vec![Item::Editor, Item::Benchmark, Item::EngineOptions];
@@ -256,7 +258,7 @@ impl Menus {
                 v.push(Item::DebugPanels);
                 return v;
             }
-            Screen::Settings { .. } => {
+            Screen::Pages { .. } => {
                 let mut v = vec![Item::Master, Item::Music, Item::Effects];
                 if native {
                     v.push(Item::Fullscreen);
@@ -266,7 +268,11 @@ impl Menus {
             }
         };
         if native {
-            items.push(Item::Quit);
+            items.push(if screen == Screen::Pause {
+                Item::ToDesktop
+            } else {
+                Item::Quit
+            });
         }
         if self.dev && screen == Screen::Title {
             items.push(Item::Workshop);
@@ -274,18 +280,17 @@ impl Menus {
         items
     }
 
-    fn label(&self, item: Item) -> (&'static str, Option<String>) {
+    pub(crate) fn label(&self, item: Item) -> (&'static str, Option<String>) {
         let on = |b: bool| Some(if b { "ON" } else { "OFF" }.to_string());
         match item {
             Item::Continue => ("CONTINUE", None),
             Item::Begin => ("BEGIN", None),
             Item::Floors => ("FLOORS", None),
-            Item::Floor(n) if self.reached(n) => (FLOOR_NAMES[n as usize], None),
-            Item::Floor(_) => ("- - - - -", None),
             Item::Resume => ("RESUME", None),
             Item::Settings => ("SETTINGS", None),
-            Item::ToTitle => ("TO THE TITLE", None),
+            Item::ToTitle => ("RETURN TO TITLE SCREEN", None),
             Item::Quit => ("QUIT", None),
+            Item::ToDesktop => ("RETURN TO DESKTOP", None),
             Item::Workshop => ("WORKSHOP", None),
             Item::Editor => ("LEVEL EDITOR", None),
             Item::Benchmark => ("BENCHMARK", None),
@@ -304,10 +309,7 @@ impl Menus {
 
     fn header(screen: Screen) -> Option<&'static str> {
         match screen {
-            Screen::Title | Screen::End => None,
-            Screen::Pause => Some("PAUSED"),
-            Screen::Settings { .. } => Some("SETTINGS"),
-            Screen::Floors => Some("FLOORS"),
+            Screen::Title | Screen::End | Screen::Pages { .. } | Screen::Pause => None,
             Screen::Workshop => Some("WORKSHOP"),
         }
     }
@@ -376,6 +378,17 @@ impl Menus {
             return self.title_layout(size);
         }
         let items = self.items(screen);
+        if screen == Screen::Pause {
+            let (slab, plates) = crate::pages::pause_spots(items.len());
+            return Layout {
+                title_band: None,
+                board: (slab, crate::art::pages::PAUSE),
+                header: None,
+                lines: Vec::new(),
+                plates,
+                plate_w: 0.0,
+            };
+        }
         let lines: &[&'static str] = if screen == Screen::End { &CREDITS } else { &[] };
         let widest = items
             .iter()
@@ -454,7 +467,7 @@ impl Menus {
 
     //? The stick as presses of left/right (x) and up/down (y): one as it is pushed, then
     //? repeating while it is held. The stronger axis wins, so a push is never diagonal.
-    fn stick_step(&mut self, x: f32, y: f32, dt: f32) -> (i32, i32) {
+    pub(crate) fn stick_step(&mut self, x: f32, y: f32, dt: f32) -> (i32, i32) {
         let now = if x.abs().max(y.abs()) < STICK_PUSH {
             (0, 0)
         } else if x.abs() > y.abs() {
@@ -491,6 +504,9 @@ impl Menus {
         size: Vec2,
         audio: &mut Vec<AudioEvent>,
     ) -> Option<Choice> {
+        if let Screen::Pages { from } = screen {
+            return self.pages_input(from, ctx, audio);
+        }
         let items = self.items(screen);
         if self.index >= items.len() {
             self.index = 0;
@@ -561,8 +577,8 @@ impl Menus {
         }
         let item = items[self.index];
 
-        //? Left and right change a value; on a value plate a click on its left half lowers it.
-        let mut delta = if pressed(JourneyAction::MoveLeft) {
+        //? Left and right turn the bell too.
+        let delta = if pressed(JourneyAction::MoveLeft) {
             -1
         } else if pressed(JourneyAction::MoveRight) {
             1
@@ -574,22 +590,6 @@ impl Menus {
             audio.push(AudioEvent::MenuNote(scale_step(self.index)));
             return None;
         }
-        if clicked && matches!(item, Item::Master | Item::Music | Item::Effects) {
-            let (at, sz) = layout.plates[self.index];
-            let left = input.cursor().is_some_and(|c| c.x < at.x + sz.x / 2.0);
-            delta = if left { -1 } else { 1 };
-        }
-        if delta != 0 && self.adjust(item, delta) {
-            let level = match item {
-                Item::Master => self.settings.master,
-                Item::Music => self.settings.music,
-                Item::Effects => self.settings.effects,
-                _ => 5,
-            };
-            audio.push(AudioEvent::MenuNote((level as usize * 7 / 10) as u8));
-            return Some(Choice::Changed);
-        }
-
         let back = input.is_key_just_pressed(Key::Escape)
             || pressed(JourneyAction::Back)
             || pressed(JourneyAction::Block)
@@ -604,13 +604,6 @@ impl Menus {
         if !confirm {
             return None;
         }
-        if let Item::Floor(n) = item
-            && !self.reached(n)
-        {
-            //? A floor not reached yet: a dull low note, nothing else.
-            audio.push(AudioEvent::MenuNote(0));
-            return None;
-        }
         audio.push(AudioEvent::MenuNote(7));
         Some(match item {
             Item::Continue => Choice::Continue,
@@ -619,7 +612,6 @@ impl Menus {
                 self.index = 0;
                 Choice::OpenFloors
             }
-            Item::Floor(n) => Choice::StartFloor(n),
             Item::Resume => Choice::Resume,
             Item::Settings => {
                 self.index = 0;
@@ -629,7 +621,7 @@ impl Menus {
                 self.index = 0;
                 Choice::ToTitle
             }
-            Item::Quit => Choice::Quit,
+            Item::Quit | Item::ToDesktop => Choice::Quit,
             Item::Workshop => {
                 self.index = 0;
                 Choice::Workshop
@@ -639,16 +631,19 @@ impl Menus {
             Item::EngineOptions => Choice::EngineOptions,
             Item::Synth => Choice::Synth,
             Item::DebugPanels => Choice::ToggleDebug,
-            Item::Fullscreen | Item::Shake | Item::BeatCue | Item::Counter => {
-                self.adjust(item, 1);
-                Choice::Changed
-            }
-            Item::Master | Item::Music | Item::Effects => return None,
+            //? The settings are on the full screen (pages.rs).
+            Item::Fullscreen
+            | Item::Shake
+            | Item::BeatCue
+            | Item::Counter
+            | Item::Master
+            | Item::Music
+            | Item::Effects => return None,
         })
     }
 
     //? Change a setting; false if the item has no value.
-    fn adjust(&mut self, item: Item, delta: i32) -> bool {
+    pub(crate) fn adjust(&mut self, item: Item, delta: i32) -> bool {
         let step = |v: u8| (v as i32 + delta).clamp(0, 10) as u8;
         let s = &mut self.settings;
         match item {
@@ -683,6 +678,10 @@ impl Menus {
             }
             return;
         }
+        if let Screen::Pages { from } = screen {
+            self.draw_pages(ctx, font, from, camera, time);
+            return;
+        }
         let dim = match screen {
             Screen::Title => 0.30,
             //* The tower stands behind the credits (art/tower.rs).
@@ -690,13 +689,26 @@ impl Menus {
             _ => 0.50,
         };
         ctx.draw_rect_layer(
-            RenderLayer::Debug,
+            RenderLayer::Overlay,
             camera,
             size,
             [0.0, 0.0, 0.0, dim * alpha],
         );
 
         let l = self.layout(screen, size);
+        //? The pause board comes down on its chains, runs a little past, and settles.
+        if screen == Screen::Pause {
+            let t = time - self.let_down;
+            let off = camera + Vec2::new(0.0, drop_at(t, l.board.0.y + l.board.1.y));
+            let rows: Vec<_> = l.plates.iter().map(|(at, sz)| (off + *at, *sz)).collect();
+            let names: Vec<_> = self
+                .items(screen)
+                .iter()
+                .map(|i| self.label(*i).0)
+                .collect();
+            self.draw_pause(ctx, font, off + l.board.0, &rows, &names, time);
+            return;
+        }
         if let Some(y) = l.title_band {
             let scale = 3.0;
             band(
@@ -764,15 +776,8 @@ impl Menus {
             }
             plate(ctx, at, *sz, selected, alpha);
             let (label, value) = self.label(*item);
-            let text_y = at.y + ((PLATE_H - Font::height(1.0)) / 2.0).round();
-            let locked = matches!(item, Item::Floor(n) if !self.reached(*n));
-            let colour = if locked {
-                TEXT_DIM
-            } else if selected {
-                TEXT_LIT
-            } else {
-                TEXT
-            };
+            let text_y = at.y + ((sz.y - Font::height(1.0)) / 2.0).round();
+            let colour = if selected { TEXT_LIT } else { TEXT };
             font.draw(
                 ctx,
                 label,
@@ -782,23 +787,17 @@ impl Menus {
                 alpha,
             );
             if let Some(v) = value {
-                let shown =
-                    if selected && matches!(item, Item::Master | Item::Music | Item::Effects) {
-                        format!("< {v} >")
-                    } else {
-                        v
-                    };
-                let vw = Font::width(&shown, 1.0);
+                let vw = Font::width(&v, 1.0);
                 font.draw(
                     ctx,
-                    &shown,
+                    &v,
                     Vec2::new(at.x + sz.x - PLATE_PAD - vw, text_y),
                     1.0,
                     colour,
                     alpha,
                 );
             }
-            if selected && !locked {
+            if selected {
                 //? The tuner's hum marks the chosen plate.
                 let hum = 0.6 + 0.4 * (time * 3.1).sin();
                 rect(
@@ -813,9 +812,6 @@ impl Menus {
 
         //? Prompts under the board, for the device last used.
         let mut prompts: Vec<(Button, &str)> = vec![(Button::Confirm, "CHOOSE")];
-        if matches!(screen, Screen::Settings { .. }) {
-            prompts.push((Button::Change, "CHANGE"));
-        }
         if !matches!(screen, Screen::Title | Screen::End) {
             prompts.push((Button::Back, "BACK"));
         }
@@ -1062,7 +1058,7 @@ pub fn draw_boss_bar(
     }
 }
 
-const GREAVE_ICON: [&[u8; 14]; 14] = [
+pub(crate) const GREAVE_ICON: [&[u8; 14]; 14] = [
     b"....BHH.......",
     b"...BBBHH......",
     b"...BBBBB......",
@@ -1078,7 +1074,7 @@ const GREAVE_ICON: [&[u8; 14]; 14] = [
     b"...SSSSSWW....",
     b"...SSSSSSSSS..",
 ];
-const HOOK_ICON: [&[u8; 14]; 14] = [
+pub(crate) const HOOK_ICON: [&[u8; 14]; 14] = [
     b".....WWW......",
     b"....S...W.....",
     b"....S...W.....",
@@ -1208,6 +1204,9 @@ pub enum Button {
     Confirm,
     Back,
     Change,
+    //? The page before and the page after, on the full screen.
+    PageBack,
+    PageOn,
     Grapple,
     Dash,
     DownStrike,
@@ -1220,6 +1219,8 @@ impl Button {
             Button::Confirm => "ENTER",
             Button::Back => "ESC",
             Button::Change => "< >",
+            Button::PageBack => "Q",
+            Button::PageOn => "E",
             Button::Grapple => "ALT",
             Button::Dash => "SHIFT",
             Button::DownStrike => "S + CLICK",
@@ -1253,7 +1254,8 @@ fn pad_parts(b: Button) -> &'static [PadPart] {
         Button::Confirm => &[PadPart::Face("A")],
         Button::Back => &[PadPart::Face("B")],
         Button::Change => &[PadPart::Pad(true, true, false)],
-        Button::Grapple => &[PadPart::Trigger("RB")],
+        Button::PageBack => &[PadPart::Trigger("LB")],
+        Button::PageOn | Button::Grapple => &[PadPart::Trigger("RB")],
         Button::Dash => &[PadPart::Trigger("RT")],
         Button::DownStrike => &[
             PadPart::Pad(false, false, true),
@@ -1369,12 +1371,23 @@ pub fn draw_button(
     button_width(b, true)
 }
 
+const PAUSE_DROP: f32 = 0.5;
+
+//? How far above its place the board still is, `t` seconds after it was let go: down fast,
+//? a little too far, and back up against the chains.
+fn drop_at(t: f32, far: f32) -> f32 {
+    let k = (t / PAUSE_DROP).clamp(0.0, 1.0) - 1.0;
+    const PAST: f32 = 1.1;
+    let down = 1.0 + (PAST + 1.0) * k.powi(3) + PAST * k.powi(2);
+    ((down - 1.0) * far).round()
+}
+
 //? Plates are bells: walking down the menu walks down the scale.
 fn scale_step(index: usize) -> u8 {
     (5 - (index % 6)) as u8
 }
 
-fn rect(ctx: &mut Context<JourneyAction>, at: Vec2, size: Vec2, c: Rgb, alpha: f32) {
+pub(crate) fn rect(ctx: &mut Context<JourneyAction>, at: Vec2, size: Vec2, c: Rgb, alpha: f32) {
     ctx.draw_rect_layer(RenderLayer::Debug, at, size, linear(c, alpha));
 }
 
@@ -1455,7 +1468,13 @@ fn board(ctx: &mut Context<JourneyAction>, at: Vec2, size: Vec2, alpha: f32) {
 }
 
 //? A cast bronze plate: lit top edge, dark bottom, rivets in the corners.
-fn plate(ctx: &mut Context<JourneyAction>, at: Vec2, size: Vec2, selected: bool, alpha: f32) {
+pub(crate) fn plate(
+    ctx: &mut Context<JourneyAction>,
+    at: Vec2,
+    size: Vec2,
+    selected: bool,
+    alpha: f32,
+) {
     rect(
         ctx,
         at,
@@ -1516,16 +1535,21 @@ mod tests {
     }
 
     #[test]
-    fn locked_floors_hide_their_names() {
+    fn floors_open_one_past_the_last_finished() {
         let mut menus = Menus::new(false);
         menus.finished = 1;
-        assert_eq!(menus.label(Item::Floor(0)).0, "THE BELL TOWER");
-        assert_eq!(menus.label(Item::Floor(1)).0, "THE TUNING HALL");
-        //* Not built yet.
-        assert_eq!(menus.label(Item::Floor(2)).0, "- - - - -");
-        menus.finished = 3;
-        assert_eq!(menus.label(Item::Floor(2)).0, "THE CHAIN SHAFTS");
-        assert_eq!(menus.label(Item::Floor(4)).0, "- - - - -");
+        assert!(menus.reached(0) && menus.reached(1) && !menus.reached(2));
+    }
+
+    #[test]
+    fn the_pause_board_starts_out_of_sight_and_ends_in_its_place() {
+        let l = Menus::new(false).layout(Screen::Pause, Vec2::new(640.0, 360.0));
+        let far = l.board.0.y + l.board.1.y;
+        assert_eq!(drop_at(0.0, far), -far);
+        assert_eq!(drop_at(PAUSE_DROP, far), 0.0);
+        assert_eq!(drop_at(60.0, far), 0.0);
+        let last = l.plates.last().unwrap();
+        assert!(last.0.y + last.1.y < far);
     }
 
     #[test]
@@ -1541,13 +1565,7 @@ mod tests {
                 );
             }
         }
-        for screen in [
-            Screen::Pause,
-            Screen::Settings { from_pause: true },
-            Screen::Floors,
-            Screen::End,
-            Screen::Workshop,
-        ] {
+        for screen in [Screen::Pause, Screen::End, Screen::Workshop] {
             let l = menus.layout(screen, size);
             for w in l.plates.windows(2) {
                 assert!(w[1].0.y >= w[0].0.y + w[0].1.y, "{screen:?}");

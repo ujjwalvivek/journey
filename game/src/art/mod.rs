@@ -9,6 +9,7 @@ mod hall;
 pub mod hammer;
 pub mod hangings;
 pub mod logo;
+pub mod pages;
 mod pit;
 pub mod pour;
 pub mod ringer;

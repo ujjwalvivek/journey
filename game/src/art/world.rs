@@ -2678,19 +2678,11 @@ fn paint_shrine(c: &mut Canvas, ox: i32, oy: i32) {
     }
 }
 
-//? A move's kit lying in the level before she takes it: floating, humming in the tuner's
-//? blue. The hook is a small iron hook on a loop of chain; other kit, for now, a cast token.
 impl WorldArt {
-    //? A move's kit lying in wait: a small object with its own outline, floating in a soft blue
+    //? A point lying in wait: a tuning fork, the same for every move, floating in a soft blue
     //? light (the tuner's colour) with motes rising off it, and now and then a glint across it.
-    pub fn draw_unlock(
-        &self,
-        ctx: &mut Context<JourneyAction>,
-        at: Vec2,
-        m: crate::player::Move,
-        time: f32,
-    ) {
-        use super::tuner::{disc, line, outline};
+    pub fn draw_point(&self, ctx: &mut Context<JourneyAction>, at: Vec2, time: f32) {
+        use super::tuner::outline;
         const SIZE: i32 = 24;
         let bob = (time * 2.0).sin() * 1.5;
         let origin = Vec2::new((at.x - 12.0).round(), (at.y - 16.0 + bob).round());
@@ -2713,103 +2705,14 @@ impl WorldArt {
         }
 
         let mut c = Canvas::new(SIZE as u32, SIZE as u32);
-        let lit = scale(IRON, 2.3);
-        let mid = scale(IRON, 1.6);
-        let dark = scale(IRON, 1.0);
-        let v = |x: f32, y: f32| Vec2::new(x, y);
-        match m {
-            crate::player::Move::Hook => {
-                //? The eye it hangs by, a ring.
-                for k in 0..16 {
-                    let a = k as f32 / 16.0 * std::f32::consts::TAU;
-                    let q = v(12.0 + a.cos() * 2.4, 5.0 + a.sin() * 2.4);
-                    c.set(
-                        q.x.round() as i32,
-                        q.y.round() as i32,
-                        if a.sin() < 0.0 { lit } else { mid },
-                        1.0,
-                    );
-                }
-                //? The shank, lit down its left side.
-                line(&mut c, v(12.0, 8.0), v(12.0, 16.0), 1.6, mid);
-                line(&mut c, v(11.5, 8.5), v(11.5, 15.0), 0.6, lit);
-                //? The curl: down round the bottom and up into a point.
-                let centre = v(9.0, 16.5);
-                for k in 0..=14 {
-                    let a = k as f32 / 14.0 * std::f32::consts::PI;
-                    let q = centre + v(a.cos() * 3.0, a.sin() * 3.0);
-                    disc(&mut c, q, 0.9, if k < 7 { mid } else { dark });
-                }
-                line(&mut c, v(6.0, 16.5), v(6.0, 13.0), 1.2, dark);
-                c.set(6, 12, lit, 1.0);
-                //? A glint where the light catches the bend.
-                c.set(11, 18, scale(SKY_RIM, 1.1), 1.0);
-            }
-            crate::player::Move::Swing => {
-                //? The long cape, folded over a bar: indigo, its pale hem hanging in points.
-                line(&mut c, v(3.0, 4.0), v(21.0, 4.0), 1.6, mid);
-                line(&mut c, v(3.0, 3.4), v(21.0, 3.4), 0.7, lit);
-                let cloth = rgb(48, 70, 136);
-                for x in 5..20 {
-                    let fold = ((x as f32) * 1.15).sin();
-                    let long = 18 + ((x as f32 * 0.9).cos() * 1.6) as i32;
-                    for y in 4..long {
-                        let k = 0.85 + 0.35 * fold - 0.012 * y as f32;
-                        c.set(x, y, scale(cloth, k), 1.0);
-                    }
-                    c.set(x, long, rgb(150, 182, 236), 1.0);
-                    c.set(x, long - 1, rgb(112, 146, 210), 1.0);
-                }
-                //* Its clasp, bronze.
-                disc(&mut c, v(12.0, 5.0), 1.7, BRONZE_HI);
-                c.set(11, 4, BRONZE_EDGE, 1.0);
-            }
-            crate::player::Move::Dash => {
-                //? A pair of greaves side by side, the far one in shade: knee cop, shin plate
-                //? with a bright ridge, ankle band, pointed foot.
-                const GREAVE: [&[u8]; 19] = [
-                    b"...BBH....",
-                    b"..BBBHH...",
-                    b".bBBBBHH..",
-                    b".bbBBBBB..",
-                    b"..bbbbb...",
-                    b".sSSSWS...",
-                    b"sSSSSWS...",
-                    b"sSSSSWS...",
-                    b"sSSSSWS...",
-                    b"sSSSSWS...",
-                    b".sSSSWS...",
-                    b".sSSWS....",
-                    b"..sSWS....",
-                    b"..sSWS....",
-                    b"..bBBH....",
-                    b"..sSSWS...",
-                    b".sSSSSWS..",
-                    b".sSSSSSWW.",
-                    b".sssssssss",
-                ];
-                for (dx, dy, k) in [(12, 1, 0.7), (1, 2, 1.0)] {
-                    for (y, row) in GREAVE.iter().enumerate() {
-                        for (x, cell) in row.iter().enumerate() {
-                            let col = match cell {
-                                b'H' => BRONZE_EDGE,
-                                b'B' => BRONZE_HI,
-                                b'b' => BRONZE_LO,
-                                b'W' => rgb(204, 216, 236),
-                                b'S' => rgb(104, 114, 138),
-                                b's' => rgb(58, 64, 84),
-                                _ => continue,
-                            };
-                            c.set(x as i32 + dx, y as i32 + dy, scale(col, k), 1.0);
-                        }
-                    }
-                }
-            }
-            _ => {
-                //? Kit not drawn yet: a plain iron token.
-                disc(&mut c, v(12.0, 12.0), 4.0, mid);
-                disc(&mut c, v(11.0, 11.0), 2.0, lit);
-                c.set(13, 14, dark, 1.0);
+        for (y, row) in super::pages::FORK.iter().enumerate() {
+            for (x, cell) in row.iter().enumerate() {
+                let col = match cell {
+                    b'W' => rgb(204, 216, 236),
+                    b'S' => rgb(120, 130, 156),
+                    _ => continue,
+                };
+                c.set(x as i32 + 8, y as i32 + 3, col, 1.0);
             }
         }
         //? The glint: a slanted band of light crossing it every few seconds.

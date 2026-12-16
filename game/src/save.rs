@@ -6,6 +6,7 @@
  *?  JOURNEY_SAVE=path points it elsewhere (native).
  *--------------------------------------------------------------------------------**/
 use crate::met::Met;
+use crate::player::Move;
 use crate::screens::Settings;
 
 //? A descent under way: where CONTINUE picks it up.
@@ -17,6 +18,9 @@ pub struct Run {
     pub rung: Vec<usize>,
     //? Moves picked up on it. Those of the floors above come with the floor.
     pub taken: Vec<usize>,
+    //? The moves she has tuned (tuning.rs). `None` is a floor started afresh, or a save from
+    //? when a move was hers as soon as she found it: everything found so far.
+    pub tuned: Option<Vec<Move>>,
     //? The workers met so far, on every floor of this descent.
     pub met: Met,
     pub tally: Tally,
@@ -64,6 +68,10 @@ impl Saved {
                 run.tally.parries,
                 run.tally.deaths
             );
+            if let Some(tuned) = &run.tuned {
+                let names: Vec<_> = tuned.iter().map(|m| m.name()).collect();
+                text += &format!("tuned={}\n", names.join(","));
+            }
         }
         text
     }
@@ -72,6 +80,7 @@ impl Saved {
     pub fn from_text(text: &str) -> Self {
         let mut saved = Self::default();
         let (mut floor, mut rung, mut taken) = (None, Vec::new(), Vec::new());
+        let mut tuned = None;
         let mut met = Met::default();
         let mut tally = Tally::default();
         for line in text.lines() {
@@ -102,6 +111,10 @@ impl Saved {
                 "floor" => floor = value.parse::<usize>().ok(),
                 "rung" => rung = list(),
                 "taken" => taken = list(),
+                "tuned" => {
+                    let names = value.split(',');
+                    tuned = Some(names.filter_map(|n| Move::from_name(n.trim())).collect());
+                }
                 "entered" => list().into_iter().for_each(|f| met.enter(f)),
                 "spared" => met.read(value, true),
                 "killed" => met.read(value, false),
@@ -112,6 +125,7 @@ impl Saved {
             floor,
             rung,
             taken,
+            tuned,
             met,
             tally,
         });
@@ -194,6 +208,7 @@ mod tests {
             floor: 1,
             rung: vec![0, 2],
             taken: Vec::new(),
+            tuned: Some(vec![Move::Hook, Move::Swing]),
             tally: Tally {
                 parries: 328,
                 deaths: 277,

@@ -139,6 +139,18 @@ pub enum Move {
 }
 
 impl Move {
+    pub const ALL: [Self; 4] = [Self::Hook, Self::Dash, Self::DownStrike, Self::Swing];
+
+    //? As in the maps and the save.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hook => "Hook",
+            Self::Dash => "Dash",
+            Self::DownStrike => "DownStrike",
+            Self::Swing => "Swing",
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "Hook" => Some(Self::Hook),
@@ -152,12 +164,29 @@ impl Move {
 
 impl Abilities {
     pub fn grant(&mut self, m: Move) {
+        self.set(m, true);
+    }
+
+    pub fn set(&mut self, m: Move, on: bool) {
         match m {
-            Move::Hook => self.hook = true,
-            Move::Dash => self.dash = true,
-            Move::DownStrike => self.down_strike = true,
-            Move::Swing => self.swing = true,
+            Move::Hook => self.hook = on,
+            Move::Dash => self.dash = on,
+            Move::DownStrike => self.down_strike = on,
+            Move::Swing => self.swing = on,
         }
+    }
+
+    pub fn has(&self, m: Move) -> bool {
+        match m {
+            Move::Hook => self.hook,
+            Move::Dash => self.dash,
+            Move::DownStrike => self.down_strike,
+            Move::Swing => self.swing,
+        }
+    }
+
+    pub fn list(self) -> impl Iterator<Item = Move> {
+        Move::ALL.into_iter().filter(move |m| self.has(*m))
     }
 
     pub const ALL: Self = Self {

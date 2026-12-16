@@ -113,6 +113,8 @@ pub enum Choice {
     Begin,
     OpenFloors,
     StartFloor(u8),
+    //? Tune a move, or undo it.
+    Tune(crate::player::Move),
     Resume,
     OpenSettings,
     ToTitle,
@@ -1163,6 +1165,67 @@ pub fn draw_move_icon(
     SIDE
 }
 
+//? The points she has to spend, beside the moves: a fork on a plate and how many. `since` is
+//? how long ago the last one came: the plate flashes and a +1 rises off it.
+pub fn draw_points(
+    ctx: &mut Context<JourneyAction>,
+    font: &Font,
+    at: Vec2,
+    points: u8,
+    since: Option<f32>,
+) {
+    const SIDE: f32 = 20.0;
+    let top = at - Vec2::new(0.0, SIDE + 5.0);
+    rect(ctx, top, Vec2::splat(SIDE), PLATE_TOP, 1.0);
+    rect(ctx, top + Vec2::ONE, Vec2::splat(SIDE - 2.0), BOARD, 1.0);
+    if let Some(t) = since {
+        let flash = (1.0 - t / 0.5).max(0.0);
+        let inner = Vec2::splat(SIDE - 2.0);
+        rect(ctx, top + Vec2::ONE, inner, TUNER_BLUE, flash * 0.8);
+        let a = (t / 0.1).min(1.0) * ((POINT_SECONDS - t) / 0.5).clamp(0.0, 1.0);
+        let rise = 14.0 * (1.0 - (1.0 - (t / 0.5).min(1.0)).powi(2));
+        let p = top + Vec2::new(0.0, -6.0 - rise).round();
+        font.draw(ctx, "+1", p, 2.0, TEXT_LIT, a);
+    }
+    crate::pages::draw_fork(ctx, top + Vec2::new(6.0, 1.0));
+    let words = top + Vec2::new(SIDE + 4.0, 7.0);
+    font.draw(ctx, &points.to_string(), words, 1.0, TEXT_LIT, 1.0);
+}
+
+//? How long the +1 is seen.
+pub const POINT_SECONDS: f32 = 2.0;
+
+//? What to do with a point, under its name: hold this. `held` fills the line under it.
+pub fn draw_hold(
+    ctx: &mut Context<JourneyAction>,
+    font: &Font,
+    middle: Vec2,
+    gamepad: bool,
+    held: f32,
+    alpha: f32,
+) {
+    let (before, after) = ("HOLD", "TO OPEN THE SKILL PAGE");
+    let key = button_width(Button::Pages, gamepad);
+    let wide = Font::width(before, 1.0) + key + Font::width(after, 1.0) + 10.0;
+    let at = (middle - Vec2::new(wide / 2.0, 0.0)).round();
+    let ground = Vec2::new(wide + 12.0, 19.0);
+    rect(ctx, at - Vec2::new(6.0, 4.0), ground, BOARD, alpha * 0.75);
+    let down = Vec2::new(0.0, 2.0);
+    font.draw(ctx, before, at + down, 1.0, TEXT, alpha);
+    let x = at + Vec2::new(Font::width(before, 1.0) + 5.0, 0.0);
+    draw_button(ctx, font, x, Button::Pages, gamepad, alpha);
+    let line = x + Vec2::new(0.0, 12.0);
+    rect(
+        ctx,
+        line,
+        Vec2::new((key * held).round(), 2.0),
+        TUNER_BLUE,
+        alpha,
+    );
+    let x = x + Vec2::new(key + 5.0, 0.0);
+    font.draw(ctx, after, x + down, 1.0, TEXT, alpha);
+}
+
 //? Blows answered and deaths on this descent, ending at `at` (bottom right): her fork
 //? and a skull, each with its number. Quiet: it is there to look at, not to read in a fight.
 pub fn draw_tally(
@@ -1210,6 +1273,8 @@ pub enum Button {
     Grapple,
     Dash,
     DownStrike,
+    //? Opens the full screen.
+    Pages,
 }
 
 impl Button {
@@ -1224,6 +1289,7 @@ impl Button {
             Button::Grapple => "ALT",
             Button::Dash => "SHIFT",
             Button::DownStrike => "S + CLICK",
+            Button::Pages => "TAB",
         }
     }
 }
@@ -1257,6 +1323,7 @@ fn pad_parts(b: Button) -> &'static [PadPart] {
         Button::PageBack => &[PadPart::Trigger("LB")],
         Button::PageOn | Button::Grapple => &[PadPart::Trigger("RB")],
         Button::Dash => &[PadPart::Trigger("RT")],
+        Button::Pages => &[PadPart::Trigger("VIEW")],
         Button::DownStrike => &[
             PadPart::Pad(false, false, true),
             PadPart::Plus,

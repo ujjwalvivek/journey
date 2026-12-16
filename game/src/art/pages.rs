@@ -123,6 +123,29 @@ const LIT: [Rgb; 4] = [
 ];
 const PATINA: Rgb = rgb(74, 116, 98);
 
+//? A point: a tuning fork, standing.
+#[rustfmt::skip]
+pub const FORK: [&[u8; 9]; 18] = [
+    b"SW.....SW",
+    b"SW.....SW",
+    b"SW.....SW",
+    b"SW.....SW",
+    b"SW.....SW",
+    b"SW.....SW",
+    b"SW.....SW",
+    b"SW.....SW",
+    b"SWW...SSW",
+    b".SWWWSSW.",
+    b"..SSSSW..",
+    b"...SWW...",
+    b"...SW....",
+    b"...SW....",
+    b"...SW....",
+    b"...SW....",
+    b"...SWW...",
+    b"...SSW...",
+];
+
 //? A leaf of the book, in the sheet under the rings.
 pub const LEAF: Vec2 = Vec2::new(270.0, 264.0);
 

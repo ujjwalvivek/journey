@@ -1,16 +1,17 @@
 /**--------------------------------------------------------------------------------
  *!  The full screen (step 18, UI.md): the tree, the Listener's book, the floors and the
  *!  settings, four pages of one cast bronze face.
- *?  Tab or the pad's View button opens it in play; the pause plates go straight to the
+ *?  Tab or the pad's View button opens it in play, held down straight on the tree; the pause plates go straight to the
  *?  settings, the title to the floors or the settings. Q and E or the shoulder buttons turn the page, the
  *?  directions go to whatever lies nearest that way, so a page is only a list of
  *?  places. The world is not drawn and does not move behind it.
- *?  The tree can only be looked at so far, and every page of the book is blank.
+ *?  Moves are tuned on the tree, at a shrine or where one is picked up (tuning.rs); anywhere
+ *?  else it can only be looked at. Every page of the book is still blank.
  *--------------------------------------------------------------------------------**/
 use crate::art::canvas::{Rgb, mix, rgb, scale};
 use crate::art::font::Font;
 use crate::art::pages::{
-    FIELD, LEAF, PAUSE, PAUSE_BELL, PAUSE_FIELD, PagesArt, Ring, STOREY, VIEW,
+    FIELD, FORK, LEAF, PAUSE, PAUSE_BELL, PAUSE_FIELD, PagesArt, Ring, STOREY, VIEW,
 };
 use crate::audio::AudioEvent;
 use crate::input::JourneyAction;
@@ -20,6 +21,7 @@ use crate::screens::{
     PLATE_TOP, Screen, TEXT, TEXT_DIM, TEXT_LIT, TITLE_COLOUR, TUNER_BLUE, button_width,
     draw_button, plate, rect,
 };
+use crate::tuning::Purse;
 use engine::{Context, Key, MouseBinding, Vec2};
 
 //? Where it was opened from, and so where it goes back to.
@@ -44,12 +46,20 @@ impl Page {
 
     fn name(self) -> &'static str {
         match self {
-            Self::Tree => "TUNING",
+            Self::Tree => "SKILLS",
             Self::Book => "BOOK",
             Self::Floors => "FLOORS",
             Self::Settings => "SETTINGS",
         }
     }
+}
+
+//? What the tree shows: her moves, her points, and whether she is where she can tune.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Tree {
+    pub tuned: Abilities,
+    pub purse: Purse,
+    pub here: bool,
 }
 
 #[derive(Default)]
@@ -58,7 +68,10 @@ pub(crate) struct Pages {
     page: Page,
     //? What is chosen on each page; kept while the screen is shut.
     at: [usize; 4],
-    has: Option<Abilities>,
+    tree: Option<Tree>,
+    //? Seconds in which nothing can be chosen: what she was pressing as it opened was not
+    //? meant for it.
+    deaf: f32,
     //? The floor she is on, or the one CONTINUE goes back to.
     floor: Option<usize>,
     //? A floor has been chosen once while a descent is under way: once more starts it.
@@ -203,15 +216,6 @@ fn about(item: Item) -> &'static str {
     }
 }
 
-fn has(a: Abilities, mv: Move) -> bool {
-    match mv {
-        Move::Hook => a.hook,
-        Move::Dash => a.dash,
-        Move::DownStrike => a.down_strike,
-        Move::Swing => a.swing,
-    }
-}
-
 //? `text` in lines no wider than `width`.
 fn wrap(text: &str, width: f32) -> Vec<String> {
     let mut lines = vec![String::new()];
@@ -278,13 +282,30 @@ impl Menus {
     }
 
     //? Opened in play it is where she left it; the plates and the title say which page.
-    pub(crate) fn open_pages(&mut self, page: Option<Page>, has: Abilities, floor: Option<usize>) {
-        self.pages.has = Some(has);
+    pub(crate) fn open_pages(&mut self, page: Option<Page>, tree: Tree, floor: Option<usize>) {
+        self.pages.tree = Some(tree);
+        self.pages.deaf = 0.3;
+        //? The move whose point she has just found, or has not used yet, is the one chosen.
+        let waits = |n: &Node| {
+            let p = tree.purse;
+            p.found.has(n.mv) && p.can_tune(tree.tuned, n.mv)
+        };
+        if let Some(i) = NODES.iter().position(waits) {
+            self.pages.at[Page::Tree as usize] = i;
+        }
         self.pages.floor = floor;
         self.pages.sure = false;
         self.pages.at[Page::Floors as usize] = floor.unwrap_or(0);
         self.pages.page = page.unwrap_or(self.pages.page);
         self.ignore_held_stick();
+    }
+
+    pub(crate) fn on_the_tree(&self) -> bool {
+        self.pages.page == Page::Tree
+    }
+
+    pub(crate) fn show_tree(&mut self, tree: Tree) {
+        self.pages.tree = Some(tree);
     }
 
     fn rows(&self) -> Vec<Item> {
@@ -429,9 +450,23 @@ impl Menus {
             self.pages.sure = false;
             audio.push(AudioEvent::MenuNote(self.note(page, next)));
         }
-        let confirm = input.is_action_just_pressed(JourneyAction::Jump)
-            || input.is_key_just_pressed(Key::Enter);
-        let clicked = click && under == Some(next);
+        self.pages.deaf = (self.pages.deaf - ctx.delta_time).max(0.0);
+        let heard = self.pages.deaf == 0.0;
+        let confirm = heard
+            && (input.is_action_just_pressed(JourneyAction::Jump)
+                || input.is_key_just_pressed(Key::Enter));
+        let clicked = heard && click && under == Some(next);
+        //? A click on a move not chosen yet only chooses it.
+        if page == Page::Tree && (confirm || clicked && next == now) {
+            let mv = NODES[next].mv;
+            let tree = self.pages.tree?;
+            let can = tree.here && (tree.tuned.has(mv) || tree.purse.can_tune(tree.tuned, mv));
+            if !can {
+                audio.push(AudioEvent::MenuNote(0));
+                return None;
+            }
+            return Some(Choice::Tune(mv));
+        }
         if page == Page::Floors && (confirm || clicked) {
             let floor = next as u8;
             if !self.reached(floor) {
@@ -613,8 +648,11 @@ impl Menus {
         camera: Vec2,
         time: f32,
     ) {
-        let a = self.pages.has.unwrap_or(Abilities::NONE);
-        let lit = Ring::ALL.map(|r| NODES.iter().any(|n| n.ring == r && has(a, n.mv)));
+        let Some(tree) = self.pages.tree else {
+            return;
+        };
+        let a = tree.tuned;
+        let lit = Ring::ALL.map(|r| NODES.iter().any(|n| n.ring == r && a.has(n.mv)));
         art.draw_bell(ctx, camera, lit);
         let chosen = self.pages.at[0].min(NODES.len() - 1);
         for (i, ring) in Ring::ALL.into_iter().enumerate() {
@@ -638,20 +676,66 @@ impl Menus {
             font.draw(ctx, ring.name(), at, 1.0, colour, 1.0);
         }
         for (i, (node, (at, _))) in NODES.iter().zip(self.spots(Page::Tree)).enumerate() {
-            draw_node(ctx, camera + at, node.mv, has(a, node.mv));
+            draw_node(ctx, camera + at, node.mv, a.has(node.mv));
+            if !a.has(node.mv) {
+                //? Its price under it, bright once she can pay it.
+                let price = tree.purse.price(node.mv);
+                let wide = f32::from(price) * 5.0 - 1.0;
+                let x = ((NODE - wide) / 2.0).round();
+                for k in 0..price {
+                    let p = camera + at + Vec2::new(x + f32::from(k) * 5.0, NODE + 3.0);
+                    rect(ctx, p - Vec2::ONE, Vec2::splat(6.0), rgb(10, 7, 8), 1.0);
+                    let c = if tree.purse.can_tune(a, node.mv) {
+                        TEXT_LIT
+                    } else {
+                        rgb(96, 84, 80)
+                    };
+                    rect(ctx, p, Vec2::splat(4.0), c, 1.0);
+                }
+            }
             if i == chosen {
                 frame_chosen(ctx, camera + at, Vec2::splat(NODE), time);
             }
         }
 
         let node = &NODES[chosen];
-        let own = has(a, node.mv);
+        let own = a.has(node.mv);
         let y = detail(ctx, font, camera, node.name, node.does, own);
+        let left = camera.x + DETAIL.0.x + 12.0;
+        let mut at = Vec2::new(left, y + 10.0);
         if own {
-            let at = Vec2::new(camera.x + DETAIL.0.x + 12.0, y + 10.0);
             let w = draw_button(ctx, font, at, node.button, self.gamepad, 1.0);
-            let at = at + Vec2::new(w + 5.0, 2.0);
-            font.draw(ctx, node.verb, at, 1.0, TEXT, 1.0);
+            let words = at + Vec2::new(w + 5.0, 2.0);
+            font.draw(ctx, node.verb, words, 1.0, TEXT, 1.0);
+            at.y += 20.0;
+        }
+        let verb = match (own, tree.purse.can_tune(a, node.mv)) {
+            (true, _) => "UNDO",
+            (_, true) => "TUNE",
+            _ => "",
+        };
+        if !verb.is_empty() && tree.here {
+            let w = draw_button(ctx, font, at, Button::Confirm, self.gamepad, 1.0);
+            let words = at + Vec2::new(w + 5.0, 2.0);
+            font.draw(ctx, verb, words, 1.0, TEXT_LIT, 1.0);
+        } else if !verb.is_empty() {
+            let dim = mix(TEXT_DIM, TEXT, 0.3);
+            font.draw(ctx, "TUNED AT A SHRINE", at, 1.0, dim, 1.0);
+        }
+
+        //? What she has to spend: a fork for every point.
+        let free = tree.purse.free(a);
+        let at = Vec2::new(left, camera.y + DETAIL.0.y + DETAIL.1.y - 26.0);
+        let wide = DETAIL.1.x - 20.0;
+        rect(
+            ctx,
+            at - Vec2::new(0.0, 10.0),
+            Vec2::new(wide, 1.0),
+            FRAME,
+            1.0,
+        );
+        for k in 0..free {
+            draw_fork(ctx, at + Vec2::new(f32::from(k) * 16.0, 0.0));
         }
     }
 
@@ -898,6 +982,21 @@ fn detail(
     y
 }
 
+//? A point: a tuning fork, standing.
+pub(crate) fn draw_fork(ctx: &mut Context<JourneyAction>, at: Vec2) {
+    for (y, row) in FORK.iter().enumerate() {
+        for (x, cell) in row.iter().enumerate() {
+            let c = match cell {
+                b'W' => rgb(204, 216, 236),
+                b'S' => rgb(120, 130, 156),
+                _ => continue,
+            };
+            let p = at + Vec2::new(x as f32, y as f32);
+            rect(ctx, p, Vec2::ONE, c, 1.0);
+        }
+    }
+}
+
 //? A move on its ring: its kit on a square stud, cold iron until it is hers.
 fn draw_node(ctx: &mut Context<JourneyAction>, at: Vec2, mv: Move, own: bool) {
     let art = match mv {
@@ -989,7 +1088,12 @@ mod tests {
         assert_eq!(tabs(Opened::Title, 1)[0].0, Page::Floors);
         assert_eq!(tabs(Opened::Pause, 0).len(), 4);
         let mut menus = Menus::new(false);
-        menus.open_pages(Some(Page::Settings), Abilities::NONE, None);
+        let tree = Tree {
+            tuned: Abilities::NONE,
+            purse: Purse::new(0, [], false),
+            here: false,
+        };
+        menus.open_pages(Some(Page::Settings), tree, None);
         assert_eq!(menus.pages.page, Page::Settings);
     }
 

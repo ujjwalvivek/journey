@@ -39,6 +39,7 @@ pub mod save;
 pub mod score;
 pub mod screens;
 pub mod surge;
+pub mod tuning;
 pub mod wader;
 use audio::{AudioAssets, AudioEvent};
 use benchmark::BenchmarkState;
@@ -68,6 +69,8 @@ const SNAP_LEAP: f32 = 72.0;
 const TITLE_FADE_SECONDS: f32 = 0.8;
 //? How long a floor's name stays stamped on screen when you enter it.
 const FLOOR_TITLE_SECONDS: f32 = 3.5;
+//? How long the button for the pages is held to go straight to the skills.
+const HOLD_SECONDS: f32 = 0.35;
 //? A move's stamp: the kit's name, the button and what it does (CAST.md gear list).
 fn unlock_words(m: player::Move) -> (&'static str, screens::Button, &'static str) {
     use player::Move;
@@ -359,6 +362,15 @@ pub struct JourneyGame {
     checkpoint: Option<usize>,
     //? A move just gained, and seconds its stamp has shown.
     unlock_stamp: Option<(player::Move, f32)>,
+    //? A point picked up and not used yet: she can tune wherever she is.
+    fresh: bool,
+    //? Seconds the popup about it has been up; gone once the skill page has been opened.
+    point_popup: Option<f32>,
+    //? The points she had at the last tick, and seconds since one was added.
+    points: Option<u8>,
+    point_came: Option<f32>,
+    //? Seconds the button for the pages has been held down.
+    pages_held: Option<f32>,
     #[cfg(not(target_arch = "wasm32"))]
     autoplay: Option<autoplay::Autoplay>,
     pending_target_fps: u32,
@@ -484,6 +496,7 @@ impl JourneyGame {
                     ctx,
                 );
             }
+            Choice::Tune(mv) => self.tune(mv),
             Choice::Resume => self.state = GameState::InGame,
             Choice::OpenSettings => {
                 let from = if screen == Screen::Pause {
@@ -553,8 +566,58 @@ impl JourneyGame {
         } else {
             self.level.floor
         };
-        self.menus.open_pages(page, self.player.abilities, floor);
+        let tree = self.tree(self.at_a_shrine() || self.fresh);
+        self.pages_held = None;
+        self.menus.open_pages(page, tree, floor);
+        if self.menus.on_the_tree() {
+            self.point_popup = None;
+        }
         self.state = GameState::Pages { from };
+    }
+
+    fn tree(&self, here: bool) -> pages::Tree {
+        let wardens = self.level.enemy_spawns.iter();
+        let warden = wardens
+            .enumerate()
+            .find(|(_, e)| e.1 == enemy::EnemyType::Warden);
+        let floor = self.level.floor.unwrap_or(0);
+        let beaten = warden.is_some_and(|(i, _)| self.met.get(floor, i).is_some());
+        let taken = self.collected.iter();
+        let taken = taken.filter_map(|i| self.level.unlocks.get(*i).map(|u| u.1));
+        pages::Tree {
+            tuned: self.player.abilities,
+            purse: tuning::Purse::new(floor, taken, beaten),
+            here,
+        }
+    }
+
+    //? Standing by a shrine she has rung.
+    fn at_a_shrine(&self) -> bool {
+        let her = self.player.position();
+        self.player.is_grounded()
+            && self.rung.iter().any(|&i| {
+                let (bell, floor) = (self.level.bells[i], self.level.bell_floors[i]);
+                (bell.x - her.x).abs() < 28.0 && her.y < floor && floor - her.y < 48.0
+            })
+    }
+
+    //? Tune a move, or undo it, from the tree. Nothing but the tree takes a move away.
+    fn tune(&mut self, mv: player::Move) {
+        let gained = !self.player.abilities.has(mv);
+        self.player.abilities.set(mv, gained);
+        self.unlock_stamp = gained.then_some((mv, 0.0));
+        if gained {
+            self.fresh = false;
+            self.point_popup = None;
+            //* Both are stamped in the same place.
+            self.floor_title_t = None;
+        }
+        let notes: &[u8] = if gained { &[4, 7] } else { &[2] };
+        for n in notes {
+            self.pending_game_audio.push(AudioEvent::MenuNote(*n));
+        }
+        self.menus.show_tree(self.tree(true));
+        self.record_run();
     }
 
     fn apply_settings(s: &screens::Settings, ctx: &mut Context<JourneyAction>) {
@@ -582,16 +645,7 @@ impl JourneyGame {
         if dev || level.materials.is_none() || test_stretch {
             player::Abilities::ALL
         } else {
-            let mut moves = player::Abilities::NONE;
-            for above in (0..level.floor.unwrap_or(0)).filter_map(Level::read_floor) {
-                for e in above.entities.iter().filter(|e| e.identifier == "Unlock") {
-                    let gained = ldtk::LdtkLevel::field(e, "move");
-                    if let Some(m) = gained.as_deref().and_then(player::Move::from_name) {
-                        moves.grant(m);
-                    }
-                }
-            }
-            moves
+            tuning::Purse::above(level.floor.unwrap_or(0))
         }
     }
 
@@ -625,6 +679,12 @@ impl JourneyGame {
                     self.player.abilities.grant(*mv);
                     self.collected.push(i);
                 }
+            }
+            if let Some(tuned) = run.tuned.filter(|_| !self.dev_ui) {
+                self.player.abilities = player::Abilities::NONE;
+                tuned
+                    .into_iter()
+                    .for_each(|m| self.player.abilities.grant(m));
             }
             self.rung = run.rung;
             self.rung.retain(|i| *i < self.level.bells.len());
@@ -967,6 +1027,7 @@ impl JourneyGame {
                 floor,
                 rung: self.rung.clone(),
                 taken: self.collected.clone(),
+                tuned: Some(self.player.abilities.list().collect()),
                 met: self.met.clone(),
                 tally: self.tally,
             });
@@ -1645,6 +1706,10 @@ impl JourneyGame {
         self.rung.clear();
         self.checkpoint = None;
         self.unlock_stamp = None;
+        self.fresh = false;
+        self.point_popup = None;
+        self.points = None;
+        self.point_came = None;
         self.floor_title_t = None;
     }
 
@@ -2284,6 +2349,11 @@ impl GameApp for JourneyGame {
             rung: Vec::new(),
             checkpoint: None,
             unlock_stamp: None,
+            fresh: false,
+            point_popup: None,
+            points: None,
+            point_came: None,
+            pages_held: None,
             #[cfg(not(target_arch = "wasm32"))]
             autoplay: autoplay::Autoplay::from_env(),
             pending_target_fps: ctx.target_fps,
@@ -3569,16 +3639,14 @@ impl GameApp for JourneyGame {
             }
         }
 
-        //? Gaining a move: walk into its Unlock.
+        //? A move lying in the level: walk into it.
         let feet = self.player.position();
+        let mut found = None;
         for (i, (at, mv)) in self.level.unlocks.iter().enumerate() {
             if !self.collected.contains(&i) && (*at - feet).length() < 14.0 {
                 self.collected.push(i);
                 progress = true;
-                self.player.abilities.grant(*mv);
-                self.unlock_stamp = Some((*mv, 0.0));
-                self.pending_game_audio.push(AudioEvent::MenuNote(4));
-                self.pending_game_audio.push(AudioEvent::MenuNote(7));
+                found = Some(*mv);
             }
         }
 
@@ -3593,6 +3661,24 @@ impl GameApp for JourneyGame {
 
         if progress {
             self.record_run();
+        }
+        //? A move's own point. A bot has nobody to choose for it.
+        if let Some(mv) = found {
+            if cfg!(feature = "bot") && std::env::var_os("JOURNEY_BOT").is_some() {
+                self.tune(mv);
+            } else {
+                self.fresh = true;
+                self.point_popup = Some(0.0);
+                self.floor_title_t = None;
+                self.unlock_stamp = None;
+            }
+        }
+        //? Found or won, a point shows beside her moves.
+        let points = self.tree(false).purse.points;
+        if self.points.replace(points).is_some_and(|p| p < points) {
+            self.point_came = Some(0.0);
+            self.pending_game_audio.push(AudioEvent::MenuNote(4));
+            self.pending_game_audio.push(AudioEvent::MenuNote(7));
         }
 
         //? The way down opens once the floor's Warden is beaten.
@@ -3725,6 +3811,15 @@ impl GameApp for JourneyGame {
                     self.floor_title_t = None;
                 }
             }
+            if let Some(t) = &mut self.point_popup {
+                *t += ctx.delta_time;
+            }
+            if let Some(t) = &mut self.point_came {
+                *t += ctx.delta_time;
+                if *t > screens::POINT_SECONDS {
+                    self.point_came = None;
+                }
+            }
             if let Some((_, t)) = &mut self.unlock_stamp {
                 *t += ctx.delta_time;
                 if *t > FLOOR_TITLE_SECONDS {
@@ -3793,14 +3888,22 @@ impl GameApp for JourneyGame {
             self.note_frame(ctx.delta_time);
         }
         //? Not while a boss comes on or the great bell falls: those are for watching.
-        if self.state == GameState::InGame
-            && self.entrance.is_none()
-            && self.ending.is_none()
-            && ctx.input.is_action_just_pressed(JourneyAction::Pages)
-        {
-            self.pending_game_audio.push(AudioEvent::MenuNote(7));
-            self.open_pages(pages::Opened::Play, None);
-            return;
+        //? A tap opens the page she left; held down, the skills.
+        let watching = self.entrance.is_some() || self.ending.is_some();
+        if self.state != GameState::InGame || watching {
+            self.pages_held = None;
+        } else if ctx.input.is_action_just_pressed(JourneyAction::Pages) {
+            self.pages_held = Some(0.0);
+        } else if let Some(t) = self.pages_held {
+            let t = t + ctx.delta_time;
+            let down = ctx.input.is_action_pressed(JourneyAction::Pages);
+            self.pages_held = Some(t);
+            if !down || t >= HOLD_SECONDS {
+                let page = (t >= HOLD_SECONDS).then_some(pages::Page::Tree);
+                self.pending_game_audio.push(AudioEvent::MenuNote(7));
+                self.open_pages(pages::Opened::Play, page);
+                return;
+            }
         }
         let pause_pressed = ctx.input.is_key_just_pressed(engine::Key::Escape)
             || ctx.input.is_gamepad_start_just_pressed();
@@ -4097,6 +4200,14 @@ impl GameApp for JourneyGame {
                 );
                 x += screens::draw_move_icon(ctx, at, mv, &charges) + 4.0;
             }
+            let free = self.tree(false).purse.free(has);
+            if free > 0 {
+                let at = engine::Vec2::new(
+                    ctx.camera_offset_x + x,
+                    ctx.camera_offset_y + ctx.screen_height - 10.0,
+                );
+                screens::draw_points(ctx, &self.font, at, free, self.point_came);
+            }
         }
 
         if self.state == GameState::InGame && self.menus.settings.counter && self.entrance.is_none()
@@ -4158,10 +4269,26 @@ impl GameApp for JourneyGame {
         }
 
         //? Unlocks not taken yet: the kit floating over the floor, humming.
-        for (i, (at, mv)) in self.level.unlocks.iter().enumerate() {
+        for (i, (at, _)) in self.level.unlocks.iter().enumerate() {
             if let (false, Some(world)) = (self.collected.contains(&i), &self.world_art) {
-                world.draw_unlock(ctx, *at, *mv, self.art_time);
+                world.draw_point(ctx, *at, self.art_time);
             }
+        }
+        //? A point just picked up: what it is, and what to hold. It stays until she has looked.
+        if let (Some(t), true) = (self.point_popup, self.state == GameState::InGame)
+            && self.entrance.is_none()
+        {
+            let a = (t / 0.4).min(1.0);
+            let cam = engine::Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y);
+            let name = "SKILL POINT";
+            let x = ((ctx.screen_width - art::font::Font::width(name, 2.0)) / 2.0).round();
+            let at = cam + engine::Vec2::new(x, 64.0);
+            let colour = art::canvas::rgb(226, 176, 102);
+            self.font.draw(ctx, name, at, 2.0, colour, a);
+            let middle = cam + engine::Vec2::new(ctx.screen_width / 2.0, 88.0);
+            let held = self.pages_held.unwrap_or(0.0) / HOLD_SECONDS;
+            let pad = self.using_gamepad;
+            screens::draw_hold(ctx, &self.font, middle, pad, held.min(1.0), a);
         }
         //? A move just gained: its kit's name stamped, with the button that does it.
         if let (Some((mv, t)), true) = (self.unlock_stamp, self.state == GameState::InGame) {

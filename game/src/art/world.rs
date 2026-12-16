@@ -1,6 +1,7 @@
 use super::canvas::{Canvas, Rgb, add, fbm, hash, mix, rand01, rgb, scale, value_noise};
 use super::{furnace, hall, shafts};
 use crate::anchor_bell::AnchorBell;
+use crate::enemy::Enemy;
 use crate::input::JourneyAction;
 use crate::ldtk::{LdtkLevel, Material};
 /**--------------------------------------------------------------------------------
@@ -16,6 +17,7 @@ use crate::ldtk::{LdtkLevel, Material};
  *--------------------------------------------------------------------------------**/
 use crate::offering::Offering;
 use crate::surge::{self, Surge};
+use crate::wader::Wade;
 use engine::{Context, Rect, RenderLayer, Vec2};
 
 const TILE: i32 = 16;
@@ -236,6 +238,8 @@ pub struct DrawState<'a> {
     pub channels: &'a [Channel],
     //? What runs along the metal.
     pub waves: &'a [Surge],
+    //? The Warden who stands in it. It is drawn over what of him is under.
+    pub wader: Option<(&'a Enemy, &'a Wade)>,
     pub offering: Option<&'a Offering>,
     //? The first shrine here is the tower's dented bell.
     pub dented: bool,
@@ -434,6 +438,9 @@ impl WorldArt {
             }
         }
         self.draw_props(ctx, s);
+        if let Some((e, w)) = s.wader {
+            super::wader::draw(ctx, e, w, s.time, self);
+        }
         self.draw_pools(ctx, s);
         self.draw_particles(ctx, s);
     }
@@ -618,6 +625,15 @@ impl WorldArt {
                     if w.kind == surge::Kind::Wave && (w.base - y).abs() < 14.0 {
                         up += Surge::WAVE_HIGH * w.at(x);
                     }
+                }
+                //* It heaps up round who stands in it, most on the side he is going to.
+                if let Some((e, w)) = s.wader
+                    && (w.surface - y).abs() < 20.0
+                {
+                    let d = x - e.entity.position.x;
+                    let push = (e.entity.velocity.x / 80.0).clamp(-1.0, 1.0);
+                    up += 5.0 * (-(d / 34.0).powi(2)).exp();
+                    up += 7.0 * push.abs() * (-((d - push * 30.0) / 15.0).powi(2)).exp();
                 }
                 up.round()
             };

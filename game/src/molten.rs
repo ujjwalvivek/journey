@@ -39,6 +39,7 @@ pub struct Drop {
     alive: bool,
     //? The shafts' Warden's: a ball as big as her head that bursts where it lands.
     pub big: bool,
+    lump: bool,
 }
 
 struct Splash {
@@ -79,6 +80,7 @@ impl Molten {
             trail: [t.from; TRAIL],
             alive: true,
             big: t.big,
+            lump: t.lump,
         });
     }
 
@@ -107,6 +109,7 @@ impl Molten {
                             age: 0,
                             trail: [from; TRAIL],
                             big: false,
+                            lump: false,
                             alive: true,
                             ..d.clone()
                         });
@@ -223,6 +226,9 @@ impl Molten {
                 );
             }
             let c = d.pos.round();
+            if d.lump {
+                crate::art::wader::lump(ctx, RenderLayer::Effects, d.pos, 11.0, time);
+            }
             let wobble = ((time * 40.0).sin() * 0.5).round();
             let k = if d.big { 3.3 } else { 1.0 };
             for (w, h, col) in [
@@ -232,6 +238,9 @@ impl Molten {
                 (3.0, 3.0, [1.0, 0.80, 0.38, 1.0]),
             ] {
                 let (w, h): (f32, f32) = (f32::round(w * k), f32::round(h * k));
+                if d.lump {
+                    continue;
+                }
                 let size = Vec2::new(w + wobble.max(0.0), h);
                 ctx.draw_rect_layer(RenderLayer::Effects, c - Vec2::new(w, h) / 2.0, size, col);
             }
@@ -286,6 +295,7 @@ mod tests {
         ticks: 50,
         note: 5,
         big: false,
+        lump: false,
     };
 
     #[test]

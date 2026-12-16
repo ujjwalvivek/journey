@@ -2,7 +2,8 @@
  *!  The furnaces' Warden, drawn in code (wader.rs, CAST.md): what shows of him over the
  *?  metal. A chest like a boiler with the fire showing through its grate, a bell for a
  *?  helm with a crack for every blow it has taken, one great iron arm with a maul on it
- *?  and one bare. Bowed, the helm hangs out in front of him, low enough to come down on.
+ *?  and one bare. He is drawn down to the knees and before the metal, which covers what it
+ *?  covers. Bowed, the helm hangs out in front of him, low enough to come down on.
  *--------------------------------------------------------------------------------**/
 use super::canvas::{Canvas, Rgb, linear, mix, rgb, scale, value_noise};
 use super::ringer::{
@@ -15,10 +16,14 @@ use crate::input::JourneyAction;
 use crate::wader::{Act, Wade};
 use engine::{Context, RenderLayer, Vec2};
 
-const W: u32 = 220;
-const H: u32 = 190;
+pub const W: u32 = 220;
+pub const H: u32 = 236;
 //? Where the metal's surface crosses the middle of him.
-const WAIST: Vec2 = Vec2::new(100.0, 164.0);
+pub const WAIST: Vec2 = Vec2::new(100.0, 164.0);
+//* How far under the standing metal's surface he is drawn: it covers at least this much.
+const UNDER: f32 = 16.0;
+const EMBER: Rgb = rgb(120, 30, 14);
+const FLAME: Rgb = rgb(255, 176, 66);
 const HOT: Rgb = rgb(255, 236, 170);
 const COAL: Rgb = rgb(206, 70, 22);
 
@@ -29,6 +34,8 @@ struct Pose {
     bare: (f32, f32),
     drop: f32,
     fire: f32,
+    //? What he holds, 0 to 1 of its size.
+    held: f32,
 }
 
 fn pose(e: &Enemy, w: &Wade, time: f32) -> Pose {
@@ -40,6 +47,7 @@ fn pose(e: &Enemy, w: &Wade, time: f32) -> Pose {
         bare: (-0.5 - 0.25 * wading, 0.5),
         drop: breath + wading.abs() * 2.0,
         fire: 0.45 + 0.1 * breath,
+        held: 0.0,
     };
     let whole = f32::from(e.windup_total.max(1));
     match e.state {
@@ -79,8 +87,17 @@ fn pose(e: &Enemy, w: &Wade, time: f32) -> Pose {
                 //* The bare hand goes down into it and comes up full.
                 _ => {
                     let dip = (t * std::f32::consts::PI).sin();
-                    p.bare = (0.2 + 2.4 * up, 0.5 + 0.5 * dip);
-                    p.lean = 0.22 * dip - 0.1 * up;
+                    let over = (p.bare.0 + 3.1 * up, 0.5 + 0.5 * dip - 0.3 * up);
+                    //* Right over him she gets it from behind his back: the arm cocked, the
+                    //* ball up beside his shoulder.
+                    let back = (p.bare.0 - 1.1 * up, 0.5 - 1.5 * up);
+                    let k = w.behind;
+                    p.bare = (
+                        over.0 + (back.0 - over.0) * k - 0.75 * down * (1.0 - k),
+                        over.1 + (back.1 - over.1) * k,
+                    );
+                    p.lean = (0.22 * dip - 0.1 * up) * (1.0 - 0.6 * k);
+                    p.held = ((t - 0.25) / 0.35).clamp(0.0, 1.0);
                 }
             }
             p.fire = 0.5 + 0.5 * t;
@@ -88,6 +105,18 @@ fn pose(e: &Enemy, w: &Wade, time: f32) -> Pose {
         EnemyState::Cooldown { .. } => {
             p.lean = 0.16 + 0.03 * breath;
             p.maul = (0.95, 0.35);
+            if w.act == Act::Ball {
+                //* The arm comes down from where it let go, the way it went up.
+                let t = (f32::from(w.since) / 18.0).min(1.0);
+                let left = 1.0 - t * t * (3.0 - 2.0 * t);
+                let (from, bent) = if w.behind > 0.5 {
+                    (-1.1, -1.5)
+                } else {
+                    (2.35, -0.3)
+                };
+                p.bare.0 += from * left;
+                p.bare.1 += bent * left;
+            }
         }
         _ => {}
     }
@@ -110,24 +139,45 @@ fn arm(shoulder: Vec2, (a, b): (f32, f32), upper: f32, fore: f32) -> (Vec2, Vec2
     (elbow, elbow + along * fore, along)
 }
 
-//? Returns the maul's head, the bare hand and the grate.
-fn rasterise(c: &mut Canvas, e: &Enemy, w: &Wade, time: f32) -> (Vec2, Vec2, Vec2) {
+//? What is worth lighting, in the canvas.
+pub struct Marks {
+    maul: Vec2,
+    hand: Vec2,
+    held: f32,
+    grate: Vec2,
+}
+
+pub fn picture(e: &Enemy, w: &Wade, time: f32) -> (Canvas, Marks) {
+    let mut canvas = Canvas::new(W, H);
+    let c = &mut canvas;
     let p = pose(e, w, time);
     let root = WAIST + Vec2::new(0.0, p.drop + 10.0);
     let at = |x: f32, y: f32| root + rotate(Vec2::new(x, y), p.lean);
 
     //? The far arm: bare, scarred, wrapped at the wrist.
-    let (elbow, hand, along) = arm(at(-14.0, -50.0), p.bare, 23.0, 22.0);
+    let (elbow, hand, along_bare) = arm(at(-14.0, -50.0), p.bare, 23.0, 22.0);
     line(c, at(-14.0, -50.0), elbow, 11.0, SKIN_DARK);
     line(c, elbow, hand, 9.0, SKIN_DARK);
     line(
         c,
-        hand - along * 8.0,
-        hand - along * 3.0,
+        hand - along_bare * 8.0,
+        hand - along_bare * 3.0,
         10.0,
         rgb(112, 100, 84),
     );
     disc(c, hand, 6.0, SKIN_DARK);
+
+    //? Hips and legs, plain iron like the rest of him. The metal hides them.
+    let stride = (time * 3.2).sin() * 4.0 * (e.entity.velocity.x.abs() / 80.0).min(1.0);
+    let hips = root + Vec2::new(0.0, 4.0);
+    for (x, way, col) in [(-9.0, -1.0, PLATE_DARK), (9.0, 1.0, PLATE)] {
+        let knee = hips + Vec2::new(x + way * (3.0 + stride), 34.0);
+        line(c, hips + Vec2::new(x, 0.0), knee, 15.0, col);
+        line(c, knee, knee + Vec2::new(-1.0, 46.0), 13.0, col);
+        disc(c, knee, 8.5, PLATE_DARK);
+    }
+    disc(c, hips, 18.0, PLATE_DARK);
+    disc(c, hips + Vec2::new(4.0, 0.0), 14.0, PLATE);
 
     //? The chest: a riveted boiler, wide at the shoulders.
     let hull = [
@@ -266,19 +316,51 @@ fn rasterise(c: &mut Canvas, e: &Enemy, w: &Wade, time: f32) -> (Vec2, Vec2, Vec
             BRONZE_DARK,
         );
     }
-    (head, hand, grate)
+    outline(c);
+    let marks = Marks {
+        maul: head,
+        hand: hand + along_bare * 6.0,
+        held: p.held,
+        grate,
+    };
+    (canvas, marks)
 }
 
-pub fn draw(
-    ctx: &mut Context<JourneyAction>,
-    e: &Enemy,
-    w: &Wade,
-    time: f32,
-    world: Option<&WorldArt>,
-) {
-    let mut c = Canvas::new(W, H);
-    let (head, hand, grate) = rasterise(&mut c, e, w, time);
-    outline(&mut c);
+//? A ball of metal, never quite round and never still, white in the middle.
+pub fn lump(ctx: &mut Context<JourneyAction>, layer: RenderLayer, at: Vec2, r: f32, time: f32) {
+    let at = at.round();
+    let reach = r.ceil() as i32 + 2;
+    for (k, (part, col)) in [(1.0, EMBER), (0.90, COAL), (0.70, FLAME), (0.44, HOT)]
+        .into_iter()
+        .enumerate()
+    {
+        for y in -reach..=reach {
+            let edge = |side: f32| {
+                let n = value_noise(y as f32 * 0.28 + side * 7.0, time * 9.0 + k as f32, 889);
+                let r = r * part * (0.90 + 0.22 * n);
+                let off = y as f32 + 0.5 + part * 1.2;
+                (r * r - off * off).max(0.0).sqrt().round()
+            };
+            let (a, b) = (edge(-1.0), edge(1.0));
+            if a + b >= 1.0 {
+                let place = at + Vec2::new(-a, y as f32);
+                ctx.draw_rect_layer(layer, place, Vec2::new(a + b, 1.0), linear(col, 1.0));
+            }
+        }
+    }
+}
+
+pub fn draw(ctx: &mut Context<JourneyAction>, e: &Enemy, w: &Wade, time: f32, world: &WorldArt) {
+    let off = e.entity.position - Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y);
+    let (wide, high) = (W as f32 * 0.6, H as f32);
+    if off.x < -wide
+        || off.x > ctx.screen_width + wide
+        || off.y < -high
+        || off.y > ctx.screen_height + high
+    {
+        return;
+    }
+    let (c, marks) = picture(e, w, time);
     let right = e.entity.facing_right;
     let at = Vec2::new(e.entity.position.x.round(), w.surface.round());
     let heat = match e.state {
@@ -298,21 +380,17 @@ pub fn draw(
         let x = q.x - WAIST.x;
         at + Vec2::new(if right { x } else { -x }, q.y - WAIST.y)
     };
-    //* The metal laps at him: where he goes under moves a little from column to column.
-    let lap = |x: i32| {
-        let n = value_noise(x as f32 * 0.14, time * 1.6, 871) - 0.5;
-        WAIST.y + 3.0 + n * 7.0
-    };
-    for y in 0..(WAIST.y as i32 + 8) {
+    let foot = (WAIST.y + (w.still - w.surface).max(0.0) + UNDER).min(H as f32) as i32;
+    for y in 0..foot {
         let mut x = 0;
         while x < W as i32 {
             let Some((col, a)) = c.get(x, y) else { break };
-            if a == 0.0 || y as f32 > lap(x) {
+            if a == 0.0 {
                 x += 1;
                 continue;
             }
             let from = x;
-            while x < W as i32 && c.get(x, y) == Some((col, a)) && y as f32 <= lap(x) {
+            while x < W as i32 && c.get(x, y) == Some((col, a)) {
                 x += 1;
             }
             //* Lit from under, strongest just over the surface.
@@ -338,7 +416,6 @@ pub fn draw(
             );
         }
     }
-    let Some(world) = world else { return };
     let fire = if e.is_kneeling() {
         0.12
     } else {
@@ -346,17 +423,19 @@ pub fn draw(
     };
     world.glow(
         ctx,
-        to_world(grate),
+        to_world(marks.grate),
         44.0,
         [1.0, 0.5, 0.16, fire * (1.0 - 0.7 * w.bow)],
     );
     world.glow(ctx, at, 60.0, [1.0, 0.42, 0.12, 0.4]);
-    if matches!(e.state, EnemyState::Aim { .. }) && w.act == Act::Ball && heat > 0.6 {
-        world.glow(ctx, to_world(hand), 30.0, [1.0, 0.6, 0.2, 0.9]);
+    if marks.held > 0.05 && matches!(e.state, EnemyState::Aim { .. }) {
+        let hand = to_world(marks.hand);
+        lump(ctx, RenderLayer::World, hand, 11.0 * marks.held, time);
+        world.glow(ctx, hand, 34.0, [1.0, 0.6, 0.2, 0.8 * marks.held]);
     }
     //? The maul as it starts up, and at the top: the same glint the other workers give.
     if matches!(e.state, EnemyState::MeleeWindup { .. }) && heat > 0.75 {
-        let g = to_world(head).round();
+        let g = to_world(marks.maul).round();
         let s = (14.0 * (heat - 0.75) / 0.25).round();
         for (o, size) in [
             (Vec2::new(-s, 0.0), Vec2::new(s * 2.0 + 1.0, 1.0)),
@@ -368,6 +447,66 @@ pub fn draw(
                 size,
                 [1.0, 0.85, 0.55, 0.85],
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::enemy::EnemyType;
+
+    fn him(state: EnemyState, act: Act) -> (Enemy, Wade) {
+        let mut e = Enemy::new(Vec2::new(300.0, 162.0), EnemyType::Warden);
+        e.state = state;
+        e.windup_total = 48;
+        e.entity.facing_right = true;
+        let mut w = Wade::new(0.0, 600.0, 200.0);
+        w.act = act;
+        (e, w)
+    }
+
+    #[test]
+    fn what_he_throws_leaves_from_his_hand() {
+        for (behind, x) in [
+            (0.0, crate::wader::HAND_AHEAD),
+            (1.0, -crate::wader::HAND_BEHIND),
+        ] {
+            let (e, mut w) = him(EnemyState::Aim { timer: 1 }, Act::Ball);
+            w.behind = behind;
+            let (_, marks) = picture(&e, &w, 0.4);
+            let off = marks.hand - WAIST - Vec2::new(x, -72.0);
+            assert!(off.length() < 18.0, "{behind}: {off} from it");
+        }
+    }
+
+    #[test]
+    fn he_goes_on_under_the_metal_whatever_he_does() {
+        use EnemyState::*;
+        for state in [
+            Approach,
+            Attacking,
+            MeleeWindup { timer: 20 },
+            MeleeWindup { timer: 2 },
+            Aim { timer: 20 },
+            Cooldown { timer: 9 },
+            Staggered { timer: 60 },
+            Kneeling,
+        ] {
+            for act in [Act::Hammer, Act::Wave, Act::Ball] {
+                for bow in [0.0, 1.0] {
+                    let (e, mut w) = him(state, act);
+                    w.bow = bow;
+                    let (c, _) = picture(&e, &w, 0.4);
+                    //* As far down as the fullest pit bares him.
+                    for y in WAIST.y as i32 - 10..(WAIST.y + 48.0 + UNDER) as i32 {
+                        let there = (0..W as i32)
+                            .filter(|x| c.get(*x, y).is_some_and(|p| p.1 > 0.0))
+                            .count();
+                        assert!(there >= 14, "{state:?} {act:?}: {there} px at row {y}");
+                    }
+                }
+            }
         }
     }
 }

@@ -102,6 +102,13 @@ impl Pour {
         (self.up > 0.01).then(|| self.area.max().y - self.area.size.y * self.up)
     }
 
+    //? Whether it is this one's metal that comes in over a pool whose surface is at `at`. Other
+    //? channels can lie right over it, storeys up.
+    pub fn fills(&self, at: Vec2) -> bool {
+        let (lo, hi) = (self.area.min(), self.area.max());
+        lo.x < at.x && hi.x > at.x && lo.y < at.y && hi.y + 8.0 > at.y
+    }
+
     //? How far over the ladle leans, 0 to 1.
     pub fn lean(&self) -> f32 {
         match self.part {
@@ -229,6 +236,14 @@ mod tests {
         };
         assert!(at_x(209.0) + 10 < at_x(120.0));
         assert!(at_x(120.0) + 6 < at_x(30.0));
+    }
+
+    #[test]
+    fn it_fills_its_own_pit_and_not_one_storeys_below() {
+        let p = at(0);
+        assert!(p.fills(Vec2::new(50.0, 192.0)) && p.fills(Vec2::new(50.0, 196.0)));
+        assert!(!p.fills(Vec2::new(50.0, 1400.0)) && !p.fills(Vec2::new(50.0, 40.0)));
+        assert!(!p.fills(Vec2::new(500.0, 192.0)));
     }
 
     #[test]

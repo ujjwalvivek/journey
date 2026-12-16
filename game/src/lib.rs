@@ -1708,7 +1708,7 @@ impl GameApp for JourneyGame {
                 w.surface = self
                     .pours
                     .iter()
-                    .filter(|p| p.area.min().x < at && p.area.max().x > at)
+                    .filter(|p| p.fills(engine::Vec2::new(at, w.still)))
                     .filter_map(|p| p.surface())
                     .fold(w.still, f32::min);
             }
@@ -2404,7 +2404,7 @@ impl GameApp for JourneyGame {
         });
         for source in home {
             if let Some(enemy) = source.resolve_mut(&mut self.enemies) {
-                let result = enemy.on_parried();
+                let result = enemy.on_returned();
                 log::debug!(
                     "PLAY {} drop back at {:?}: {:?}",
                     self.clock.beat.tick(),
@@ -3184,6 +3184,10 @@ impl GameApp for JourneyGame {
                     rung: &self.rung,
                     channels: &self.channels(),
                     waves: &self.surges,
+                    wader: self
+                        .enemies
+                        .iter()
+                        .find_map(|e| e.wade.as_ref().map(|w| (e, w))),
                     offering: self.offering.as_ref(),
                     dented: self.level.floor == Some(0),
                     //* Down in the shaft, if there is one.
@@ -3340,8 +3344,8 @@ impl GameApp for JourneyGame {
 
         //? Render enemies: Ringers drawn in code, the old types as before.
         for enemy in &self.enemies {
-            if let Some(w) = &enemy.wade {
-                art::wader::draw(ctx, enemy, w, self.art_time, self.world_art.as_ref());
+            if enemy.wade.is_some() && art_active {
+                //* Drawn with the metal he stands in.
             } else if enemy.is_worker() {
                 let targeted = self
                     .player

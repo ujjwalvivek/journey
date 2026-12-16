@@ -13,6 +13,11 @@ pub const REACH: f32 = 42.0;
 pub const BLOW: Vec2 = Vec2::new(64.0, 84.0);
 //? Higher over the metal than this his hammer does not come: he throws.
 pub const TOO_HIGH: f32 = 82.0;
+//? Where what he throws leaves his hand: ahead of him, or behind his back when she is
+//? right over him, or it would be on her at once.
+pub const HAND_AHEAD: f32 = 30.0;
+pub const HAND_BEHIND: f32 = 46.0;
+pub const OVERHEAD: f32 = 62.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
@@ -36,6 +41,10 @@ pub struct Wade {
     pub out: u16,
     pub above: u16,
     pub waves: u8,
+    //* For drawing him. Ticks since his last blow, wave or throw, and how far his throw is
+    //* the one from behind his back, 0 to 1.
+    pub since: u16,
+    pub behind: f32,
 }
 
 impl Wade {
@@ -50,6 +59,8 @@ impl Wade {
             out: 0,
             above: 0,
             waves: 0,
+            since: u16::MAX,
+            behind: 0.0,
         }
     }
 

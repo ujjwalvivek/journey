@@ -297,6 +297,8 @@ pub struct Throw {
     pub ticks: u16,
     pub note: u8,
     pub big: bool,
+    //? Scooped up by hand: drawn as a lump, not as something cast.
+    pub lump: bool,
 }
 
 //? The first 16th note at least `lead` ticks from now. Blows stay in time with the floor's
@@ -973,6 +975,7 @@ impl Enemy {
                     ticks: ticks as u16,
                     note: self.strike_note,
                     big: false,
+                    lump: false,
                 });
                 self.state = EnemyState::Cooldown {
                     timer: CASTER_RECOVERY,
@@ -1149,6 +1152,7 @@ impl Enemy {
                         ticks: ticks as u16,
                         note: 4,
                         big: true,
+                        lump: false,
                     });
                     self.falling = ticks;
                     self.balls = self.balls.saturating_sub(1);
@@ -1346,6 +1350,10 @@ impl Enemy {
             EnemyState::MeleeWindup { timer } => {
                 //* He comes on under the raised hammer.
                 step = wades(quick * 0.6);
+                //* A ball sent back holds the game a few ticks, not the beat. His blow still comes
+                //* when it was going to, or the next would be on her before she can parry again.
+                let left = (self.last_hit_tick + 1).saturating_sub(beat.tick());
+                let timer = timer.min(left as u16);
                 if timer <= 1 {
                     self.entity.combat.current_move = Some(MoveId::AttackHorizontal);
                     self.entity.combat.phase = CombatPhase::Active;
@@ -1415,7 +1423,13 @@ impl Enemy {
             }
             EnemyState::Aim { .. } => {
                 let side = if self.entity.facing_right { 1.0 } else { -1.0 };
-                let from = Vec2::new(x + side * 30.0, w.surface - 72.0);
+                //* Right over him it would be on her as it left his hand: from behind his back.
+                let reach = if d.abs() < wader::OVERHEAD {
+                    -wader::HAND_BEHIND
+                } else {
+                    wader::HAND_AHEAD
+                };
+                let from = Vec2::new(x + side * reach, w.surface - 72.0);
                 let flight =
                     ((her - from).length() / DROP_SPEED * 45.0).clamp(BALL_FLIGHT.0, BALL_FLIGHT.1);
                 self.threw = Some(Throw {
@@ -1424,6 +1438,7 @@ impl Enemy {
                     ticks: (next_hit_tick(&beat, flight as u64) - beat.tick()) as u16,
                     note: 4,
                     big: true,
+                    lump: true,
                 });
                 self.state = EnemyState::Cooldown {
                     timer: WADER_RECOVERY,
@@ -1437,6 +1452,15 @@ impl Enemy {
                 };
             }
             _ => {}
+        }
+        w.since = if self.struck_this_tick || self.threw.is_some() {
+            0
+        } else {
+            w.since.saturating_add(1)
+        };
+        if matches!(self.state, EnemyState::Aim { .. }) {
+            let near = if d.abs() < wader::OVERHEAD { 1.0 } else { 0.0 };
+            w.behind += (near - w.behind) * 0.25;
         }
         let bowed = matches!(self.state, EnemyState::Staggered { .. });
         w.bow += (if bowed { 1.0 } else { 0.0 } - w.bow) * if bowed { 0.16 } else { 0.10 };
@@ -1680,6 +1704,15 @@ impl Enemy {
         self.phrase_left = 0;
         self.enter_stagger();
         Parried::Opened
+    }
+
+    //? What it threw came back to it. The furnaces' Warden shrugs it off: only his hammer's
+    //? blows count toward a phrase.
+    pub fn on_returned(&mut self) -> Parried {
+        if self.wade.is_some() {
+            return Parried::InPhrase;
+        }
+        self.on_parried()
     }
 
     //? Whether a strike from the player bites wherever she stands: always on a Ringer or a
@@ -2691,6 +2724,74 @@ mod tests {
         let high = Vec2::new(120.0, 200.0 - 80.0 - 12.0);
         let (blows, _, balls, _) = wading(high, false, 900);
         assert!(blows.is_empty() && balls >= 3, "{balls} balls");
+    }
+
+    //? On a high plate she can stand right over him. The ball still has to come to her.
+    #[test]
+    fn his_metal_takes_its_time_wherever_she_stands_over_him() {
+        for off in (-90..=90).step_by(6) {
+            let her = Vec2::new(300.0 + off as f32, 200.0 - 80.0 - 12.0);
+            let mut e = Enemy::new(Vec2::new(300.0, 162.0), EnemyType::Warden);
+            let mut w = Wade::new(0.0, 544.0, 200.0);
+            w.act = Act::Ball;
+            e.wade = Some(w);
+            e.entity.facing_right = off > 0;
+            e.beat = Some(Beat::new(100));
+            e.state = EnemyState::Aim { timer: 1 };
+            e.update_wader(1.0 / 60.0, her);
+            let mut molten = crate::molten::Molten::default();
+            molten.throw(e.threw.expect("thrown"), e.handle(0));
+            //* As wide as her parry reaches.
+            let body = AABB::new(her, Vec2::new(18.0, 32.0));
+            let mut flew = 0;
+            while !molten.hits(&body) {
+                molten.update(&[]);
+                flew += 1;
+                assert!(flew < 120, "{off}: never came");
+            }
+            println!("{off}: {flew}");
+            assert!(flew >= 18, "{off}: there after {flew} ticks");
+        }
+    }
+
+    #[test]
+    fn a_held_moment_does_not_crowd_his_next_blow() {
+        let her = Vec2::new(120.0, 200.0 - 32.0 - 12.0);
+        let db = MoveDatabase::warden();
+        for held in 0..30 {
+            let mut e = Enemy::new(Vec2::new(162.0, 162.0), EnemyType::Warden);
+            e.wade = Some(Wade::new(0.0, 544.0, 200.0));
+            let mut beat = Beat::new(100);
+            let (mut blows, mut raised) = (Vec::new(), 0);
+            while blows.len() < 3 {
+                beat.advance();
+                //* Five ticks in which only the beat goes on, somewhere in his first tell.
+                if raised == held {
+                    (0..5).for_each(|_| beat.advance());
+                    raised += 1;
+                }
+                e.beat = Some(beat);
+                e.fixed_update(1.0 / 60.0, her, &[], &[], 0.0, 0.0, &db, 60);
+                raised += u32::from(matches!(e.state, EnemyState::MeleeWindup { .. }));
+                if e.struck_this_tick {
+                    blows.push(beat.tick());
+                }
+            }
+            for pair in blows.windows(2) {
+                assert!(pair[1] - pair[0] >= 27, "held at {held}: {blows:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn metal_sent_back_never_opens_the_furnace_warden() {
+        let low = Vec2::new(120.0, 200.0 - 32.0 - 12.0);
+        let (_, _, _, mut e) = wading(low, true, 1200);
+        assert!(e.crack_helm());
+        for _ in 0..8 {
+            assert_eq!(e.on_returned(), Parried::InPhrase);
+            assert!(!e.is_staggered());
+        }
     }
 
     #[test]

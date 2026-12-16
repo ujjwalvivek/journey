@@ -43,6 +43,7 @@ env_logger = "0.11"
 
 # WASM-only (arboard clipboard crate doesn't compile for wasm32)
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "27", features = ["webgl"] }
 egui-winit = { version = "0.33", default-features = false, optional = true }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"

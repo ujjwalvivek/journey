@@ -200,6 +200,12 @@ pub trait GameApp: 'static {
         None
     }
 
+    //? What a Linux desktop knows the window by: the name of its `.desktop` file, which is
+    //? where Wayland takes the icon from.
+    fn app_id() -> Option<&'static str> {
+        None
+    }
+
     fn wasm_ready_event() -> Option<&'static str> {
         None
     }

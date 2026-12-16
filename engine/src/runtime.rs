@@ -157,6 +157,24 @@ impl<G: GameApp> ApplicationHandler for App<G> {
             .with_title(G::window_title())
             .with_resizable(true)
             .with_visible(false);
+        #[cfg(target_os = "linux")]
+        let attrs = match G::app_id() {
+            Some(id) => {
+                use winit::platform::{wayland, x11};
+                let attrs = wayland::WindowAttributesExtWayland::with_name(attrs, id, "");
+                x11::WindowAttributesExtX11::with_name(attrs, id, id)
+            }
+            None => attrs,
+        };
+        #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
+        let attrs = if crate::capture::Recorder::requested() {
+            let (w, h) = crate::capture::Recorder::SIZE;
+            attrs
+                .with_resizable(false)
+                .with_inner_size(winit::dpi::PhysicalSize::new(w, h))
+        } else {
+            attrs
+        };
 
         #[cfg(target_arch = "wasm32")]
         let attrs = WindowAttributes::default().with_title(G::window_title());
@@ -514,6 +532,8 @@ struct EngineState<G: GameApp> {
     atmosphere_noise_cache: Option<(u32, ::noise::Perlin)>,
     fps_samples: std::collections::VecDeque<f32>,
     pending_cursor_moved: Option<WindowEvent>,
+    #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
+    recorder: Option<crate::capture::Recorder>,
     #[allow(dead_code)] //* Kept alive - GPU bind group references the underlying TextureView
     offscreen_texture: wgpu::Texture,
     offscreen_view: wgpu::TextureView,
@@ -1109,6 +1129,8 @@ impl<G: GameApp> EngineState<G> {
             scale_factor,
             render_format,
             fixed_time: FixedTime::default(),
+            #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
+            recorder: crate::capture::Recorder::from_env(),
             atmosphere_noise_cache,
             fps_samples: std::collections::VecDeque::with_capacity(120),
             pending_cursor_moved: None,
@@ -1194,6 +1216,10 @@ impl<G: GameApp> EngineState<G> {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn native_frame_due(&self) -> bool {
+        #[cfg(feature = "image")]
+        if self.recorder.is_some() {
+            return true;
+        }
         if self.context.target_fps == 0 {
             return true;
         }
@@ -1209,8 +1235,19 @@ impl<G: GameApp> EngineState<G> {
 
         self.flush_pending_cursor_moved();
 
+        #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
+        if let Some(film) = &mut self.recorder {
+            film.wait();
+            //* It keeps its own time.
+            self.context.target_fps = 0;
+        }
         let now = Instant::now();
         let raw_dt = (now - self.last_frame).as_secs_f32().min(0.1); //* cap at 100ms to prevent spiral of death
+        #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
+        let raw_dt = match &self.recorder {
+            Some(_) => crate::capture::Recorder::FRAME,
+            None => raw_dt,
+        };
         self.last_frame = now;
 
         //? Rebuild action state from raw inputs at frame start
@@ -1577,11 +1614,21 @@ impl<G: GameApp> EngineState<G> {
             }
         });
 
+        #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
+        let frame = self
+            .recorder
+            .is_some()
+            .then(|| crate::capture::Recorder::copy(&self.device, &mut encoder, &output.texture));
+
         //? Submit the command buffer to the GPU queue and present the frame.
         self.queue.submit(std::iter::once(encoder.finish()));
         #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
         if let Some(job) = capture {
             crate::capture::save(&self.device, job, self.config.format);
+        }
+        #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
+        if let (Some(film), Some(frame)) = (&mut self.recorder, frame) {
+            film.write(&self.device, frame, self.config.format);
         }
         output.present();
 

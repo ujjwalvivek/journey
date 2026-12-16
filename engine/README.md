@@ -28,9 +28,9 @@ Add `journey-engine` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-journey-engine = "1.2.0"
-journey-sound = "1.2.0"
-journey-sequencer = "1.2.0"
+journey-engine = "1.5"
+journey-sound = "1.5"
+journey-sequencer = "1.5"
 ```
 
 Implement the `GameApp` trait:

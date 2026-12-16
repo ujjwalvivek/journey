@@ -54,10 +54,11 @@ impl Saved {
         if let Some(run) = &self.run {
             let list = |v: &[usize]| v.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
             text += &format!(
-                "floor={}\nrung={}\ntaken={}\nspared={}\nkilled={}\nparries={}\ndeaths={}\n",
+                "floor={}\nrung={}\ntaken={}\nentered={}\nspared={}\nkilled={}\nparries={}\ndeaths={}\n",
                 run.floor,
                 list(&run.rung),
                 list(&run.taken),
+                list(run.met.entered()),
                 run.met.to_text(true),
                 run.met.to_text(false),
                 run.tally.parries,
@@ -101,6 +102,7 @@ impl Saved {
                 "floor" => floor = value.parse::<usize>().ok(),
                 "rung" => rung = list(),
                 "taken" => taken = list(),
+                "entered" => list().into_iter().for_each(|f| met.enter(f)),
                 "spared" => met.read(value, true),
                 "killed" => met.read(value, false),
                 _ => {}
@@ -198,6 +200,7 @@ mod tests {
             },
             met: {
                 let mut met = Met::default();
+                met.enter(0);
                 met.set(0, 3, true);
                 met.set(1, 0, true);
                 met.set(1, 2, false);

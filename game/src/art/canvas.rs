@@ -107,6 +107,19 @@ impl Canvas {
     }
 
     //? Cut pixels out (make them transparent).
+    //? Left for right.
+    pub fn flipped(&self) -> Self {
+        let mut out = Self::new(self.w, self.h);
+        for y in 0..self.h as i32 {
+            for x in 0..self.w as i32 {
+                if let Some((c, a)) = self.get(x, y).filter(|p| p.1 > 0.0) {
+                    out.set(self.w as i32 - 1 - x, y, c, a);
+                }
+            }
+        }
+        out
+    }
+
     pub fn clear(&mut self, x: i32, y: i32) {
         if let Some(i) = self.index(x, y) {
             self.px[i..i + 4].fill(0);

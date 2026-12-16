@@ -57,6 +57,8 @@ fn main() -> std::io::Result<()> {
                     dip: 0.0,
                     glints: windup_t > 0.9,
                     mould: n < 6,
+                    shade: 0.0,
+                    held: None,
                 };
                 picture(&look, 0.35)
             };

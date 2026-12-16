@@ -41,6 +41,12 @@ const RECOVERY: u16 = 26;
 //? She keeps away: a single throw this often.
 const AWAY: u16 = 105;
 
+//? Where he holds the bar whose end is in this tooth of the wheel.
+pub fn hand_on_bar(feet: Vec2, tooth: Vec2) -> Vec2 {
+    let shoulder = feet + Vec2::new(-4.0, -58.0);
+    tooth + (shoulder - tooth).normalize_or(Vec2::Y) * 30.0
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Stage {
     Rim,
@@ -132,6 +138,8 @@ pub struct Founder {
     //? On the great bell: how far from the middle of its crown, and how it tilts there.
     pub along: f32,
     pub slope: f32,
+    //? Set by the game: where on the wheel his free hand is, before he knows of her.
+    pub grip: Option<Vec2>,
     //? Set by the game: she stands on the great bell.
     pub she_rides: bool,
     //? He tolled it this tick.
@@ -155,6 +163,7 @@ impl Founder {
             whirl: 0.0,
             along: 0.0,
             slope: 0.0,
+            grip: None,
             she_rides: false,
             tolled: false,
             phrase: LONE,
@@ -439,7 +448,7 @@ impl Founder {
     }
 
     //? Hanging from his hand.
-    fn rest(&mut self, at: Vec2, right: bool) {
+    pub(crate) fn rest(&mut self, at: Vec2, right: bool) {
         let side = if right { 1.0 } else { -1.0 };
         let goal = at + Vec2::new(45.0 * side, 6.0);
         self.weapon += (goal - self.weapon) * 0.22;

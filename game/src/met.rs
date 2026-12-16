@@ -16,9 +16,24 @@ pub struct Meeting {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Met(Vec<Meeting>);
+pub struct Met(Vec<Meeting>, Vec<usize>);
 
 impl Met {
+    //? Floors whose last fight has had its entrance (entrance.rs).
+    pub fn has_entered(&self, floor: usize) -> bool {
+        self.1.contains(&floor)
+    }
+
+    pub fn enter(&mut self, floor: usize) {
+        if !self.has_entered(floor) {
+            self.1.push(floor);
+        }
+    }
+
+    pub fn entered(&self) -> &[usize] {
+        &self.1
+    }
+
     pub fn get(&self, floor: usize, worker: usize) -> Option<bool> {
         self.0
             .iter()

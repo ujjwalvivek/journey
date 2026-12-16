@@ -152,6 +152,11 @@ impl HangingBell {
         self.com
     }
 
+    //? Off both its chains.
+    pub fn is_loose(&self) -> bool {
+        matches!(self.state, BellState::Falling | BellState::Fallen)
+    }
+
     pub fn centre_x(&self) -> f32 {
         self.com.x
     }

@@ -175,6 +175,10 @@ pub struct Look {
     pub slash: bool,
     //? The Listener: the same figure, not her.
     pub ashen: bool,
+    //? Their free hand with a fork in it, or just without (entrance.rs).
+    pub listens: Option<(f32, bool)>,
+    //? Going slowly along the rack: how far into a step.
+    pub strolls: Option<f32>,
     //? Their rod going up for a blow (0 to 1), and how far it has come down again.
     pub tell: Option<(f32, f32)>,
     pub reels: bool,
@@ -224,6 +228,8 @@ impl Look {
             guard: false,
             slash: false,
             ashen: true,
+            listens: e.listens(),
+            strolls: e.strolls(),
             tell: raised,
             reels: e.is_staggered(),
             kneels: e.is_kneeling(),
@@ -280,6 +286,8 @@ impl Look {
                     )
                 ),
             ashen: false,
+            listens: None,
+            strolls: None,
             tell: None,
             reels: false,
             kneels: false,
@@ -717,6 +725,25 @@ impl Tuner {
                 pose.back_leg = (-0.45, 0.3);
             }
         }
+        if let Some(p) = look.strolls {
+            let (s, c) = p.sin_cos();
+            pose.front_leg = (0.36 * s, 0.12 + 0.45 * (-c).max(0.0));
+            pose.back_leg = (-0.36 * s, 0.12 + 0.45 * c.max(0.0));
+            pose.bob = -s.abs() * 0.6;
+        }
+        //? A fork at the ear, then up on the rack, then the hand down again.
+        if let Some((k, _)) = look.listens {
+            let mix = |a: (f32, f32), b: (f32, f32), t: f32| {
+                (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+            };
+            let (ear, rack) = ((1.25, 1.75), (1.85, 0.15));
+            pose.back_arm = if k < 1.0 {
+                mix(ear, rack, k)
+            } else {
+                mix(rack, pose.back_arm, k - 1.0)
+            };
+            pose.lean = 0.10;
+        }
         if look.reels {
             pose = Pose {
                 lean: -0.34,
@@ -819,6 +846,9 @@ impl Tuner {
         let (be, bh) = limb(back_shoulder, p.back_arm);
         line(c, back_shoulder, be, 1.6, COAT_DARK);
         line(c, be, bh, 1.4, WRAP_DARK);
+        if let Some((_, true)) = look.listens {
+            super::casting::fork(c, bh.round() - Vec2::new(0.0, 1.0), 6, true);
+        }
         let (bk, bf) = leg(hip + Vec2::new(-0.8, 0.0), p.back_leg);
         line(c, hip + Vec2::new(-0.8, 0.0), bk, 2.0, PANTS_DARK);
         line(c, bk, bf, 1.8, PANTS_DARK);
@@ -1244,7 +1274,7 @@ fn to_world(look: &Look, p: Vec2) -> Vec2 {
     )
 }
 
-pub(super) fn ease(t: f32) -> f32 {
+pub fn ease(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
@@ -1378,6 +1408,8 @@ mod tests {
             guard: false,
             slash: false,
             ashen: false,
+            listens: None,
+            strolls: None,
             tell: None,
             reels: false,
             kneels: false,

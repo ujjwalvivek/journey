@@ -15,6 +15,7 @@ pub mod config;
 pub mod duel;
 pub mod enemy;
 pub mod entity;
+pub mod entrance;
 pub mod foley;
 pub mod founder;
 pub mod great_swing;
@@ -336,6 +337,8 @@ pub struct JourneyGame {
     //* Ticks left in which she cannot land on it again, having just left it.
     off_swing: u16,
     bell_struck: bool,
+    //? A boss on its way in, the first time.
+    entrance: Option<entrance::Entrance>,
     //? The rope is cut: the bell falls, rings and cracks.
     ending: Option<Ending>,
     //? Chains moving in the depth of the tower, and how far each anchor's bell has swung
@@ -780,6 +783,9 @@ impl JourneyGame {
         places
             .map(|(i, &(pos, kind))| {
                 let mut enemy = Enemy::new(pos, kind);
+                if kind == enemy::EnemyType::Warden {
+                    enemy.stage_side = Self::side_of_her(level, pos);
+                }
                 //* The hall's Warden adds a blow to the tower's three.
                 if kind == enemy::EnemyType::Warden && level.floor == Some(1) {
                     enemy.phrase = enemy::HALL_PHRASE;
@@ -804,10 +810,19 @@ impl JourneyGame {
                 }
                 //* The last of them is the founder, and he is never found already beaten.
                 if kind == enemy::EnemyType::Warden && level.floor == Some(5) {
+                    //* Under the wheel, where a hand can get at it.
+                    if let Some(bell) = Self::build_great_swing(level) {
+                        enemy.entity.position.x = bell.wheel().x + entrance::AT_WHEEL;
+                        enemy.spawn_position.x = enemy.entity.position.x;
+                    }
+                    let pos = enemy.spawn_position;
                     enemy.founder = Some(founder::Founder::new(pos));
                     enemy.entity.facing_right = false;
                     enemy.entity.hurtbox_size = engine::Vec2::new(36.0, 60.0);
                     Self::founder_from(&mut enemy);
+                    if enemy.cracks == 0 {
+                        Self::wait_for_her(&mut enemy, level, met);
+                    }
                     return enemy;
                 }
                 //* The casting floor's has ears.
@@ -823,12 +838,30 @@ impl JourneyGame {
                             enemy.kill();
                             enemy.death_flash_timer = 0;
                         }
-                        None => {}
+                        None => Self::wait_for_her(&mut enemy, level, met),
                     }
                 }
                 enemy
             })
             .collect()
+    }
+
+    //? Which way she comes from: the last shrine.
+    fn side_of_her(level: &Level, here: engine::Vec2) -> f32 {
+        let far = |p: &engine::Vec2| (*p - here).length();
+        let nearest = level.bells.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
+        nearest.map_or(1.0, |b| (b.x - here.x).signum())
+    }
+
+    //? Not met before: it waits for its entrance. JOURNEY_ENTRANCES=0 does without them.
+    fn wait_for_her(enemy: &mut Enemy, level: &Level, met: &met::Met) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if std::env::var("JOURNEY_ENTRANCES").is_ok_and(|v| v == "0") {
+            return;
+        }
+        if level.floor.is_some_and(|f| !met.has_entered(f)) {
+            enemy.wait_for_her();
+        }
     }
 
     //? JOURNEY_FOUNDER=n starts him n blows in, for testing: 2 on the bell, 5 on the rope.
@@ -986,7 +1019,11 @@ impl JourneyGame {
         let crown = engine::Vec2::new(e.px[0], e.px[1]);
         let bolt = art::world::chain_top(source, crown) + level.top;
         let crown = crown + engine::Vec2::new(0.0, level.top);
-        Some(great_swing::GreatSwing::new(crown, bolt))
+        let mut bell = great_swing::GreatSwing::new(crown, bolt);
+        let over = bell.wheel() + engine::Vec2::new(great_swing::WHEEL_R, 0.0);
+        bell.rim =
+            art::world::floor_below(source, over - engine::Vec2::new(0.0, level.top)) + level.top;
+        Some(bell)
     }
 
     //? The bell over the pit swings, and takes her with it if she stands on it. Gives the
@@ -1095,7 +1132,18 @@ impl JourneyGame {
             };
             f.she_rides = self.riding || self.over_swing;
             match f.stage {
-                Stage::Rim => {}
+                Stage::Rim => {
+                    //* Waiting for her, he has a hand on the wheel.
+                    let turned = e.stage.map(entrance::heaves);
+                    let foot = e.entity.position + feet;
+                    f.grip =
+                        turned.and_then(|(_, k)| Some(founder::hand_on_bar(foot, bell.tooth(k?))));
+                    if let Some((turned, _)) = turned {
+                        bell.pushed = turned;
+                    }
+                    let done = turned.map_or(1.0, |(t, _)| t / entrance::ALL_OF_IT);
+                    bell.hang_low(great_swing::WOUND * (1.0 - done));
+                }
                 Stage::Leap { t, from } => {
                     let k = f32::from(t + 1) / f32::from(founder::LEAP);
                     let to = bell.at(engine::Vec2::ZERO) - feet;
@@ -1129,6 +1177,12 @@ impl JourneyGame {
                 Stage::Bell => {
                     let n = usize::from(cracks.saturating_sub(founder::ON_RIM));
                     founder::SWINGS[n.min(founder::SWINGS.len() - 1)]
+                }
+                //* Once he has got it going it goes on going.
+                Stage::Rim | Stage::Leap { .. }
+                    if e.stage.is_none_or(|t| t >= entrance::CATCHES) =>
+                {
+                    entrance::IDLES
                 }
                 _ => 0.0,
             };
@@ -1196,6 +1250,284 @@ impl JourneyGame {
         if end.landed.is_some_and(|s| s >= OVER) {
             self.ending = None;
             self.finish(ctx);
+        }
+    }
+
+    //? She has come to where the last fight of the floor begins, for the first time.
+    fn begin_entrance(&mut self) {
+        use entrance::Who;
+        if self.entrance.is_some() || self.player.is_dead || !self.player.is_grounded() {
+            return;
+        }
+        let her = self.player.position();
+        let found = self.enemies.iter().enumerate().find_map(|(i, e)| {
+            let who = e.who().filter(|_| e.stage == Some(0) && e.is_alive())?;
+            let d = her - e.spawn_position;
+            let near = |x: f32, y: f32| d.x.abs() < x && d.y.abs() < y;
+            let comes = match who {
+                Who::Tower | Who::Hall | Who::Listener => near(230.0, 60.0),
+                Who::Shafts => near(250.0, 90.0),
+                //* From the bank, before she is over the metal.
+                Who::Furnaces => e.wade.is_some_and(|w| {
+                    her.x > w.lo - 110.0
+                        && her.x < w.hi + 110.0
+                        && (0.0..220.0).contains(&(w.still - her.y))
+                }),
+                Who::Founder => near(330.0, 60.0),
+            };
+            comes.then_some((i, who))
+        });
+        if let Some((enemy, who)) = found {
+            log::debug!("PLAY {} {:?} comes in", self.clock.beat.tick(), who);
+            self.entrance = Some(entrance::Entrance {
+                enemy,
+                who,
+                t: 0,
+                from: engine::Vec2::new(self.camera_x, self.camera_y),
+                skipped: false,
+                back: None,
+                last: (her, 1.0),
+                zoom: 1.0,
+            });
+            self.floor_title_t = None;
+            self.unlock_stamp = None;
+        }
+    }
+
+    //? Everything else holds still but what keeps the floor's time.
+    fn play_entrance(&mut self, ctx: &mut Context<JourneyAction>, tick_rate: u32) {
+        use entrance::{Spot, Who};
+        let Some(mut scene) = self.entrance else {
+            return;
+        };
+        let over = scene.step();
+        for h in &mut self.hammers {
+            h.step(&self.clock.beat);
+        }
+        for p in &mut self.pours {
+            p.step(&self.clock.beat);
+        }
+        self.fill_pits();
+        if let Some(h) = &mut self.hangings {
+            h.step(ctx.delta_time, config::GRAVITY, self.art_time);
+        }
+        self.rigging
+            .step(&self.level, ctx.delta_time, self.art_time, None, None);
+        self.swing_bell(ctx.delta_time);
+        self.seat_founder(ctx);
+
+        //? She comes to a stand.
+        self.player.let_go();
+        self.player.fixed_update(
+            ctx.delta_time,
+            self.clock.play_tick(),
+            tick_rate,
+            self.level.solid_aabbs(),
+            self.level.one_way_aabbs(),
+            self.level.wall_aabbs(),
+            &self.physics_config,
+        );
+        self.pending_game_audio
+            .append(&mut self.player.pending_audio);
+
+        let Some(e) = self.enemies.get_mut(scene.enemy) else {
+            self.entrance = None;
+            return;
+        };
+        e.beat = Some(self.clock.beat);
+        e.stage = Some(scene.t);
+        e.fixed_update(
+            ctx.delta_time,
+            self.player.position(),
+            self.level.all_aabbs(),
+            self.level.wall_aabbs(),
+            self.physics_config.gravity,
+            self.physics_config.max_fall_speed,
+            &self.warden_move_db,
+            tick_rate,
+        );
+        let at = e.entity.position;
+        if scene.back.is_none() {
+            for sound in scene.who.sounds(scene.t) {
+                match sound {
+                    AudioEvent::Splash => {
+                        let top = e.wade.map_or(at.y, |w| w.surface);
+                        self.molten.splash(engine::Vec2::new(at.x - 14.0, top));
+                        self.molten.splash(engine::Vec2::new(at.x + 16.0, top));
+                    }
+                    AudioEvent::Hammer if self.menus.settings.shake => {
+                        ctx.trigger_shake(3.0, 0.2);
+                    }
+                    AudioEvent::Toll => {
+                        if let Some(bell) = &mut self.great_swing {
+                            bell.toll(0.0);
+                        }
+                        if self.menus.settings.shake {
+                            ctx.trigger_shake(7.0, 0.6);
+                        }
+                    }
+                    _ => {}
+                }
+                self.pending_game_audio.push(sound);
+            }
+        }
+        self.molten.cool();
+
+        let home = e.spawn_position;
+        let on = e.stage_side;
+        let still = e.wade.map(|w| w.still);
+        let bell = self.great_swing.as_ref();
+        let size = engine::Vec2::new(ctx.screen_width, ctx.screen_height);
+        let level = &self.level;
+        let who = scene.who;
+        let spot = |spot: Spot, zoom: f32| {
+            let at = match (spot, who) {
+                (Spot::Rack, _) => home + engine::Vec2::new(on * entrance::ROW, 4.0),
+                (Spot::Wheel, _) => {
+                    bell.map_or(home, |b| b.wheel()) + engine::Vec2::new(-30.0, -14.0)
+                }
+                (Spot::Both, _) => {
+                    let crown = bell.map_or(home, |b| b.crown());
+                    engine::Vec2::new((crown.x + home.x) * 0.5, home.y - 60.0)
+                }
+                (_, Who::Furnaces) => engine::Vec2::new(home.x, still.unwrap_or(home.y) - 26.0),
+                (_, Who::Listener) => home + engine::Vec2::new(0.0, 4.0),
+                (_, Who::Founder) => home + engine::Vec2::new(-34.0, -34.0),
+                _ => home + engine::Vec2::new(0.0, -6.0),
+            };
+            let seen = size / zoom;
+            engine::Vec2::new(
+                level.clamp_camera_x(at.x - seen.x / 2.0, seen.x),
+                level.clamp_camera_y(at.y - seen.y / 2.0, seen.y),
+            ) + seen / 2.0
+        };
+        let (view, zoom) = scene.view(scene.from + size / 2.0, spot);
+        scene.zoom = zoom;
+        (self.prev_camera_x, self.prev_camera_y) = (self.camera_x, self.camera_y);
+        (self.camera_x, self.camera_y) = (view.x - size.x / 2.0, view.y - size.y / 2.0);
+
+        if !over {
+            self.entrance = Some(scene);
+            return;
+        }
+        e.stage = None;
+        if scene.who != Who::Founder {
+            e.state = enemy::EnemyState::Approach;
+        }
+        self.entrance = None;
+        if let Some(floor) = self.level.floor {
+            self.met.enter(floor);
+            if floor > 0 || !self.rung.is_empty() {
+                self.record_run();
+            }
+        }
+    }
+
+    //? The metal where a Warden stands, as high as the ladles have filled it.
+    fn fill_pits(&mut self) {
+        for enemy in &mut self.enemies {
+            let at = enemy.entity.position.x;
+            if let Some(w) = &mut enemy.wade {
+                w.surface = self
+                    .pours
+                    .iter()
+                    .filter(|p| p.fills(engine::Vec2::new(at, w.still)))
+                    .filter_map(|p| p.surface())
+                    .fold(w.still, f32::min);
+            }
+        }
+    }
+
+    //? Bars above and below, and the name stamped between them.
+    fn draw_entrance(&self, ctx: &mut Context<JourneyAction>) {
+        let Some(scene) = self
+            .entrance
+            .as_ref()
+            .filter(|_| self.state == GameState::InGame)
+        else {
+            return;
+        };
+        let cam = engine::Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y);
+        let (w, h) = (ctx.screen_width, ctx.screen_height);
+        //* All of this is on the glass: as big whatever the view is doing behind it.
+        let near = ctx.camera_zoom;
+        let mid = cam + engine::Vec2::new(w, h) / 2.0;
+        let glass = |x: f32, y: f32| mid + engine::Vec2::new(x - w / 2.0, y - h / 2.0) / near;
+        let bar = (entrance::BARS * scene.away()).round();
+        //* Wider than the view, for when it shakes.
+        for y in [-20.0, h - bar] {
+            ctx.draw_rect_layer(
+                engine::RenderLayer::Debug,
+                glass(-20.0, y),
+                engine::Vec2::new(w + 40.0, bar + 20.0) / near,
+                [0.0, 0.0, 0.0, 1.0],
+            );
+        }
+        let Some((since, left)) = scene.stamp() else {
+            return;
+        };
+        //? It comes down hot and cools to bronze.
+        let name = scene.who.name();
+        let heat = (1.0 - f32::from(since) / 26.0).max(0.0);
+        let size = if since < 3 { 4.0 } else { 3.0 };
+        let wide = art::font::Font::width(name, size);
+        let tall = art::font::Font::height(size);
+        let at = glass(((w - wide) / 2.0).round(), h - 62.0 - (tall / 2.0).round());
+        let bronze = art::canvas::rgb(226, 176, 102);
+        let white = art::canvas::rgb(255, 244, 214);
+        let colour = art::canvas::mix(bronze, white, heat);
+        for (down, col, a) in [(3.0, art::canvas::rgb(12, 8, 8), 0.8), (0.0, colour, 1.0)] {
+            let at = at + engine::Vec2::new(0.0, down / near);
+            self.font.draw(ctx, name, at, size / near, col, a * left);
+        }
+    }
+
+    //? What a boss leaves standing where it waited.
+    fn draw_stage(&self, ctx: &mut Context<JourneyAction>) {
+        use entrance::Who;
+        let Some((e, who)) = self.enemies.iter().find_map(|e| Some((e, e.who()?))) else {
+            return;
+        };
+        let home = e.spawn_position;
+        let floor = e.spawn_platform.map_or(home.y + 16.0, |p| p.min().y);
+        let foot = engine::Vec2::new(home.x.round(), floor);
+        let away = -e.stage_side;
+        match who {
+            Who::Tower => {
+                let full = e.held().is_some_and(|h| h.bell.is_none());
+                //* How much room a fallen bell leaves it.
+                let post = foot.x + away * 24.0;
+                let high = self
+                    .great_bells
+                    .iter()
+                    .filter(|b| b.is_loose() && (b.centre_x() - post).abs() < 46.0)
+                    .map(|b| ((foot.y - b.centre().y - 28.0) / 47.0).clamp(0.12, 1.0))
+                    .fold(1.0, f32::min);
+                art::ringer::draw_stand(ctx, foot, away, full, high);
+            }
+            Who::Listener => {
+                let whole = e.listens().is_none_or(|(_, has)| !has);
+                let near = foot - engine::Vec2::new(away * entrance::ROW, 0.0);
+                art::casting::draw_rack(ctx, near, away, whole, e.row(), self.art_time);
+            }
+            Who::Founder => {
+                let (Some(bell), Some(t)) = (&self.great_swing, e.stage) else {
+                    return;
+                };
+                let feet = e.entity.position + engine::Vec2::new(0.0, 16.0);
+                let (_, k) = entrance::heaves(t);
+                let tooth = bell.tooth(k.unwrap_or(1.0));
+                let hand = founder::hand_on_bar(feet, tooth);
+                let n = (tooth - hand).normalize_or_zero();
+                let mid = hand + n * 12.0;
+                //* The machine has it: out of his hand, over and over, and down.
+                let s = f32::from(t.saturating_sub(entrance::CATCHES)) / 60.0;
+                let mid = mid + engine::Vec2::new(-150.0 * s, -130.0 * s + 420.0 * s * s);
+                if s < 2.0 {
+                    art::founder::draw_bar(ctx, mid, n.y.atan2(n.x) - 9.0 * s);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -1272,6 +1604,7 @@ impl JourneyGame {
 
     fn reset_run(&mut self) {
         self.ending = None;
+        self.entrance = None;
         self.met = met::Met::default();
         self.tally = save::Tally::default();
         self.tower = None;
@@ -1734,8 +2067,12 @@ impl JourneyGame {
     }
 
     fn play_score(&mut self, ctx: &mut Context<JourneyAction>) {
-        //* Nothing plays over the great bell's one note.
-        if self.ending.is_some() {
+        //* Nothing plays over the great bell's one note, nor while the last two come in.
+        let quiet = self
+            .entrance
+            .as_ref()
+            .is_some_and(|e| matches!(e.who, entrance::Who::Listener | entrance::Who::Founder));
+        if self.ending.is_some() || quiet {
             self.score_notes.clear();
         }
         for note in self.score_notes.drain(..) {
@@ -1756,7 +2093,11 @@ impl JourneyGame {
             self.drone_level = -1.0;
         }
         //? The drone rises for a fight and sinks behind the menus.
-        let part = if self.ending.is_some() {
+        let quiet = self
+            .entrance
+            .as_ref()
+            .is_some_and(|e| matches!(e.who, entrance::Who::Listener | entrance::Who::Founder));
+        let part = if self.ending.is_some() || quiet {
             0.0
         } else if self.state == GameState::InGame {
             self.score.drone()
@@ -1900,6 +2241,7 @@ impl GameApp for JourneyGame {
             over_swing: false,
             off_swing: 0,
             bell_struck: false,
+            entrance: None,
             ending: None,
             hangings,
             rigging: rigging::Rigging::default(),
@@ -2041,6 +2383,11 @@ impl GameApp for JourneyGame {
 
         if self.ending.is_some() {
             self.play_ending(ctx);
+            return;
+        }
+        self.begin_entrance();
+        if self.entrance.is_some() {
+            self.play_entrance(ctx, fixed_time.tick_rate());
             return;
         }
 
@@ -2231,18 +2578,7 @@ impl GameApp for JourneyGame {
                 }
             }
         }
-        //? The metal where the Warden stands, as high as the ladles have filled it.
-        for enemy in &mut self.enemies {
-            let at = enemy.entity.position.x;
-            if let Some(w) = &mut enemy.wade {
-                w.surface = self
-                    .pours
-                    .iter()
-                    .filter(|p| p.fills(engine::Vec2::new(at, w.still)))
-                    .filter_map(|p| p.surface())
-                    .fold(w.still, f32::min);
-            }
-        }
+        self.fill_pits();
         if under_hammer {
             self.note_death("hammer");
             self.player.enter_death();
@@ -3393,6 +3729,7 @@ impl GameApp for JourneyGame {
 
         //? Title, pause and settings: the plates take the input; the world waits behind them.
         if let Some(screen) = self.current_screen() {
+            ctx.camera_zoom = 1.0;
             ctx.camera_offset_x = self.camera_x.round();
             ctx.camera_offset_y = self.camera_y.round();
             //? Menus keep their own clock: behind a pause the world and everyone in it hold still.
@@ -3595,7 +3932,18 @@ impl GameApp for JourneyGame {
         }
 
         //? Update player (input gathering, visual state, animation, no physics)
-        self.player.update(ctx);
+        if let Some(scene) = &mut self.entrance {
+            use JourneyAction::{Attack, Back, Block, Dash, Grapple, Jump};
+            let any = [Attack, Back, Block, Dash, Grapple, Jump]
+                .into_iter()
+                .any(|a| ctx.input.is_action_just_pressed(a));
+            if scene.t > entrance::DEAF {
+                scene.skipped |= scene.back.is_none()
+                    && (any || ctx.input.is_key_just_pressed(engine::Key::Enter));
+            }
+        } else {
+            self.player.update(ctx);
+        }
 
         if !self.player.is_dead
             && self.level.hatch.is_none()
@@ -3614,6 +3962,7 @@ impl GameApp for JourneyGame {
         //? Pixel-snap camera offsets to prevent sub-pixel jitter in the renderer
         ctx.camera_offset_x = cam_x.round();
         ctx.camera_offset_y = cam_y.round();
+        ctx.camera_zoom = self.entrance.as_ref().map_or(1.0, |e| e.zoom);
 
         //? Day/night cycle phase advancement
         if self.scene.day_night_cycle {
@@ -3689,7 +4038,7 @@ impl GameApp for JourneyGame {
         }
 
         //? Her moves with a recharge, bottom left: only the ones she has.
-        if self.state == GameState::InGame && !self.player.is_dead {
+        if self.state == GameState::InGame && !self.player.is_dead && self.entrance.is_none() {
             let has = self.player.abilities;
             let held = [
                 (has.dash, player::Move::Dash, self.player.dash_charge),
@@ -3705,7 +4054,8 @@ impl GameApp for JourneyGame {
             }
         }
 
-        if self.state == GameState::InGame && self.menus.settings.counter {
+        if self.state == GameState::InGame && self.menus.settings.counter && self.entrance.is_none()
+        {
             let corner = engine::Vec2::new(
                 ctx.camera_offset_x + ctx.screen_width - 10.0,
                 ctx.camera_offset_y + ctx.screen_height - 12.0,
@@ -3731,14 +4081,7 @@ impl GameApp for JourneyGame {
                 &self.font,
                 engine::Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y),
                 engine::Vec2::new(ctx.screen_width, ctx.screen_height),
-                match self.level.floor {
-                    Some(1) => "THE HALL WARDEN",
-                    Some(2) => "THE SHAFT WARDEN",
-                    Some(3) => "THE FURNACE WARDEN",
-                    Some(4) => "THE LISTENER",
-                    Some(5) => "THE FOUNDER",
-                    _ => "THE TOWER WARDEN",
-                },
+                w.who().map_or("", entrance::Who::name),
                 w.blows().saturating_sub(w.cracks),
                 w.blows(),
                 1.0,
@@ -3962,6 +4305,7 @@ impl GameApp for JourneyGame {
             );
         }
 
+        self.draw_stage(ctx);
         //? The bell over the pit, under her feet.
         if let Some(bell) = &self.great_swing {
             let rod = bell.rod();
@@ -4061,6 +4405,7 @@ impl GameApp for JourneyGame {
 
         self.draw_hush(ctx);
         self.draw_ending(ctx);
+        self.draw_entrance(ctx);
 
         //? Render projectiles
         projectile::render_projectiles(ctx, &self.projectiles);

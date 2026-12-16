@@ -13,6 +13,7 @@ use super::tuner::{OUTLINE, angle_vec, disc, ease, fill_polygon, line, linear, o
 use super::workers;
 use crate::combat::moves::MoveDatabase;
 use crate::enemy::{Enemy, EnemyState, EnemyType};
+use crate::entrance::Held;
 use crate::input::JourneyAction;
 use engine::{Context, RenderLayer, Vec2};
 
@@ -88,6 +89,9 @@ pub struct Look {
     pub glints: bool,
     //? Moulder: still in its mould.
     pub mould: bool,
+    //? On its way in (entrance.rs): how dark it is still, and a hand on its bell.
+    pub shade: f32,
+    pub held: Option<Held>,
 }
 
 impl Look {
@@ -124,6 +128,8 @@ impl Look {
             dip: enemy.dip(),
             glints: enemy.glints(),
             mould: enemy.mould,
+            shade: enemy.shade(),
+            held: enemy.held(),
             stagger_t: match enemy.state {
                 EnemyState::Staggered { timer } => {
                     1.0 - timer as f32 / enemy.stagger_total.max(1) as f32
@@ -153,6 +159,14 @@ fn pose(look: &Look, time: f32) -> Pose {
         back_leg: (-0.5 * phase.sin(), 0.2 + 0.6 * phase.cos().max(0.0)),
     };
     let pace = if look.warden { 0.75 } else { 1.0 };
+    if let Some(h) = look.held {
+        return Pose {
+            hammer: h.arm,
+            reach: 0.55 + 0.45 * (h.arm / 1.6).clamp(0.0, 1.0),
+            crouch: (time * 1.8).sin() * 0.4,
+            ..rest
+        };
+    }
     match look.state {
         //? Walking its stretch: an easy stride, the hammer swinging at its side.
         EnemyState::Patrol { .. } if look.walking => {
@@ -260,6 +274,9 @@ fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
     //? Weapon and hands: both hands on the handle, along the weapon's angle.
     let dir = angle_vec(p.hammer);
     let hands = shoulder + Vec2::new(0.5, 1.0) + dir * (arm_len * p.reach);
+    //* In his entrance the bell hangs from his hand by its own weight.
+    let hung = look.held.map(|h| h.bell);
+    let dir = hung.flatten().map_or(dir, angle_vec);
     let handle_len = if look.warden { 9.0 } else { HANDLE_LEN };
     let handle_end = hands + dir * (handle_len - 3.0);
     let handle_start = hands - dir * 3.0;
@@ -409,59 +426,10 @@ fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
             1.0,
             PLATE_HI,
         );
-        //? The flail: a short haft, a chain, and a bell on its end (cracked, or gone).
-        line(c, handle_start, handle_end, 2.2, HANDLE);
-        let chain_end = handle_end + dir * 12.0;
-        let links = 6;
-        for i in 0..=links {
-            let q = handle_end + (chain_end - handle_end) * (i as f32 / links as f32);
-            c.set(
-                q.x as i32,
-                q.y as i32,
-                if i % 2 == 0 { IRON_HI } else { IRON },
-                1.0,
-            );
-        }
-        if look.cracks < 3 {
-            //? The bell hangs along the chain: crown at the chain, mouth away from it.
-            //? A bell's profile: round crown, narrow waist, then the flare to a thick lip.
-            const PROFILE: [(f32, f32); 8] = [
-                (0.0, 1.6),
-                (0.8, 2.8),
-                (2.5, 3.0),
-                (5.0, 3.2),
-                (7.0, 4.0),
-                (8.6, 5.2),
-                (9.6, 5.6),
-                (10.2, 5.2),
-            ];
-            let at = |t: f32, w: f32| chain_end + dir * t * 1.4 + side * w * 1.4;
-            let mut body: Vec<Vec2> = PROFILE.iter().map(|&(t, w)| at(t, w)).collect();
-            body.extend(PROFILE.iter().rev().map(|&(t, w)| at(t, -w)));
-            fill_polygon(c, &body, BRONZE_DARK);
-            //? The lit half, and a highlight down it.
-            let mut lit: Vec<Vec2> = PROFILE.iter().map(|&(t, w)| at(t, w)).collect();
-            lit.extend(PROFILE.iter().rev().map(|&(t, w)| at(t, w * 0.1)));
-            fill_polygon(c, &lit, BRONZE);
-            line(c, at(1.2, 2.0), at(8.4, 3.8), 0.8, BRONZE_HI);
-            //? The lip band and the dark mouth.
-            line(c, at(9.4, 5.2), at(9.4, -5.2), 1.0, BRONZE_DARK);
-            line(c, at(10.4, 4.6), at(10.4, -4.6), 0.9, SLIT);
-            let mouth = chain_end + dir * 14.3;
-            //? Cracks: dark lines down from the crown.
-            for n in 0..look.cracks {
-                let off = if n == 0 { 0.8 } else { -1.6 };
-                line(
-                    c,
-                    at(1.0, off),
-                    mouth + side * (off * 2.2) - dir * 1.5,
-                    0.8,
-                    SLIT,
-                );
-            }
-            chain_end + dir * 7.0
+        if hung == Some(None) {
+            hands
         } else {
-            chain_end
+            flail(c, handle_start, handle_end, dir, look.cracks)
         }
     } else {
         //? Hammer: handle, then the head across its end.
@@ -487,6 +455,132 @@ fn rasterise(c: &mut Canvas, p: &Pose, look: &Look) -> Vec2 {
         if look.warden { PLATE_DARK } else { SKIN },
     );
     weapon_head
+}
+
+//? The flail: a short haft, a chain, and a bell on its end (cracked, or gone). Returns the
+//? middle of the bell.
+fn flail(c: &mut Canvas, handle_start: Vec2, handle_end: Vec2, dir: Vec2, cracks: u8) -> Vec2 {
+    let side = Vec2::new(-dir.y, dir.x);
+    line(c, handle_start, handle_end, 2.2, HANDLE);
+    let chain_end = handle_end + dir * 12.0;
+    let links = 6;
+    for i in 0..=links {
+        let q = handle_end + (chain_end - handle_end) * (i as f32 / links as f32);
+        c.set(
+            q.x as i32,
+            q.y as i32,
+            if i % 2 == 0 { IRON_HI } else { IRON },
+            1.0,
+        );
+    }
+    if cracks < 3 {
+        //? The bell hangs along the chain: crown at the chain, mouth away from it.
+        //? A bell's profile: round crown, narrow waist, then the flare to a thick lip.
+        const PROFILE: [(f32, f32); 8] = [
+            (0.0, 1.6),
+            (0.8, 2.8),
+            (2.5, 3.0),
+            (5.0, 3.2),
+            (7.0, 4.0),
+            (8.6, 5.2),
+            (9.6, 5.6),
+            (10.2, 5.2),
+        ];
+        let at = |t: f32, w: f32| chain_end + dir * t * 1.4 + side * w * 1.4;
+        let mut body: Vec<Vec2> = PROFILE.iter().map(|&(t, w)| at(t, w)).collect();
+        body.extend(PROFILE.iter().rev().map(|&(t, w)| at(t, -w)));
+        fill_polygon(c, &body, BRONZE_DARK);
+        //? The lit half, and a highlight down it.
+        let mut lit: Vec<Vec2> = PROFILE.iter().map(|&(t, w)| at(t, w)).collect();
+        lit.extend(PROFILE.iter().rev().map(|&(t, w)| at(t, w * 0.1)));
+        fill_polygon(c, &lit, BRONZE);
+        line(c, at(1.2, 2.0), at(8.4, 3.8), 0.8, BRONZE_HI);
+        //? The lip band and the dark mouth.
+        line(c, at(9.4, 5.2), at(9.4, -5.2), 1.0, BRONZE_DARK);
+        line(c, at(10.4, 4.6), at(10.4, -4.6), 0.9, SLIT);
+        let mouth = chain_end + dir * 14.3;
+        //? Cracks: dark lines down from the crown.
+        for n in 0..cracks {
+            let off = if n == 0 { 0.8 } else { -1.6 };
+            line(
+                c,
+                at(1.0, off),
+                mouth + side * (off * 2.2) - dir * 1.5,
+                0.8,
+                SLIT,
+            );
+        }
+        chain_end + dir * 7.0
+    } else {
+        chain_end
+    }
+}
+
+//? The tower Warden's bell on its hook, before he takes it: an iron post with an arm to it.
+//? `foot`: where he stands; `side`: which way the post is.
+pub fn draw_stand(ctx: &mut Context<JourneyAction>, foot: Vec2, side: f32, full: bool, high: f32) {
+    let mut c = Canvas::new(CANVAS, CANVAS);
+    let hook = ORIGIN + Vec2::new(15.0, -42.0);
+    let post = ORIGIN + Vec2::new(30.0, 0.0);
+    let top = Vec2::new(post.x, hook.y - 5.0);
+    line(
+        &mut c,
+        post - Vec2::new(6.0, 1.0),
+        post + Vec2::new(6.0, -1.0),
+        2.0,
+        PLATE_DARK,
+    );
+    line(&mut c, post, top, 2.4, PLATE);
+    line(
+        &mut c,
+        post - Vec2::new(0.8, 0.0),
+        top - Vec2::new(0.8, 0.0),
+        0.8,
+        PLATE_HI,
+    );
+    line(&mut c, top, Vec2::new(hook.x, top.y), 2.0, PLATE);
+    line(
+        &mut c,
+        top + Vec2::new(0.0, 12.0),
+        top - Vec2::new(11.0, 0.0),
+        1.2,
+        PLATE_DARK,
+    );
+    line(&mut c, Vec2::new(hook.x, top.y), hook, 1.0, IRON_HI);
+    line(&mut c, hook, hook + Vec2::new(-2.0, 1.0), 1.0, IRON_HI);
+    if full {
+        flail(&mut c, hook, hook + Vec2::new(0.0, 8.0), Vec2::Y, 0);
+    }
+    outline(&mut c);
+    //? A bell has come down on it: as high as there is room for, bent out from under the lip.
+    if high < 1.0 {
+        let mut bent = Canvas::new(CANVAS, CANVAS);
+        for up in 0..(52.0 * high) as i32 {
+            let from = (up as f32 / high) as i32;
+            let part = from as f32 / 48.0;
+            let out = (1.0 - high) * (12.0 + 9.0 * (part * 5.0).sin());
+            for x in 0..CANVAS as i32 {
+                if let Some((col, a)) = c.get(x, ORIGIN.y as i32 - from).filter(|p| p.1 > 0.0) {
+                    bent.set(x + out as i32, ORIGIN.y as i32 - up, col, a);
+                }
+            }
+        }
+        c = bent;
+    }
+    if side < 0.0 {
+        c = c.flipped();
+    }
+    let left = if side < 0.0 {
+        CANVAS as f32 - ORIGIN.x
+    } else {
+        ORIGIN.x
+    };
+    blit(
+        ctx,
+        &c,
+        foot - Vec2::new(left, ORIGIN.y),
+        RenderLayer::World,
+    );
 }
 
 //? A worker up in the tower at the end: wraps off and round the neck, no weapon, both hands
@@ -741,8 +835,10 @@ pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
     let alpha = if look.state == EnemyState::Dead {
         1.0 - look.dead_fade
     } else {
-        1.0
-    };
+        //* Out of the dark: a shape first.
+        (1.0 - look.shade) * 2.2
+    }
+    .min(1.0);
     if alpha <= 0.0 {
         return;
     }
@@ -792,6 +888,8 @@ pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
                 [TUNER_BLUE[0], TUNER_BLUE[1], TUNER_BLUE[2], alpha]
             } else if heat > 0.0 && col == OUTLINE {
                 linear(super::canvas::mix(OUTLINE, TELL, heat), alpha)
+            } else if look.shade > 0.0 {
+                linear(scale(col, 0.12 + 0.88 * (1.0 - look.shade)), alpha)
             } else {
                 linear(col, alpha)
             };
@@ -892,6 +990,8 @@ mod tests {
             dip: 0.0,
             glints: false,
             mould: true,
+            shade: 0.0,
+            held: None,
         };
         let mut c = Canvas::new(CANVAS, CANVAS);
         let (l0, l1) = (

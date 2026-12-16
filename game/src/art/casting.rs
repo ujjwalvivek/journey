@@ -490,6 +490,85 @@ pub(super) fn pile(c: &mut Canvas, wall: i32, way: i32, foot: i32, s: u32) {
     }
 }
 
+//? A tuning fork, its stem at `at`: tines up, or hanging tines down.
+pub(super) fn fork(c: &mut Canvas, at: engine::Vec2, tall: i32, up: bool) {
+    const BRASS: Rgb = rgb(214, 168, 88);
+    let (x, y, s) = (at.x as i32, at.y as i32, if up { -1 } else { 1 });
+    c.set(x, y, scale(BRASS, 0.7), 1.0);
+    c.set(x, y + s, scale(BRASS, 0.8), 1.0);
+    for k in 2..2 + tall {
+        c.set(x - 1, y + s * k, scale(BRASS, 1.1), 1.0);
+        c.set(x + 1, y + s * k, scale(BRASS, 0.75), 1.0);
+    }
+    c.set(x, y + s * 2, scale(BRASS, 0.9), 1.0);
+}
+
+//? The Listener's rack: forks in order of their notes on a rail. The gap is the one in hand.
+//? `foot`: where they stand; `side`: which way the rack is from there.
+pub fn draw_rack(
+    ctx: &mut engine::Context<crate::input::JourneyAction>,
+    foot: engine::Vec2,
+    side: f32,
+    whole: bool,
+    rings: [f32; 7],
+    time: f32,
+) {
+    const W: i32 = 64;
+    const H: i32 = 46;
+    let mut c = Canvas::new(W as u32, H as u32);
+    let rail = H - 34;
+    for x in [6, W - 8] {
+        for y in rail - 3..H {
+            c.set(x, y, scale(IRON, 1.8), 1.0);
+            c.set(x + 1, y, scale(IRON, 1.0), 1.0);
+        }
+        for dx in -3..5 {
+            c.set(x + dx, H - 1, scale(IRON, 1.0), 1.0);
+        }
+    }
+    for x in 4..W - 4 {
+        c.set(x, rail, scale(IRON, 2.0), 1.0);
+        c.set(x, rail + 1, scale(IRON, 1.0), 1.0);
+    }
+    for k in 0..7 {
+        let x = 12 + k * 7;
+        c.set(x, rail + 2, scale(IRON, 1.6), 1.0);
+        if k > 0 || whole {
+            //* Ringing, its tines are never still, and the light runs up and down them.
+            let r = rings[k as usize];
+            let shiver = if r > 0.08 {
+                ((time * 47.0 + k as f32 * 2.0).sin() * (0.6 + r)).round()
+            } else {
+                0.0
+            };
+            let at = engine::Vec2::new(x as f32 + shiver, (rail + 3) as f32);
+            fork(&mut c, at, 14 - k, false);
+            if r > 0.08 {
+                let lit = rgb(255, 238, 190);
+                for dy in 0..14 - k {
+                    let glint = (time * 21.0 - dy as f32 * 0.7).sin() * 0.5 + 0.5;
+                    for dx in [-1, 1] {
+                        let (px, py) = (at.x as i32 + dx, rail + 5 + dy);
+                        if let Some((was, a)) = c.get(px, py) {
+                            c.set(px, py, mix(was, lit, r * (0.35 + 0.6 * glint)), a);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    super::tuner::outline(&mut c);
+    let c = if side < 0.0 { c.flipped() } else { c };
+    //* The first hook is where a hand reaches.
+    let left = if side > 0.0 { 0.0 } else { -(W as f32) };
+    super::ringer::blit(
+        ctx,
+        &c,
+        foot + engine::Vec2::new(left, -(H as f32)),
+        engine::RenderLayer::World,
+    );
+}
+
 //? Everyone down here wears wraps. One pair hangs on a post by the last shrine, clean, and
 //? under it a stool and a row of forks: somebody listens for a living. `foot`: on the floor.
 pub(super) fn paint_post(c: &mut Canvas, x: i32, foot: i32) {

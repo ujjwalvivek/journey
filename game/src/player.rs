@@ -391,6 +391,16 @@ impl Player {
         self.wall_grab_timer
     }
 
+    //? Nothing she was told to do counts any more, for as long as this is called.
+    pub fn let_go(&mut self) {
+        self.frame_input = FrameInput::default();
+        self.combat_snapshot = CombatInputSnapshot::default();
+        self.input_buffer.clear();
+        self.jump_to_consume = false;
+        self.tick_jump_was_pressed = None;
+        self.last_attack_press = None;
+    }
+
     pub fn gather_input(&mut self, ctx: &Context<JourneyAction>) {
         if self.state == PlayerState::Death {
             return;

@@ -48,6 +48,10 @@ const LASHED: f32 = 40.0;
 const WHEEL: Vec2 = Vec2::new(330.0, 310.0);
 pub const WHEEL_R: f32 = 150.0;
 const COLLAR: f32 = 284.0;
+//? How far from the hub the chain lies on it: on its teeth.
+const CHAIN_R: f32 = 156.0;
+//? How far he has the bell to wind up.
+pub const WOUND: f32 = 90.0;
 //* And the small one that turns it, on the far side of it.
 const PINION: Vec2 = Vec2::new(536.0, 238.0);
 
@@ -80,6 +84,12 @@ pub struct GreatSwing {
     pub drive: f32,
     pub amp: f32,
     phase: f32,
+    //? How far the founder has pushed the wheel by hand.
+    pub pushed: f32,
+    //? How far below its place it still hangs, before he has wound it up.
+    low: f32,
+    //? The floor the chain over the wheel goes down through, on the side of the rim.
+    pub rim: f32,
     lean: f32,
     lean_speed: f32,
     //? Ticks since it was last tolled, and where, from the crown.
@@ -122,6 +132,9 @@ impl GreatSwing {
             drive: 0.0,
             amp: 0.0,
             phase: 0.0,
+            pushed: 0.0,
+            low: 0.0,
+            rim: f32::MAX,
             lean: 0.0,
             lean_speed: 0.0,
             since_toll: u16::MAX,
@@ -249,6 +262,32 @@ impl GreatSwing {
         on
     }
 
+    //? The crown where it hangs at rest.
+    pub fn crown(&self) -> Vec2 {
+        self.vault() + Vec2::new(0.0, self.rod)
+    }
+
+    //? Where the rope comes out of the vault, however much of it has been let down.
+    fn vault(&self) -> Vec2 {
+        self.bolt - Vec2::new(0.0, self.low)
+    }
+
+    pub fn hang_low(&mut self, by: f32) {
+        self.bolt.y += by - self.low;
+        self.low = by;
+    }
+
+    pub fn wheel(&self) -> Vec2 {
+        self.vault() + WHEEL
+    }
+
+    //? A tooth on the underside of the wheel: `k` 0 near him, 1 as far as he can push it.
+    pub fn tooth(&self, k: f32) -> Vec2 {
+        let along = 26.0 - 38.0 * k;
+        let r = WHEEL_R - 8.0;
+        self.wheel() + Vec2::new(along, (r * r - along * along).sqrt())
+    }
+
     pub fn rod(&self) -> f32 {
         self.rod
     }
@@ -314,7 +353,7 @@ impl GreatSwing {
         let angle = self.prev_angle + (self.angle - self.prev_angle) * k;
         let bolt = self.prev_bolt + (self.bolt - self.prev_bolt) * k;
         let on = |x: f32, d: f32| bolt + turn(Vec2::new(x, d), angle);
-        let hung = self.stub.map_or(self.bolt, |s| s.bolt);
+        let hung = self.stub.map_or(self.vault(), |s| s.bolt);
         //* The rod goes to the rope and the rope hides its end.
         self.draw_machine(ctx, hung, sheet);
 
@@ -477,7 +516,7 @@ impl GreatSwing {
     //? when it stands.
     fn draw_machine(&self, ctx: &mut Context<JourneyAction>, bolt: Vec2, sheet: usize) {
         let (hub, small) = (bolt + WHEEL, bolt + PINION);
-        let spin = if self.parted() { 0.4 } else { self.phase };
+        let spin = if self.parted() { 0.4 } else { self.phase } + self.pushed;
         let mut put = |at: Vec2, piece: Rect, pivot: Vec2, angle: f32, k: f32| {
             ctx.draw_sprite_turned_layer(
                 RenderLayer::Background,
@@ -490,6 +529,41 @@ impl GreatSwing {
                 sheet,
             );
         };
+        //? The chain over the wheel: up out of the pit on the bell's side, down through the rim
+        //? on the other. It goes as the wheel goes.
+        let arc = std::f32::consts::PI * CHAIN_R;
+        let down = self.rim - hub.y;
+        let lost = 1100.0;
+        let on =
+            (spin * 12.0 * 2.0 * art::LINK / std::f32::consts::TAU).rem_euclid(2.0 * art::LINK);
+        let mut n = 0;
+        loop {
+            let u = on + (n as f32 - 1.0) * art::LINK;
+            let piece = art::LINKS[n % 2];
+            n += 1;
+            let mid = Vec2::new(piece.w, piece.h) * 0.5;
+            if u < lost {
+                let y = hub.y + lost - u;
+                put(Vec2::new(hub.x - CHAIN_R, y), piece, mid, 0.0, 0.62);
+            } else if u < lost + arc {
+                let a = (u - lost) / CHAIN_R;
+                let at = hub - Vec2::new(a.cos(), a.sin()) * CHAIN_R;
+                put(at, piece, mid, a, 0.62);
+            } else {
+                //* Cut off where it goes under the floor.
+                let top = u - lost - arc - art::LINK * 0.5;
+                let h = (down - top).min(art::LINK);
+                if h < 1.0 {
+                    break;
+                }
+                let at = Vec2::new(hub.x + CHAIN_R, hub.y + top);
+                let part = Rect {
+                    h: h.floor(),
+                    ..piece
+                };
+                put(at, part, Vec2::new(mid.x, 0.0), 0.0, 0.62);
+            }
+        }
         //* Hung on two iron legs each, from the vault.
         for (at, wide) in [(small, 46.0f32), (hub, 104.0)] {
             for side in [-1.0f32, 1.0] {

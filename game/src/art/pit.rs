@@ -340,39 +340,13 @@ fn lamplight(c: &mut Canvas, x: i32, y: i32, r: i32) {
     }
 }
 
-//? The timbers the bell was lowered from, at the sides, and the chains that did it, each
-//? link as tall as she is. The middle is the bell's.
+//? The timbers the bell was lowered from, at the sides. The middle is the bell's, and the
+//? chain that did it runs over the wheel (great_swing.rs).
 pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
     let s = seed.wrapping_add(212);
     let mut c = Canvas::new(w, h);
     let (wi, hi) = (w as i32, h as i32);
     let fade = |y: i32| 1.0 - 0.5 * y as f32 / hi as f32;
-    for (k, at) in [0.215f32, 0.70].into_iter().enumerate() {
-        let x0 = (at * wi as f32) as i32;
-        let end = (hi as f32 * (0.42 + 0.22 * k as f32)) as i32;
-        const LINK: i32 = 40;
-        for y in 0..end {
-            let face = y.div_euclid(LINK) % 2 == 0;
-            let v = (y.rem_euclid(LINK) - LINK / 2).abs();
-            for dx in -11..=11i32 {
-                //* Links face-on and edge-on by turns, square-shouldered.
-                let on = if face {
-                    dx.abs() > 5 || v > LINK / 2 - 7
-                } else {
-                    dx.abs() < 4
-                };
-                if !on || face && dx.abs() > 9 && v > LINK / 2 - 3 {
-                    continue;
-                }
-                let lit = if dx < -8 || !face && dx < -1 {
-                    1.6
-                } else {
-                    0.95
-                };
-                c.set(x0 + dx, y, scale(IRON, lit * fade(y)), 1.0);
-            }
-        }
-    }
     let mut beam = |x0: f32, y0: f32, x1: f32, y1: f32, thick: f32, k: f32| {
         let (dx, dy) = (x1 - x0, y1 - y0);
         let long = dx.hypot(dy);

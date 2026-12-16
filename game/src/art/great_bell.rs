@@ -43,6 +43,22 @@ pub const BOSS: Rect = Rect {
     w: 34.0,
     h: 34.0,
 };
+//? Two links of the chain over the wheel, as tall as she is: face on, and edge on.
+pub const LINKS: [Rect; 2] = [
+    Rect {
+        x: 590.0,
+        y: 460.0,
+        w: 23.0,
+        h: LINK,
+    },
+    Rect {
+        x: 620.0,
+        y: 460.0,
+        w: 23.0,
+        h: LINK,
+    },
+];
+pub const LINK: f32 = 40.0;
 pub const ROPE_W: f32 = 52.0;
 const ROPE_X: f32 = 726.0;
 const ROPE_Y: f32 = 306.0;
@@ -114,6 +130,7 @@ pub fn upload(ctx: &mut Context<crate::input::JourneyAction>, rod: f32) -> usize
     wheel(&mut c, WHEEL, WHEEL_R, 48.0, 8.0);
     wheel(&mut c, PINION, 68.0, 22.0, 5.0);
     bar(&mut c);
+    links(&mut c);
     for cuts in 0..STRANDS {
         hemp(&mut c, cuts, rod);
     }
@@ -348,6 +365,37 @@ fn wheel(c: &mut Canvas, at: Rect, radius: f32, teeth: f32, spokes: f32) {
 }
 
 //? The rod between the wheel and the rope, and the boss over each of its ends.
+fn links(c: &mut Canvas) {
+    let half = LINK as i32 / 2;
+    for (k, at) in LINKS.into_iter().enumerate() {
+        let on = |dx: i32, y: i32| {
+            let v = (y - half).abs();
+            if !(0..LINK as i32).contains(&y) || dx.abs() > 11 {
+                false
+            } else if k == 0 {
+                //* Square-shouldered.
+                (dx.abs() > 5 || v > half - 7) && !(dx.abs() > 9 && v > half - 3)
+            } else {
+                dx.abs() < 4
+            }
+        };
+        for y in 0..LINK as i32 {
+            for dx in -11..=11 {
+                if !on(dx, y) {
+                    continue;
+                }
+                let l = match (on(dx - 1, y), on(dx + 1, y), on(dx, y - 1)) {
+                    (false, _, _) | (_, _, false) => 0.74,
+                    (_, false, _) => 0.16,
+                    _ => 0.46 - 0.012 * dx as f32 + 0.1 * (rand01(dx, y, 91) - 0.5),
+                };
+                let (x, y) = (at.x as i32 + 11 + dx, at.y as i32 + y);
+                c.set(x, y, ramp(&IRON, l, x, y), 1.0);
+            }
+        }
+    }
+}
+
 fn bar(c: &mut Canvas) {
     for y in 0..BAR.h as i32 {
         for x in 0..BAR.w as i32 {

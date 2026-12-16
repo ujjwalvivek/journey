@@ -410,6 +410,9 @@ pub struct Enemy {
     pub hang: Option<Hang>,
     //? The furnaces' Warden: his pit.
     pub wade: Option<Wade>,
+    //? Not met yet, or on its way in: ticks into its entrance, and which way she is (entrance.rs).
+    pub stage: Option<u16>,
+    pub stage_side: f32,
     //? What it has let loose this tick along the floor or the metal: from where, which way.
     pub loosed: Vec<(Kind, Vec2, f32)>,
     lost: u16,
@@ -481,6 +484,8 @@ impl Enemy {
             rung_for: u16::MAX,
             hang: None,
             wade: None,
+            stage: None,
+            stage_side: 1.0,
             loosed: Vec::new(),
             lost: 0,
             passes: 0,
@@ -580,6 +585,34 @@ impl Enemy {
         self.tick_rate = tick_rate;
         if self.state == EnemyState::Dead {
             self.death_flash_timer = self.death_flash_timer.saturating_sub(1);
+            return None;
+        }
+        if let Some(t) = self.stage {
+            self.struck_this_tick = false;
+            self.rang_this_tick = false;
+            self.threw = None;
+            self.loosed.clear();
+            self.take_place(t);
+            if let Some(f) = &mut self.founder {
+                f.rest(self.entity.position, self.entity.facing_right);
+            }
+            if let Some(h) = self.hang.as_mut().filter(|_| t > 0) {
+                h.dangle(dt, &[]);
+                self.entity.position = h.body();
+            } else if let Some(w) = &self.wade {
+                self.entity.position.y = w.surface - wader::CHEST;
+            } else if self.hang.is_none() {
+                let keeps = self.entity.velocity.x;
+                self.entity.velocity.x = 0.0;
+                entity::fixed_update_physics(
+                    &mut self.entity,
+                    platforms,
+                    dt,
+                    gravity,
+                    max_fall_speed,
+                );
+                self.entity.velocity.x = keeps;
+            }
             return None;
         }
         if self.founder.is_some() {

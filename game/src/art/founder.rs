@@ -115,6 +115,18 @@ fn pose(e: &Enemy, f: &Founder, time: f32) -> Pose {
             off: Vec2::new(0.12, -0.98),
             coat: 0.0,
         },
+        //* Pushing the wheel round: his weight goes into it.
+        EnemyState::Idle if f.grip.is_some() => {
+            let k = e.stage.and_then(|t| crate::entrance::heaves(t).1);
+            let k = k.unwrap_or(0.0);
+            Pose {
+                lean: 0.02 + 0.34 * k,
+                crouch: 1.5 * (1.0 - k) + 3.0 * k,
+                front: (0.30 + 0.35 * k, 0.2 + 0.5 * k),
+                back: (-0.34 - 0.20 * k, 0.1),
+                ..stand
+            }
+        }
         EnemyState::Idle if !f.awake => Pose {
             lean: 0.16,
             off: Vec2::new(0.92, -0.36),
@@ -199,7 +211,14 @@ fn bent(a: Vec2, b: Vec2, part: f32, out: f32) -> Vec2 {
 }
 
 //? Returns where the chain leaves his fist, on the canvas.
-fn rasterise(c: &mut Canvas, p: &Pose, pull: Vec2, rope: Option<f32>, kneels: bool) -> Vec2 {
+fn rasterise(
+    c: &mut Canvas,
+    p: &Pose,
+    pull: Vec2,
+    rope: Option<f32>,
+    grip: Option<Vec2>,
+    kneels: bool,
+) -> Vec2 {
     let hip = ORIGIN + Vec2::new(0.0, HIP + p.crouch);
     let neck = hip + rotate(Vec2::new(0.0, -BACK), p.lean);
     let fwd = rotate(Vec2::X, p.lean);
@@ -220,7 +239,10 @@ fn rasterise(c: &mut Canvas, p: &Pose, pull: Vec2, rope: Option<f32>, kneels: bo
             let d = Vec2::new(ORIGIN.x + x, ORIGIN.y - high) - far;
             far + d.clamp_length_max(ARM * 1.95)
         }
-        None => far + p.off.clamp_length_max(1.0) * ARM * 1.9,
+        None => match grip {
+            Some(at) => far + (at - far).clamp_length_max(ARM * 1.95),
+            None => far + p.off.clamp_length_max(1.0) * ARM * 1.9,
+        },
     };
     let elbow = bent(far, far_hand, ARM, 1.0);
     line(c, far, elbow, 6.4, COAT_HI);
@@ -479,6 +501,27 @@ fn rasterise(c: &mut Canvas, p: &Pose, pull: Vec2, rope: Option<f32>, kneels: bo
     hand
 }
 
+//? The iron bar he turns the wheel with: its middle, and which way it lies.
+pub fn draw_bar(ctx: &mut Context<JourneyAction>, mid: Vec2, angle: f32) {
+    const HALF: f32 = 21.0;
+    let n = Vec2::new(angle.cos(), angle.sin());
+    for (grow, col) in [(1.0, OUTLINE), (0.0, rgb(138, 122, 108))] {
+        let mut d = -HALF;
+        while d <= HALF {
+            let p = (mid + n * d).round() - Vec2::ONE - Vec2::splat(grow);
+            let size = Vec2::splat(2.0 + grow * 2.0);
+            //* Bright at the end that has been in the teeth.
+            let col = if grow == 0.0 && d > HALF - 7.0 {
+                rgb(206, 186, 156)
+            } else {
+                col
+            };
+            ctx.draw_rect_layer(RenderLayer::World, p, size, linear(col, 1.0));
+            d += 1.0;
+        }
+    }
+}
+
 //? The bell on his chain, hanging off it mouth outward.
 fn draw_weapon(
     ctx: &mut Context<JourneyAction>,
@@ -579,7 +622,10 @@ pub fn draw(ctx: &mut Context<JourneyAction>, e: &Enemy, f: &Founder, time: f32)
         (Stage::Bell, _) if f.along.abs() < 24.0 => Some(-f.along * side / K - 2.0),
         _ => None,
     };
-    let hand = rasterise(&mut c, &p, pull, rope, e.is_kneeling());
+    let grip = f
+        .grip
+        .map(|g| (g - feet) * Vec2::new(side, 1.0) / K + ORIGIN);
+    let hand = rasterise(&mut c, &p, pull, rope, grip, e.is_kneeling());
     outline(&mut c);
 
     let left = match e.state {

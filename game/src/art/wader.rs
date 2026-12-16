@@ -362,7 +362,11 @@ pub fn draw(ctx: &mut Context<JourneyAction>, e: &Enemy, w: &Wade, time: f32, wo
     }
     let (c, marks) = picture(e, w, time);
     let right = e.entity.facing_right;
-    let at = Vec2::new(e.entity.position.x.round(), w.surface.round());
+    let sunk = w.sunk.round();
+    if sunk > 100.0 {
+        return;
+    }
+    let at = Vec2::new(e.entity.position.x.round(), w.surface.round() + sunk);
     let heat = match e.state {
         EnemyState::MeleeWindup { timer } | EnemyState::Aim { timer } => {
             0.35 + 0.65 * (1.0 - f32::from(timer) / f32::from(e.windup_total.max(1)))
@@ -380,7 +384,8 @@ pub fn draw(ctx: &mut Context<JourneyAction>, e: &Enemy, w: &Wade, time: f32, wo
         let x = q.x - WAIST.x;
         at + Vec2::new(if right { x } else { -x }, q.y - WAIST.y)
     };
-    let foot = (WAIST.y + (w.still - w.surface).max(0.0) + UNDER).min(H as f32) as i32;
+    let foot =
+        (WAIST.y + (w.still - w.surface).max(0.0) + UNDER - sunk).clamp(0.0, H as f32) as i32;
     for y in 0..foot {
         let mut x = 0;
         while x < W as i32 {
@@ -425,9 +430,16 @@ pub fn draw(ctx: &mut Context<JourneyAction>, e: &Enemy, w: &Wade, time: f32, wo
         ctx,
         to_world(marks.grate),
         44.0,
-        [1.0, 0.5, 0.16, fire * (1.0 - 0.7 * w.bow)],
+        [
+            1.0,
+            0.5,
+            0.16,
+            fire * (1.0 - 0.7 * w.bow) * (1.0 - sunk / 45.0).max(0.0),
+        ],
     );
-    world.glow(ctx, at, 60.0, [1.0, 0.42, 0.12, 0.4]);
+    //* Where he comes through, the metal is brighter before he shows.
+    let through = Vec2::new(at.x, w.surface.round());
+    world.glow(ctx, through, 60.0, [1.0, 0.42, 0.12, 0.4]);
     if marks.held > 0.05 && matches!(e.state, EnemyState::Aim { .. }) {
         let hand = to_world(marks.hand);
         lump(ctx, RenderLayer::World, hand, 11.0 * marks.held, time);

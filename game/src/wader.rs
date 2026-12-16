@@ -45,6 +45,8 @@ pub struct Wade {
     //* the one from behind his back, 0 to 1.
     pub since: u16,
     pub behind: f32,
+    //? How far under the metal he still is, as he comes in.
+    pub sunk: f32,
 }
 
 impl Wade {
@@ -61,6 +63,7 @@ impl Wade {
             waves: 0,
             since: u16::MAX,
             behind: 0.0,
+            sunk: 0.0,
         }
     }
 

@@ -14,7 +14,7 @@ Accepted 2026-12-15; first pass built (steps/06-ui.md). Everything the player se
 
 | Screen | What it is |
 | ------ | ---------- |
-| Title | A scene painted only for the title, not the live level. The great bell's rim at night, close up: the furnace below lights the lip and fades up the bronze, the moon catches a thin rim on the left, the top sits in shadow. STRIKE A NOTE is cast into the waist in the game's own letters, large, cut to a ridge, lit by the furnace from below and still hot along the middle (art/logo.rs). Three of them play, in the same metal: the Ts are tuning forks, the A a bell, the O a whole note. Every seven seconds the bell is struck: its clapper swings, the heat runs out through the word and the string under the name shakes. A first version with coloured, outlined letters was "cartoonish and not to the style of our setting"; a second, small and flat, "too plain and basic"; a third, in serifs, "too angular as compared to rest of the fonts"; the menu is cast round the sound bow and the bell turns to the chosen word (up/down or left/right; with the mouse, click a word to turn to it, click again to choose). Embers rise from below. The earlier look down the shaft is kept behind JOURNEY_TITLE_STYLE=well. Start: the scene fades into play. Settings, floors and the Workshop still use the plate boards over the scene. |
+| Title | A scene painted only for the title, not the live level. The great bell's rim at night, close up: the furnace below lights the lip and fades up the bronze, the moon catches a thin rim on the left, the top sits in shadow. STRIKE A NOTE is cast into the waist in the game's own letters, large, cut to a ridge, lit by the furnace from below and still hot along the middle (art/logo.rs). Three of them play, in the same metal: the Ts are tuning forks, the A a bell, the O a whole note. The clapper swings to the title's tune, and every eight seconds it strikes the bell: the heat runs out through the word and the string under the name shakes. A first version with coloured, outlined letters was "cartoonish and not to the style of our setting"; a second, small and flat, "too plain and basic"; a third, in serifs, "too angular as compared to rest of the fonts"; the menu is cast round the sound bow and the bell turns to the chosen word (up/down or left/right; with the mouse, click a word to turn to it, click again to choose). Embers rise from below. The earlier look down the shaft is kept behind JOURNEY_TITLE_STYLE=well. Start: the scene fades into play. Settings, floors and the Workshop still use the plate boards over the scene. |
 | Splash | Two short screens before the title (below). |
 | Play | No health bar (one hit kills), no beat bar. Bottom left, an icon for each move that recharges (the dash, the grapple), shown once she has it: dark while it comes back, filling from the bottom, with a pip for each throw of the hook. Bottom right, small, the blows she has answered and her deaths on this descent; COUNTER in the settings turns it off. A small ring on the anchor you would grapple to. A visual beat cue only if turned on in settings. |
 | Floor title | Entering a floor, its name appears stamped in bronze for a few seconds, then fades. |
@@ -69,14 +69,10 @@ A small lore book, about 28 pages of two or three lines, each with a drawing. Th
 - It never says how to beat anything, and never hints that sparing matters. It does not count the spared or the killed.
 - Vivek reads every line before it goes in.
 
-## Splash screens (agreed 2026-12-16, MVP2, not built)
+## Splash screens
 
-Two short ones before the title: a game by Ujjwal Vivek, then the Journey engine. About two seconds each, any button skips them, and the game loads behind them. Drawn like everything else. They replace the old splash left over from the tech demo.
+Built ([steps/21](steps/21-title-tune.md)). Two before the title, three seconds each; any button skips both. THE FOUNDRY HAS GONE DEAF, then WOULD YOU DARE TO, and the title finishes the question: STRIKE A NOTE. The words are pressed into black foundry sand and the metal is poured, running from letter to letter and setting. MADE WITH JOURNEY ENGINE is a small footer on both. No name of the maker, by Vivek's choice.
 
-## The title's tune (agreed 2026-12-16, MVP2, not built)
+## The title's tune
 
-A somber tune in time with the pendulum, the clapper in the title's A. One slow note for each swing of it, over the drone.
-
-- The clapper swings about once a second and the bell is struck every seven. Made exact: one swing a second, 60 to the minute, struck every eight, so the tune and the swing never drift apart.
-- It is the bell tower's melody, slowed down. The same one is heard in floor 1 and comes back in the pit, so the title is where it starts.
-- The swing follows the music's clock, not the other way round.
+Built ([steps/21](steps/21-title-tune.md)). The bell tower's melody at a second to the beat, on low strings, over a quiet low note at each end of the clapper's swing, over the drone. The bell is struck every eighth swing. The same melody is heard in floor 1 and comes back in the pit, so the title is where it starts. The tune keeps the time and the clapper follows it.

@@ -1,6 +1,6 @@
 # Progression: tuning her kit
 
-Agreed 2026-12-16 (ADR D-014), not built. Vivek's idea: the moves become a skill tree, and the player buys them in the order the game needs without ever feeling held back.
+Agreed 2026-12-16 (ADR D-014). Tuning the four needed moves is built (steps/19-tuning.md); the optional skills and the hidden bells are not. Vivek's idea: the moves become a skill tree, and the player buys them in the order the game needs without ever feeling held back.
 
 ## What has to hold
 
@@ -14,8 +14,8 @@ Agreed 2026-12-16 (ADR D-014), not built. Vivek's idea: the moves become a skill
 
 The only gate is the price. Nothing is marked locked, and the whole tree can be seen from the start.
 
-- **The four needed moves cost 1 point each.** The point lies exactly where the move is handed out today, right before it is needed, and picking it up opens the tree there and then.
-- **Everything else costs 3.**
+- **Everything costs 3.**
+- **The four needed moves each have a point of their own,** and once she has picked it up that move costs 1. It lies exactly where the move used to be handed out, right before it is needed, and once it is picked up she can tune on the spot. A needed move costing 1 from the start would have let her buy the dash on floor 1 in place of the hook; this way the first two purchases really are certain. She can still buy one early for 3, and gets the difference back when she finds its point.
 - **Other points:** one for each of the five Wardens, killed or spared alike, and one hidden bell on each of floors 2 to 5. The founder gives none; there is nothing after him.
 
 | Where | Most points she can hold | What she can buy |
@@ -31,13 +31,13 @@ So the first two purchases are certain. From floor 3 on she can spend the swing'
 
 Any shrine lets her undo what she has tuned and spend it again, free, as often as she likes. Dying brings her back to a shrine, so a wrong choice costs a walk and some thought, never a save. The game does not explain this when it happens.
 
-To check when it is built: after each needed move, every place she can reach without it has to lead to a shrine or a death. A place with neither would trap her.
+Every place on every floor has to lead to a shrine or a death with nothing but running, jumping and jumping off walls, since any move can be undone. A test plays this out from every spot on the maps (tuning.rs, nowhere_to_be_stuck) and fails if a map change makes a trap. There is none now.
 
 ## The tree is a bell
 
 A bell sounds five notes at once, and a tuner brings each to pitch: the hum, the prime, the tierce, the quint and the nominal. The screen is a bell in section with five rings round it; a tuned ring lights. What she cannot afford yet is drawn cold, with its price.
 
-| Ring | What it tunes | Needed (1 point) |
+| Ring | What it tunes | Needed |
 | ---- | ------------- | ---------------- |
 | Tierce | The hook | The hook (floor 1), the swing (floor 3) |
 | Quint | The body | The dash (floor 2) |

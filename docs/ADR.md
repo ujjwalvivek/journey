@@ -135,7 +135,7 @@ Characters: drawn by code from a few pixels and shapes, animated by the simulati
 
 ## D-014: The skill tree is gated by price
 
-**Decision.** The four moves the floors need cost 1 point, and that point lies where each move is needed. Everything else costs 3. Wardens and a few hidden bells give the rest. Nothing is marked locked. Tuning can be undone free at any shrine. All three hook throws are there from the start.
+**Decision.** Everything costs 3 points. Each of the four moves the floors need has a point of its own lying where it is needed, and costs 1 once that is picked up. Wardens and a few hidden bells give the rest. Nothing is marked locked. Tuning can be undone free at any shrine. All three hook throws are there from the start.
 
 **Why.** At first the needed move is the only thing she can afford, so players buy in the right order and feel they chose. Later they can choose badly, and free undo makes that a puzzle and not a ruined save. No floor has to be rebuilt.
 

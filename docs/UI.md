@@ -18,7 +18,8 @@ Accepted 2026-12-15; first pass built (steps/06-ui.md). Everything the player se
 | Splash | Two short screens before the title (below). |
 | Play | No health bar (one hit kills), no beat bar. Bottom left, an icon for each move that recharges (the dash, the grapple), shown once she has it: dark while it comes back, filling from the bottom, with a pip for each throw of the hook. Bottom right, small, the blows she has answered and her deaths on this descent; COUNTER in the settings turns it off. A small ring on the anchor you would grapple to. A visual beat cue only if turned on in settings. |
 | Floor title | Entering a floor, its name appears stamped in bronze for a few seconds, then fades. |
-| Move unlock | The move's name stamped once, plus the button glyph. No tutorial popups after that. |
+| Skill point | A fork beside her moves with how many she has, a +1 when one comes, and SKILL POINT with the button to hold, until she has looked. |
+| Move tuned | The move's name stamped once, plus the button glyph. No tutorial popups after that. |
 | Death | No screen. The tuner's rod cracks a note, a short white flash, back at the last bell. |
 | Pause | A small slab of the same bronze casting as the full screen comes down into view on its chains, runs a little too far and settles, over a dimmed world. On its left a bell turns slowly, on its right the plates: Resume, Settings, Return to title screen, Return to desktop. |
 | Settings | The last page of the full screen (below), from the title and from the pause plates too. Built: volume, music, effects, fullscreen, screen shake, beat cue, counter. Not built: scale, vsync, remapping keys and pad. |
@@ -44,7 +45,7 @@ The stick, the d-pad and the keys all move and change values; the stick repeats 
 
 ## The full-screen game UI (agreed 2026-12-16, MVP2; the screen and the settings are built, steps/18-pages.md)
 
-- **One screen, four pages:** the tree (PROGRESSION.md), the book (below), the floors and the settings. Opened with one button in play: Tab, or the pad's View button. Pages turn with the shoulder buttons or Q and E. The world is hidden behind it and the fight stands still.
+- **One screen, four pages:** the tree (PROGRESSION.md), the book (below), the floors and the settings. Opened with one button in play: Tab, or the pad's View button; held down, straight on the tree. Pages turn with the shoulder buttons or Q and E. The world is hidden behind it and the fight stands still.
 - **Tuning happens at a shrine,** or where a needed move's point is picked up. Anywhere else the tree can only be looked at.
 - **Pause stays small.** Resume, settings and quit keep the plates on chains. The full screen is for looking things up, not for stopping.
 - **Same making as the rest:** cast bronze, stamped letters, drawn in code, square corners.

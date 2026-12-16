@@ -64,23 +64,28 @@ Vivek: every boss gets a cinematic intro scene. All five Wardens and the founder
 - Each shows what is his and nothing about how to beat him: the tower's lifts his bell off its hook; the hall's walks in from the far end; the shafts' comes down out of the dark on his chain; the furnaces' rises out of the metal under an empty surface; the Listener plays along a row of forks and turns her way when it hums by itself, before she has made a sound; the founder is winding the great bell up, levering the machine's wheel round until it runs by itself and the bell tolls; he has his back to her and does not turn, because he cannot hear her.
 - Her face is not shown in them either.
 
-## Small animals (agreed 2026-12-16, MVP2, not built)
+## Small animals
 
-Vivek: small, unintrusive animals and flies around. They make the foundry a place somebody else lives in too.
+Built ([steps/22](steps/22-animals.md)). Vivek: small, unintrusive animals around. They make the foundry a place somebody else lives in too.
 
 - They never hurt, block, carry or distract, and nothing is gained from them. They cannot be killed.
-- They answer to what happens: they start up when she lands near them, when a bell rings or a hammer falls, and settle again somewhere else.
-- They keep to the ground, the beams and the lamps, away from where fights are read. None of them is blue, and none glows like a tell or a drop of metal.
-- Drawn in code like the rest, a few pixels each, a few to a floor.
+- They answer to where she is and to what rings or falls, and go back to what they were at.
+- They are dull and small, a third of her height at most, away from where workers stand guard. None of them is blue, and none glows like a tell or a drop of metal.
+- Boss rooms have none, but for the pit's moth and the Listener's rats.
 
-| Floor | First idea |
-| ----- | ---------- |
-| 1. Bell tower | Pigeons on the beams and the sills |
-| 2. Tuning hall | Moths round the lamps, a mouse in the shavings |
-| 3. Chain shafts | Bats hanging under the rock, off down the shaft all at once |
-| 4. Furnaces | A cat asleep where it is warm; flies over the slag |
-| 5. Casting floor | Rats along the wall, in and out of the old moulds |
-| 6. The pit | One moth round a gallery lamp |
+| Floor | Animal | Left alone | She comes near | Something rings or falls |
+| ----- | ------ | ---------- | -------------- | ------------------------ |
+| 1. Bell tower | Pigeons, in threes and fives | Walk, peck | Go up together and land on another beam | The same; a great bell falling clears the whole tower |
+| 2. Tuning hall | A mouse by its heap of shavings | Sits, washes, runs a little way | Into the heap | Stops dead, then runs |
+| 2. Tuning hall | Moths round a lamp on a post | Circle it | Nothing | Shaken off, and drift back |
+| 3. Chain shafts | Bats in a row under the stone | One stretches a wing | Nothing until she is right under them, then down and away | Down and away |
+| 4. Furnaces | A cat, soot-coloured, on the ledge where the tower's dented bell is melted | Asleep | Opens one eye, and sleeps on | Nothing |
+| 5. Casting floor | Rats and shards of broken moulds | About the place, in and out from under the shards | Run ahead of her and under one | Under the shards |
+| 6. The pit | One moth round a lamp | Circles it | Nothing | Leaves when the fight starts |
+
+The rats bolt from her but sit at the Listener's feet. The cat turns up once more in the tower during the credits, whoever was spared. Nothing explains either.
+
+Flies over the slag were dropped: dark specks over metal that kills are noise where the player has to read it.
 
 Each kind gets a page in the book.
 

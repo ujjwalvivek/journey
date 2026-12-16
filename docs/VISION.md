@@ -77,7 +77,7 @@ No more floors and no more enemies. The game can be played from start to credits
 | 17 | An entrance scene for every boss, all six ([LEVELS](LEVELS.md)). First pass done: [steps/17](steps/17-entrances.md) | Each plays once, can be skipped, and gives nothing away |
 | 18 | The full-screen game UI ([UI](UI.md)) and the skill tree in it ([PROGRESSION](PROGRESSION.md)). The screen is built ([steps/18](steps/18-pages.md)) and the four needed moves are tuned on it ([steps/19](steps/19-tuning.md)), with three more she does not need ([steps/20](steps/20-skills.md)) | A new descent buys its moves in the order the floors need, and a wrong choice can always be mended |
 | 19 | The title's tune on the A's pendulum, and the two splash screens ([UI](UI.md)). Done: [steps/21](steps/21-title-tune.md) | From launch to title it looks and sounds like one thing |
-| 20 | The small animals ([LEVELS](LEVELS.md)), then the Listener's book ([LORE](LORE.md), [UI](UI.md)). Order set by Vivek on 2026-12-16 | Every page opens in one full descent |
+| 20 | The small animals ([LEVELS](LEVELS.md)), done: [steps/22](steps/22-animals.md), then the Listener's book ([LORE](LORE.md), [UI](UI.md)). Order set by Vivek on 2026-12-16 | Every page opens in one full descent |
 | 21 | Put off from step 15, and again on 2026-12-16 (it does not hold up step 22): the founder fought to the end by hand, and the whole game checked in a browser | Vivek has beaten him, and the web build plays every floor |
 | 22 | A teaser, about 45 seconds, last of all: the bots play, winning and dying, in the game's own look and score, with a few lines of text and no voice. It never shows the founder's fight or face, the bell falling, the ending, or that anyone can be spared | Vivek would post it |
 

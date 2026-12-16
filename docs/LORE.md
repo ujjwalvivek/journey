@@ -38,7 +38,7 @@ Nothing says so. What the player can see: wraps that were never worn, forks in a
 
 This is the one exception to everyone below being deaf.
 
-### The Listener's book (agreed 2026-12-16, not written)
+### The Listener's book (written, approved by Vivek 2026-12-17: [BOOK.md](BOOK.md))
 
 The book in the menu is theirs: notes from a tuner going down through the foundry for the first time, years before her, hearing what nobody else there could. Two or three lines to a page (UI.md has the list).
 

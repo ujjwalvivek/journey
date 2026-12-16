@@ -54,14 +54,14 @@ The stick, the d-pad and the keys all move and change values; the stick repeats 
 
 ### The book
 
-A small lore book, about 28 pages of two or three lines, each with a drawing. The Listener wrote it on the way down, years before (LORE.md).
+Built ([steps/24](steps/24-book.md)). A small lore book, 29 pages of two or three lines, each with a drawing. The Listener wrote it on the way down, years before (LORE.md). The words are in [BOOK.md](BOOK.md).
 
 | Part | Pages |
 | ---- | ----- |
 | Places | The six floors |
 | Workers | Ringer, Caster, Bearer, Rigger, Stoker, Moulder |
 | Bosses | The five Wardens, the Listener among them, and the founder |
-| Creatures | The small animals (LEVELS.md), about five |
+| Creatures | The six small animals (LEVELS.md) |
 | Things | The drop hammers, the ladles, the shrines, the great bell |
 | Her | The tuner |
 

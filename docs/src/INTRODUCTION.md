@@ -22,9 +22,9 @@ A custom 2D game engine built with Rust and wGPU, designed for tight, expressive
 
 ```toml
 [dependencies]
-journey-engine = "1.2.0"
-journey-sound = "1.0.0"
-journey-sequencer = "1.0.0"
+journey-engine = "1.5"
+journey-sound = "1.5"
+journey-sequencer = "1.5"
 ```
 
 ```rust

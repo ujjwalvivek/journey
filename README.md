@@ -1,118 +1,184 @@
-# Journey Engine, with a Fast Momentum Metroidvania Tech Demo
+# Journey Engine
 
 [![npm](https://echopoint.ujjwalvivek.com/svg/badges/npm?package=journey-engine&leftText=npm&logo=npm&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://www.npmjs.com/package/@ujjwalvivek/journey-engine) [![journey-engine](https://echopoint.ujjwalvivek.com/svg/badges/cargo?crate=journey-engine&leftText=journey-engine&logo=rust&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://crates.io/crates/journey-engine) [![journey-sound](https://echopoint.ujjwalvivek.com/svg/badges/cargo?crate=journey-sound&leftText=journey-sound&logo=rust&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://crates.io/crates/journey-sound) [![journey-sequencer](https://echopoint.ujjwalvivek.com/svg/badges/cargo?crate=journey-sequencer&leftText=journey-sequencer&logo=rust&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://crates.io/crates/journey-sequencer) [![release](https://echopoint.ujjwalvivek.com/svg/badges/release?repo=journey&logo=github&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://github.com/ujjwalvivek/journey/releases) [![docs](https://echopoint.ujjwalvivek.com/svg/badges/docs?logo=docs&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://docs.journey.ujjwalvivek.com) [![license](https://echopoint.ujjwalvivek.com/svg/badges/custom?leftText=license&rightText=MIT&logo=github&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](LICENSE)
 
-[![Yayy](./docs/assets/latest.gif)](https://ujjwalvivek.com/blog/)
+A 2D game engine written from scratch in Rust on wgpu. One codebase runs natively on Windows, Linux and macOS, and in the browser as WebAssembly. It is made for precise, fast action games: a fixed 60 Hz simulation, a small pixel-perfect picture scaled up whole, and sound that can be worked out note by note while the game runs.
 
-## Architectural Summary
+[**Play it in the browser**](https://journey.ujjwalvivek.com) · [Documentation](https://docs.journey.ujjwalvivek.com) · [Releases](https://github.com/ujjwalvivek/journey/releases)
 
-| Category     | Details                                                    |
-| ------------ | ---------------------------------------------------------- |
-| Core stack   | Rust, WebAssembly, wgpu, TypeScript                        |
-| Libraries    | Kira, Glam, Pollster, eGUI, Winit, Gilrs                   |
-| Architecture | Data-oriented, trait-driven, fixed-step 2D engine          |
-| Targets      | Native, WebAssembly                                        |
-| Status       | Phase 5: MVP1 complete                                     |
-| Inspiration  | Nine Sols, Sekiro, Ghostrunner, Katana Zero, Hollow Knight |
+[![Strike A Note, the game built on the engine](docs/assets/teaser.gif)](media/teaser/teaser.mp4)
 
-## A different take on Souls-like Metroidvania
+*Strike A Note, the game the engine is built for and tested by. The picture links to the whole teaser, 75 seconds, with sound.*
 
-A custom high-performance 2D game engine written in Rust + WGPU. Features AABB physics, focuses on precision platforming (_Hollow Knight_) and parry-based combat (_Sekiro_/_Nine Sols_) with a touch of a fast momentum based platformer (_Ghostrunner_). For a Metroidvania running at 60FPS (`Important Metric`) in a web browser, I want tight, deterministic, arcade physics, not realistic simulations. This project also serves as a "Living Proof of Work" for a **TPM** role.
+## What it does
 
-It's all in the details. It’s not just about `Can I jump?` but `How does it feel to jump?` The secret sauce is in the mechanics that make the player feel powerful and responsive. Like coyote time, jump buffering, variable jump height, and a parry mechanic that rewards precise timing. The goal is to create a tech demo of the engine's capabilities by building a tight, fun, and responsive player controller that embodies the essence of a Fast Momentum Metroidvania gameplay.
+| | |
+| --- | --- |
+| **Timing** | Fixed 60 Hz ticks with interpolation for drawing, so the game plays the same at any frame rate. Freezes for hits are counted in ticks, not frames. |
+| **Rendering** | Instanced sprites and rectangles in layers, normal and additive. A fixed internal resolution (640 x 360 unless you say otherwise), letterboxed and scaled with hard pixels. Camera zoom and shake. Skies and fog. |
+| **Textures** | From PNGs, or from raw pixels made or changed at any time, which is how a game can draw all its art in code. |
+| **Physics** | Boxes with swept collision, collision layers and a spatial grid. No rigid bodies: it is for platformers that have to feel exact. |
+| **Input** | Your own actions, bound to keys, mouse buttons and gamepads. Virtual input, so scripts and bots can play. |
+| **Audio** | Music, ambience, effects and interface on their own tracks, through Kira. Two crates of our own for making the sound itself (below). |
+| **Tools** | egui for debug panels. Any frame saved as a PNG, or every frame of a run recorded exactly, one tick to a frame. |
+| **Web** | The same game as WebAssembly. Without egui, audio and image the build is less than half the size. |
 
-## Getting Started
+## The crates
 
-1. Clone the repo with `git clone https://github.com/ujjwalvivek/journey.git`.
-2. Install Rust, Go, Node.js, and wasm-pack (plus `gh` and `cargo-edit` for releases).
-3. Run `make run` (or `cargo run --release -p journey-game`).
-4. Enjoy!
+| Crate | Folder | What it is |
+| --- | --- | --- |
+| [`journey-engine`](https://crates.io/crates/journey-engine) | `engine/` | The engine. Knows nothing about any game. |
+| [`journey-sound`](https://crates.io/crates/journey-sound) | `resonance/` | Sound synthesis: a `no_std` core with no dependencies and no allocation, and modelled bells, bars, drums, strings and halls on top of it. |
+| [`journey-sequencer`](https://crates.io/crates/journey-sequencer) | `cadence/` | When notes fall: a sample-accurate clock, Euclidean rhythms, Markov chains. The same seed gives the same music everywhere. |
+| `journey-game` | `game/` | Strike A Note. Not published as a crate. |
 
-Works on Linux and Windows. On Linux the Makefile needs only `sh`; on Windows run the cargo and `go -C tools/...` commands directly.
-
-## Folder Architecture
-
-The pipeline needs to be `Cross-Platform First`.
-
-- The **"Renderer"** uses `wgpu` (which targets `Vulkan/Metal/DX12` on Desktop, and `WebGL/WebGPU` on Browser).
-- The **"Input"** uses `winit` (which captures `Windows events` on Desktop, and `JS events` on Browser).
-
-```bash
-Journey/
-├── Cargo.toml          //* Workspace definition
-├── engine/             //* The reusable library (journey-engine on crates.io)
-│   ├── src/lib.rs      //* Public API surface, GameApp trait, re-exports
-│   └── Cargo.toml      //* Dependencies: wgpu, winit, kira, egui, glam, bytemuck
-├── resonance/          //* The custom no_std DSP primitive (journey-sound)
-├── cadence/            //* The procedural audio sequencer (journey-sequencer)
-├── game/               //* The executable (Content)
-│    ├── pkg/           //* WASM Artifacts (Generated here)
-│    ├── src/main.rs    //* Native entry point
-│    ├── src/lib.rs     //* JourneyGame: GameApp implementation
-│    ├── src/input.rs   //* JourneyAction enum and key/gamepad bindings
-│    └── Cargo.toml     //* Dependencies: journey-engine (aliased as engine)
-└── web/                //* Vite Project for WASM distribution
-    ├── src/            //* JavaScript Glue Code
-    ├── package.json    //* NPM Dependencies
-    └── vite.config.ts  //* WASM Configuration
-
+```mermaid
+flowchart TD
+    game["<b>game</b><br/>Strike A Note"] --> engine["<b>engine</b><br/>journey-engine"]
+    game --> resonance["<b>resonance</b><br/>journey-sound"]
+    game --> cadence["<b>cadence</b><br/>journey-sequencer"]
+    web["<b>web</b><br/>the page it runs in"] -- "loads, as WebAssembly" --> game
+    engine --> wgpu["wgpu<br/>Vulkan, Metal, DX12, WebGL"]
+    engine --> winit["winit, gilrs<br/>window, keys, gamepads"]
+    engine --> kira["kira<br/>audio output"]
+    engine --> egui["egui<br/>debug panels"]
 ```
 
-This forces a clean API from `engine` to `game`. It also allows the engine to be published as an independent crate (`journey-engine`) for reuse, testing, and documentation, and prevents spaghetti coupling. All crates are to be `WASM-compatible`. `Pollster` for async main, and `Kira` for audio. More have been mentioned in the badges above.
+## Make something with it
 
-### Native: Build and Run
+```toml
+[dependencies]
+journey-engine = "1.5"
+```
 
-1. Make Rust changes in `engine/` or `game/`
-2. Run `make run-debug` for fast iteration, or `make run` for a release build.
+A game is a struct that implements `GameApp`. This is a whole one, a square you can move with A and D:
 
-### Web: Build and Run
+```rust
+use engine::{Context, FixedTime, GameAction, GameApp, Key, Vec2};
 
-**Full rebuild (Rust + TS changes):**
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Left,
+    Right,
+}
 
-1. Make changes in `engine/` or `web/src/`
-2. Run `npm run dev` in `web/`
-3. Vite will rebuild WASM + serve at localhost:5173
+impl GameAction for Action {
+    fn count() -> usize {
+        2
+    }
+    fn index(&self) -> usize {
+        *self as usize
+    }
+    fn from_index(i: usize) -> Option<Self> {
+        [Self::Left, Self::Right].get(i).copied()
+    }
+}
 
-**Quick iteration (TS/HTML only):**
+struct Square {
+    at: Vec2,
+}
 
-1. Make changes in `web/src/` (no Rust changes)
-2. Run `npm run dev:quick` in `web/`
-3. Vite hot-reloads instantly
+impl GameApp for Square {
+    type Action = Action;
 
-### Tips
+    fn init(ctx: &mut Context<Action>) -> Self {
+        let keys = ctx.input.input_map_mut();
+        keys.bind_key(Key::A, Action::Left);
+        keys.bind_key(Key::D, Action::Right);
+        Self { at: Vec2::new(320.0, 180.0) }
+    }
 
-- The engine logs the GPU backend it picked at startup (`RUST_LOG=engine=info`). It prefers Vulkan/Metal/DX12 and falls back to GL; set `WGPU_BACKEND=gl` or `vulkan` to force one.
-- Releases: `make release` (TUI), `make release-dry` to see the plan. See [tools/README.md](tools/README.md).
+    // Sixty times a second, whatever the screen does.
+    fn fixed_update(&mut self, ctx: &mut Context<Action>, time: &FixedTime) {
+        let held = |a| f32::from(u8::from(ctx.input.is_action_pressed(a)));
+        self.at.x += (held(Action::Right) - held(Action::Left)) * 120.0 * time.fixed_dt;
+    }
 
-> Use `make run` for performance testing since debug builds can be very slow.
+    fn update(&mut self, _ctx: &mut Context<Action>) {}
 
-## Success Criteria (MVP)
+    fn render(&mut self, ctx: &mut Context<Action>) {
+        ctx.draw_rect(self.at, Vec2::splat(16.0), [0.62, 0.80, 1.0, 1.0]);
+    }
+}
 
-- **Performance:** 60 FPS stable on both Desktop and Chrome/Firefox/Safari.
-- **Size:** WASM binary under 5MB (gzip). Keep it lean. Hopeful.
-- **Gameplay:** Fast Momentum Metroidvania feel.
-- **Code Quality:** No `unwrap()` in the main loop and clean separation between Engine and Game.
+fn main() {
+    engine::run::<Square>();
+}
+```
 
-## The Roadmap
+A web scene that needs no panels, sound or PNGs can leave them out with `default-features = false`. The rest is in the [Engine API guide](docs/src/ENGINE_API.md).
 
-### v1.0.0 Released (Check the [Release Notes](RELEASE_NOTES.md) for details)
+## Build this repo
 
-### Interim
+You need [Rust](https://rustup.rs). For the web version also Node.js and [wasm-pack](https://rustwasm.github.io/wasm-pack/); for the release tools, Go and `gh`. On Linux the build needs the ALSA and udev headers (`libasound2-dev libudev-dev` on Debian and Ubuntu).
 
-- [ ] Plan for future features and create a roadmap for MVP2.
+```bash
+git clone --filter=blob:none https://github.com/ujjwalvivek/journey.git
+cd journey
+cargo run --release -p journey-game
+```
 
-## Media and Resources
+The repo holds about 500 MB of film footage. `--filter=blob:none` leaves out its older versions; add `--sparse` and then `git sparse-checkout set --no-cone '/*' '!/media/'` to leave it out altogether.
 
-![Crate Architecture](docs/assets/architecture.png)
-![Render Pipeline](docs/assets/renderpipeline.png)
+| To | Run |
+| --- | --- |
+| Play it, or with debug checks | `make run`, `make run-debug` |
+| Run every test | `cargo test --workspace` |
+| Serve the web version at localhost:5173 | `npm install` once, then `npm run dev`, in `web/` |
+| The same without building the Rust again | `npm run dev:quick` in `web/` |
+| See what a release would do | `make release-dry` |
 
-## Docs
+- Use a release build to judge how fast it is; debug builds are much slower.
+- The engine prefers Vulkan, Metal or DX12 and falls back to OpenGL. `RUST_LOG=engine=info` says which it took, `WGPU_BACKEND=gl` or `vulkan` picks one.
 
-- [Rust + WASM Book](https://rustwasm.github.io/docs/book/)
-- [The Rust Book](https://doc.rust-lang.org/)
-- [wgpu Docs](https://docs.rs/wgpu/latest/wgpu/)
-- [Game Programming Patterns](http://gameprogrammingpatterns.com/)
-- [Engine API Guide](https://github.com/ujjwalvivek/journey/blob/main/docs/src/ENGINE_API.md)
-- [Technical Documentation](https://github.com/ujjwalvivek/journey/blob/main/docs/src/TECHNICAL_DOCUMENTATION.md)
-- [Procedural Audio Documentation](https://github.com/ujjwalvivek/journey/blob/main/docs/src/AUDIO.md)
-- [Post-Mortem Blog Post](https://ujjwalvivek.com/blog/)
+### Where things are
+
+```text
+engine/      the engine
+resonance/   sound synthesis
+cadence/     sequencing
+game/        Strike A Note
+web/         the page the web version runs in
+packaging/   icons, and what makes a Linux, macOS or Windows download
+media/       the teaser: the film, its stills, its music and every take
+tools/       releases, levels, bots that play, recording and cutting films
+docs/        engine documentation (src/) and the game's design, step by step
+```
+
+## Strike A Note
+
+A foundry has cast bells for its city for longer than anyone remembers, and everyone in it has gone deaf. Now it is melting every bell it ever made into one. You are the tuner from the top of the tower, and you go down.
+
+It is a hard action platformer about parrying. A parry rings an enemy's armour and leaves them open, and somebody who is open is also something to swing from. Six floors, six bosses, start to credits. All of its art is drawn in code and its score is played note by note as you fight; there are no sprite sheets.
+
+| | Keyboard and mouse | Gamepad |
+| --- | --- | --- |
+| Move | A, D or the arrows | D-pad or left stick |
+| Jump | Space | A |
+| Strike | Left mouse | X |
+| Parry | Right mouse | LB |
+| Dash | Shift | RT |
+| Hook, held to swing | Alt | RB |
+| The long note | E | Y |
+| Skills, book, floors, settings | Tab | View |
+
+Dash, hook and the long note come on the way down. Gamepads work in the downloaded version, not yet in the browser.
+
+**Download:** [the latest release](https://github.com/ujjwalvivek/journey/releases/latest). From the next release on there is a macOS app too, and an `install.sh` in the Linux archive that puts the game in your menu. The app is not signed by Apple, so macOS will ask you to allow it the first time, under Privacy & Security. Until then the browser has the newest version.
+
+The design is written down as it was made: [the plan](docs/VISION.md), [the decisions](docs/ADR.md), [the levels](docs/LEVELS.md), [the cast](docs/CAST.md) and [every step](docs/steps/).
+
+## Documentation
+
+- [Engine API](docs/src/ENGINE_API.md): every public part, with examples
+- [Technical documentation](docs/src/TECHNICAL_DOCUMENTATION.md): how it works inside
+- [Procedural audio](docs/src/AUDIO.md): Resonance and Cadence
+- [Release notes](RELEASE_NOTES.md)
+- [Tools](tools/README.md) and [the teaser's footage](media/README.md)
+- [Blog](https://ujjwalvivek.com/blog/)
+
+## Why
+
+To find out what it takes to make the whole thing, from the GPU to the last boss, and to show the work. It is also a living proof of work for a technical program manager. The games that shaped it are Sekiro, Nine Sols, Hollow Knight, Katana Zero and Ghostrunner.
+
+[MIT](LICENSE)

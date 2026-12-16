@@ -4,6 +4,7 @@ pub mod casting;
 pub mod font;
 pub mod founder;
 mod furnace;
+pub mod great_bell;
 mod hall;
 pub mod hammer;
 pub mod hangings;

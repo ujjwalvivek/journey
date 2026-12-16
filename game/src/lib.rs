@@ -329,6 +329,8 @@ pub struct JourneyGame {
     great_bells: Vec<hanging_bell::HangingBell>,
     //? The one over the founder's pit that she stands on, and whether she is on it or over it.
     great_swing: Option<great_swing::GreatSwing>,
+    //* The sheet it is painted on. After the floor's own art, or it would lie behind it.
+    great_art: Option<usize>,
     riding: bool,
     over_swing: bool,
     //* Ticks left in which she cannot land on it again, having just left it.
@@ -636,6 +638,7 @@ impl JourneyGame {
         let old_y = self.level.materials.as_ref().map_or(0.0, |m| m.world_y);
         let top = self.level.top + source.world_y - old_y;
         let art = self.take_art(floor, &source, ctx);
+        self.great_art = None;
         if let (Some(old), Some(f)) = (self.world_art.replace(art), self.level.floor) {
             self.stored_art.insert(f, old);
         }
@@ -1892,6 +1895,7 @@ impl GameApp for JourneyGame {
             title_art: art::title::TitleArt::new(ctx, art::title::TitleStyle::from_env()),
             great_bells,
             great_swing,
+            great_art: None,
             riding: false,
             over_swing: false,
             off_swing: 0,
@@ -3960,7 +3964,11 @@ impl GameApp for JourneyGame {
 
         //? The bell over the pit, under her feet.
         if let Some(bell) = &self.great_swing {
-            bell.draw(ctx);
+            let rod = bell.rod();
+            let sheet = *self
+                .great_art
+                .get_or_insert_with(|| art::great_bell::upload(ctx, rod));
+            bell.draw(ctx, sheet);
         }
         {
             //? The tuner, drawn in code (step 4).

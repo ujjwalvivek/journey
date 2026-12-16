@@ -130,15 +130,15 @@ const CASTING: Tone = Tone {
     below_k: 0.0,
 };
 
-//? The founder's pit: baked clay, a little lamplight, and one fall of it from above.
+//? The founder's pit: wine-red stone, so that his bell is the only gold in it.
 const PIT: Tone = Tone {
     place: Place::Pit,
-    stone: rgb(112, 80, 60),
-    mortar: rgb(38, 25, 21),
-    brick: rgb(104, 62, 42),
-    rim: rgb(250, 216, 164),
-    air: rgb(24, 17, 17),
-    below: rgb(90, 60, 44),
+    stone: rgb(112, 66, 62),
+    mortar: rgb(36, 20, 26),
+    brick: rgb(104, 52, 50),
+    rim: rgb(255, 214, 166),
+    air: rgb(24, 13, 19),
+    below: rgb(90, 50, 44),
     below_k: 0.0,
 };
 

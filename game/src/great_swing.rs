@@ -6,16 +6,16 @@
  *?  The founder tolls it: what runs over its top then throws off whoever stands on it.
  *?  At the end the rope is cut. It falls, rings once, and cracks.
  *--------------------------------------------------------------------------------**/
-use crate::art::canvas::{Canvas, Rgb, fbm, linear, mix, rand01, rgb, scale, value_noise};
-use crate::art::font;
+use crate::art::canvas::{Rgb, linear, rand01, rgb, value_noise};
+use crate::art::great_bell as art;
 use crate::input::JourneyAction;
-use engine::{AABB, Context, RenderLayer, Vec2};
+use engine::{AABB, BlendMode, Context, Rect, RenderLayer, Vec2};
 
 //? The bell, from its crown: half the flat of the top, half the shoulders, how far the
 //? shoulders round off, half the mouth, and the whole height.
 pub const FLAT: f32 = 118.0;
 const SHOULDER: f32 = 184.0;
-const ROUND: f32 = 58.0;
+pub const ROUND: f32 = 58.0;
 const MOUTH: f32 = 286.0;
 pub const TALL: f32 = 450.0;
 
@@ -41,14 +41,15 @@ pub const CROWN: usize = 2;
 pub const CLIMB: f32 = 390.0;
 //? Blows it takes to part the rope, and where on it they land, over the crown.
 pub const STRANDS: u8 = 3;
-const CUT_AT: f32 = 44.0;
+pub const CUT_AT: f32 = 76.0;
+//? Where the rope is lashed to the bell, over the crown.
+const LASHED: f32 = 40.0;
 //? The wheel, from the bolt, and how far down the rope its rod takes hold.
 const WHEEL: Vec2 = Vec2::new(330.0, 310.0);
-const WHEEL_R: f32 = 150.0;
+pub const WHEEL_R: f32 = 150.0;
 const COLLAR: f32 = 284.0;
 //* And the small one that turns it, on the far side of it.
 const PINION: Vec2 = Vec2::new(536.0, 238.0);
-const PINION_R: f32 = 68.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ground {
@@ -92,10 +93,9 @@ pub struct GreatSwing {
     pub down: bool,
     //? How far the crack has run, 0 to 1.
     pub crack: f32,
-    template: Canvas,
 }
 
-fn half_at(d: f32) -> f32 {
+pub fn half_at(d: f32) -> f32 {
     if d < ROUND {
         let k = 1.0 - d / ROUND;
         return FLAT + (SHOULDER - FLAT) * (1.0 - k * k).max(0.0).sqrt();
@@ -132,7 +132,6 @@ impl GreatSwing {
             falling: 0.0,
             down: false,
             crack: 0.0,
-            template: paint(),
         }
     }
 
@@ -250,6 +249,10 @@ impl GreatSwing {
         on
     }
 
+    pub fn rod(&self) -> f32 {
+        self.rod
+    }
+
     pub fn parted(&self) -> bool {
         self.stub.is_some()
     }
@@ -305,72 +308,64 @@ impl GreatSwing {
         false
     }
 
-    pub fn draw(&self, ctx: &mut Context<JourneyAction>) {
+    //? `sheet`: what art/great_bell.rs painted. All of it lies under the workers and her.
+    pub fn draw(&self, ctx: &mut Context<JourneyAction>, sheet: usize) {
         let k = ctx.interpolation_alpha;
         let angle = self.prev_angle + (self.angle - self.prev_angle) * k;
         let bolt = self.prev_bolt + (self.bolt - self.prev_bolt) * k;
         let on = |x: f32, d: f32| bolt + turn(Vec2::new(x, d), angle);
         let hung = self.stub.map_or(self.bolt, |s| s.bolt);
-        self.draw_machine(ctx, hung);
+        //* The rod goes to the rope and the rope hides its end.
+        self.draw_machine(ctx, hung, sheet);
 
-        //? The rope, or the two ends of it.
+        let mut put = |at: Vec2, piece: Rect, pivot: Vec2, angle: f32, blend, color| {
+            ctx.draw_sprite_turned_layer(
+                RenderLayer::Background,
+                blend,
+                at,
+                piece,
+                pivot,
+                -angle,
+                color,
+                sheet,
+            );
+        };
+        let white = [1.0; 4];
+        let top = Vec2::new(art::ROPE_W * 0.5, 0.0);
         match self.stub {
             Some(s) => {
-                let on = |x: f32, d: f32| s.bolt + turn(Vec2::new(x, d), s.angle);
-                draw_rope(ctx, &on, 0.0, s.long, STRANDS - 1, s.long);
-                draw_rope(
-                    ctx,
-                    &on_bell(bolt, angle),
-                    self.rod - 34.0,
-                    self.rod,
-                    0,
-                    0.0,
-                );
+                let rope = art::rope(STRANDS - 1, 0.0, s.long);
+                put(s.bolt, rope, top, s.angle, BlendMode::Alpha, white);
+                let left = art::rope(0, s.long + 8.0, self.rod - LASHED);
+                let at = on(0.0, s.long + 8.0);
+                put(at, left, top, angle, BlendMode::Alpha, white);
             }
-            None => draw_rope(ctx, &on, 0.0, self.rod, self.cuts, self.rod - CUT_AT),
+            None => {
+                let rope = art::rope(self.cuts, 0.0, self.rod - LASHED);
+                put(bolt, rope, top, angle, BlendMode::Alpha, white);
+            }
         }
-
-        //? The bell, turned: the template is in flat tones, so a row of it is a few runs.
-        let (s, c) = angle.sin_cos();
-        let middle = on(0.0, self.rod + TALL / 2.0).round();
-        let far = (TALL * 0.5).hypot(MOUTH).ceil() as i32 + 2;
-        let view = Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y) - middle;
-        let (x0, x1) = (
-            (view.x as i32 - 2).max(-far),
-            ((view.x + ctx.screen_width) as i32 + 2).min(far),
-        );
-        let (y0, y1) = (
-            (view.y as i32 - 2).max(-far),
-            ((view.y + ctx.screen_height) as i32 + 2).min(far),
+        let crown = on(0.0, self.rod);
+        put(
+            crown,
+            art::BELL,
+            art::CROWN_IN,
+            angle,
+            BlendMode::Alpha,
+            white,
         );
         let struck = f32::from(self.since_struck.min(50)) / 50.0;
-        let shine = (1.0 - struck) * (1.0 - struck) * 0.30;
-        for y in y0..=y1 {
-            let mut run: Option<(i32, Rgb)> = None;
-            for x in x0..=x1 + 1 {
-                let d = middle + Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - bolt;
-                let l = Vec2::new(d.x * c - d.y * s, d.x * s + d.y * c - self.rod);
-                let px = self
-                    .template
-                    .get(
-                        (l.x + ORIGIN.x).floor() as i32,
-                        (l.y + ORIGIN.y).floor() as i32,
-                    )
-                    .filter(|&(_, a)| a > 0.0 && x <= x1)
-                    .map(|(col, _)| col);
-                if px == run.map(|r| r.1) {
-                    continue;
-                }
-                if let Some((from, col)) = run.take() {
-                    ctx.draw_rect_layer(
-                        RenderLayer::World,
-                        middle + Vec2::new(from as f32, y as f32),
-                        Vec2::new((x - from) as f32, 1.0),
-                        linear(mix(col, HOT, shine), 1.0),
-                    );
-                }
-                run = px.map(|col| (x, col));
-            }
+        let shine = (1.0 - struck) * (1.0 - struck) * 0.5;
+        if shine > 0.01 {
+            let lit = [1.0, 0.9, 0.7, shine];
+            put(
+                crown,
+                art::BELL,
+                art::CROWN_IN,
+                angle,
+                BlendMode::Additive,
+                lit,
+            );
         }
         self.draw_toll(ctx, &|l| on(l.x, self.rod + l.y));
         self.draw_dust(ctx, hung.y);
@@ -464,7 +459,7 @@ impl GreatSwing {
                 };
                 let wide = (5.0 * (1.0 - d / (TALL * 0.9))).max(1.0).round();
                 let p = self.at(Vec2::new(x, TALL - 1.0 - d)).round();
-                for (dx, w, col) in [(0.0, wide, rgb(14, 8, 10)), (wide, 1.0, TONES[8])] {
+                for (dx, w, col) in [(0.0, wide, rgb(14, 8, 10)), (wide, 1.0, rgb(252, 228, 162))] {
                     ctx.draw_rect_layer(
                         RenderLayer::World,
                         p + Vec2::new(dx, 0.0),
@@ -477,296 +472,57 @@ impl GreatSwing {
         }
     }
 
-    //? What swings it: a crank wheel hung from the vault, and a rod from its pin to an iron
-    //? collar on the rope.
-    fn draw_machine(&self, ctx: &mut Context<JourneyAction>, bolt: Vec2) {
-        let mut rect = |p: Vec2, w: f32, h: f32, col: Rgb| {
-            ctx.draw_rect_layer(
-                RenderLayer::World,
-                p.round(),
-                Vec2::new(w, h),
-                linear(col, 1.0),
+    //? What swings it: a crank wheel hung from the vault and the small one that turns it, and
+    //? a rod from its pin to the collar on the rope. They go round with the swing, and stand
+    //? when it stands.
+    fn draw_machine(&self, ctx: &mut Context<JourneyAction>, bolt: Vec2, sheet: usize) {
+        let (hub, small) = (bolt + WHEEL, bolt + PINION);
+        let spin = if self.parted() { 0.4 } else { self.phase };
+        let mut put = |at: Vec2, piece: Rect, pivot: Vec2, angle: f32, k: f32| {
+            ctx.draw_sprite_turned_layer(
+                RenderLayer::Background,
+                BlendMode::Alpha,
+                at,
+                piece,
+                pivot,
+                angle,
+                [k, k * 0.94, k * 0.94, 1.0],
+                sheet,
             );
         };
-        let hub = bolt + WHEEL;
-        let small = bolt + PINION;
-        //* Their hangers: iron legs from the vault, braced.
-        for (at, wide) in [(hub, 110.0), (small, 46.0)] {
-            let long = at.y - bolt.y;
+        //* Hung on two iron legs each, from the vault.
+        for (at, wide) in [(small, 46.0f32), (hub, 104.0)] {
             for side in [-1.0f32, 1.0] {
-                for d in 0..long as i32 {
-                    let t = d as f32 / long;
-                    let x = at.x + side * (wide - (wide - 9.0) * t);
-                    rect(Vec2::new(x - 4.0, bolt.y + d as f32), 8.0, 1.0, W_DARK);
-                    rect(Vec2::new(x - 3.0, bolt.y + d as f32), 2.0, 1.0, W_IRON);
-                }
-            }
-            for t in [0.3f32, 0.62] {
-                let half = wide - (wide - 9.0) * t;
-                let y = bolt.y + long * t;
-                rect(Vec2::new(at.x - half, y), half * 2.0, 5.0, W_DARK);
-                rect(Vec2::new(at.x - half, y), half * 2.0, 1.0, W_LIT);
+                let top = Vec2::new(at.x + side * wide, bolt.y);
+                let d = at - top;
+                let bar = Rect {
+                    w: d.length(),
+                    ..art::BAR
+                };
+                put(top, bar, Vec2::new(0.0, 9.0), d.y.atan2(d.x), 0.42);
             }
         }
-        //* They go round with the swing, and stand when it stands.
-        let spin = if self.parted() { 0.4 } else { self.phase };
-        wheel(&mut rect, small, PINION_R, 22.0, 5.0, -spin * 2.0);
-        wheel(&mut rect, hub, WHEEL_R, 48.0, 8.0, spin);
+        let half = |r: Rect| Vec2::new(r.w, r.h) * 0.5;
+        put(small, art::PINION, half(art::PINION), -spin * 2.0, 0.50);
+        put(hub, art::WHEEL, half(art::WHEEL), spin, 0.62);
         if self.parted() {
             return;
         }
-        //* The rod, from the pin to the collar.
         let arm = COLLAR * self.amp.max(0.05);
         let pin = hub + Vec2::new(self.phase.sin(), -self.phase.cos()) * arm;
         let collar = self.bolt + turn(Vec2::new(0.0, COLLAR), self.angle);
-        let long = (pin - collar).length();
-        for k in 0..=(long / 2.0) as i32 {
-            let p = collar + (pin - collar) * (k as f32 * 2.0 / long);
-            rect(p - Vec2::new(1.0, 6.0), 3.0, 12.0, W_DARK);
-            rect(p - Vec2::new(1.0, 5.0), 3.0, 3.0, W_LIT);
-        }
-        for p in [pin, collar] {
-            rect(p - Vec2::splat(12.0), 24.0, 24.0, W_DARK);
-            rect(p - Vec2::splat(10.0), 20.0, 20.0, W_IRON);
-            rect(p - Vec2::splat(10.0), 20.0, 3.0, W_LIT);
-        }
+        let d = pin - collar;
+        let bar = Rect {
+            w: d.length().min(art::BAR.w),
+            ..art::BAR
+        };
+        put(collar, bar, Vec2::new(0.0, 9.0), d.y.atan2(d.x), 0.74);
+        put(pin, art::BOSS, half(art::BOSS), 0.0, 0.80);
+        put(collar, art::BOSS, half(art::BOSS), self.angle, 0.95);
     }
 }
 
-//? A spoked iron wheel with a toothed rim.
-fn wheel(
-    rect: &mut dyn FnMut(Vec2, f32, f32, Rgb),
-    at: Vec2,
-    radius: f32,
-    teeth: f32,
-    spokes: f32,
-    spin: f32,
-) {
-    let r = radius as i32;
-    let apart = std::f32::consts::TAU / spokes;
-    for y in -r..=r {
-        let mut run: Option<(i32, Rgb)> = None;
-        for x in -r..=r + 1 {
-            let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
-            let d = p.length();
-            let turned = p.y.atan2(p.x) - spin;
-            let col = if d > radius || x > r {
-                None
-            } else if d > radius - 6.0 {
-                let on = (turned * teeth / std::f32::consts::TAU).rem_euclid(1.0) < 0.5;
-                on.then_some(W_IRON)
-            } else if d > radius - 18.0 {
-                Some(if d > radius - 9.0 && p.y < 0.0 {
-                    W_LIT
-                } else if d < radius - 15.0 {
-                    W_DARK
-                } else {
-                    W_IRON
-                })
-            } else if d < radius * 0.15 {
-                Some(if d < radius * 0.05 { W_LIT } else { W_DARK })
-            } else {
-                let a = turned.rem_euclid(apart);
-                let off = a.min(apart - a) * d;
-                let wide = 3.0 + 4.0 * (1.0 - d / radius);
-                (off < wide).then_some(if off < wide * 0.4 { W_IRON } else { W_DARK })
-            };
-            if col == run.map(|r| r.1) {
-                continue;
-            }
-            if let Some((from, c)) = run.take() {
-                rect(
-                    at + Vec2::new(from as f32, y as f32),
-                    (x - from) as f32,
-                    1.0,
-                    c,
-                );
-            }
-            run = col.map(|c| (x, c));
-        }
-    }
-}
-
-fn on_bell(bolt: Vec2, angle: f32) -> impl Fn(f32, f32) -> Vec2 {
-    move |x, d| bolt + turn(Vec2::new(x, d), angle)
-}
-
-//? Hemp, thick as her waist, laid in three strands. `cut` of them are parted round `at`.
-fn draw_rope(
-    ctx: &mut Context<JourneyAction>,
-    on: &dyn Fn(f32, f32) -> Vec2,
-    from: f32,
-    to: f32,
-    cut: u8,
-    at: f32,
-) {
-    for d in from as i32..to as i32 {
-        let near = 1.0 - ((d as f32 - at).abs() / 14.0).min(1.0);
-        let gone = f32::from(cut) * 5.5 * near.powf(0.7);
-        let (left, right) = (-10.0 + gone, 10.0);
-        let p = on(0.0, d as f32).round();
-        let mut x = left.round();
-        while x < right {
-            //* The lay of the strands, winding down.
-            let lay = (d as f32 + x * 1.5).rem_euclid(17.0);
-            let tone = if lay < 2.0 {
-                0.42
-            } else {
-                1.16 - 0.04 * lay - 0.026 * (x + 10.0)
-            };
-            let col = if x < left + 1.0 || x > right - 2.0 {
-                scale(HEMP, 0.3)
-            } else {
-                scale(HEMP, tone)
-            };
-            let w = 2.0f32.min(right - x);
-            ctx.draw_rect_layer(
-                RenderLayer::World,
-                p + Vec2::new(x, 0.0),
-                Vec2::new(w, 1.0),
-                linear(col, 1.0),
-            );
-            x += 2.0;
-        }
-    }
-    //* Parted strands, sticking out where they sprang.
-    for k in 0..i32::from(cut) * 7 {
-        let long = 5.0 + 13.0 * rand01(k, 1, 91);
-        let up = if k % 2 == 0 { -1.0 } else { 1.0 };
-        for i in 0..long as i32 {
-            let t = i as f32;
-            let p = on(
-                -4.0 + 3.0 * rand01(k, 2, 91) - t * (0.35 + 0.6 * rand01(k, 3, 91)),
-                at + up * (3.0 + t * 0.9),
-            );
-            ctx.draw_rect_layer(
-                RenderLayer::World,
-                p.round(),
-                Vec2::ONE,
-                linear(scale(HEMP, 0.7 + 0.5 * rand01(k, 4, 91)), 1.0),
-            );
-        }
-    }
-}
-
-const ORIGIN: Vec2 = Vec2::new(MOUTH + 4.0, 34.0);
-const HEMP: Rgb = rgb(172, 138, 92);
-const IRON: Rgb = rgb(78, 74, 80);
-const IRON_LIT: Rgb = rgb(124, 112, 106);
-const IRON_DARK: Rgb = rgb(30, 28, 34);
 const HOT: Rgb = rgb(255, 226, 160);
-//? The wheel stands back from where she fights: darker, so that it is never in the way.
-const W_IRON: Rgb = rgb(54, 46, 46);
-const W_LIT: Rgb = rgb(82, 69, 62);
-const W_DARK: Rgb = rgb(27, 21, 24);
-const TONES: [Rgb; 9] = [
-    rgb(30, 19, 20),
-    rgb(50, 31, 25),
-    rgb(74, 46, 30),
-    rgb(101, 64, 36),
-    rgb(131, 85, 44),
-    rgb(162, 109, 55),
-    rgb(192, 137, 72),
-    rgb(221, 170, 100),
-    rgb(246, 210, 146),
-];
-//? What floor 5 says in letters as tall as she is, and the line it leaves out: each, the
-//? height of it, and how big a letter's dot is.
-const WORDS: [(&str, f32, f32); 3] = [
-    ("SO THAT I MAY", 194.0, 3.0),
-    ("HEAR IT", 219.0, 4.0),
-    ("ONE LAST TIME", 251.0, 2.0),
-];
-
-fn letter(x: f32, y: f32) -> bool {
-    WORDS.iter().any(|(text, at, dot)| {
-        let u = x / dot + (text.len() as f32 * 6.0 - 1.0) / 2.0;
-        let v = (y - at) / dot;
-        u >= 0.0
-            && (0.0..7.0).contains(&v)
-            && text
-                .chars()
-                .nth((u / 6.0) as usize)
-                .is_some_and(|c| font::dot(c, (u % 6.0) as i32, v as i32))
-    })
-}
-
-//? Bronze, lit from the left and from under its mouth, in flat tones, with its mouldings
-//? and what is cast on it standing out.
-fn paint() -> Canvas {
-    let (w, h) = (ORIGIN.x as i32 * 2, ORIGIN.y as i32 + TALL as i32 + 4);
-    let mut canvas = Canvas::new(w as u32, h as u32);
-    let inside = |x: f32, y: f32| (0.0..TALL).contains(&y) && x.abs() < half_at(y);
-    let bands = [
-        (78.0, 3.0),
-        (87.0, 8.0),
-        (101.0, 3.0),
-        (276.0, 3.0),
-        (285.0, 8.0),
-        (299.0, 3.0),
-        (338.0, 4.0),
-        (349.0, 11.0),
-        (367.0, 4.0),
-        (420.0, 5.0),
-    ];
-    for py in 0..h {
-        for px in 0..w {
-            let (x, y) = (px as f32 + 0.5 - ORIGIN.x, py as f32 + 0.5 - ORIGIN.y);
-            //* The ring the rope is made fast to.
-            let r = Vec2::new(x / 28.0, (y + 7.0) / 23.0).length();
-            if y < 0.0 && (0.5..1.0).contains(&r) {
-                let col = if !(0.6..0.9).contains(&r) {
-                    IRON_DARK
-                } else if x < 0.0 {
-                    IRON_LIT
-                } else {
-                    IRON
-                };
-                canvas.set(px, py, col, 1.0);
-                continue;
-            }
-            if !inside(x, y) {
-                continue;
-            }
-            let rim = [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5)];
-            if rim.iter().any(|(dx, dy)| !inside(x + dx, y + dy)) {
-                //* The top edge is what she stands on: it has to read.
-                let top = y < ROUND && !inside(x, y - 1.5);
-                canvas.set(px, py, if top { TONES[8] } else { TONES[0] }, 1.0);
-                continue;
-            }
-            let across = x / half_at(y);
-            //* Round: the light slides off it, and comes back a little at the far edge.
-            let mut l = 4.9 - 3.4 * (across + 0.42).abs().powf(1.2);
-            if across > 0.86 {
-                l += 1.1;
-            }
-            if (across + 0.52).abs() < 0.06 {
-                l += 1.7;
-            }
-            l += 1.2 * ((y - 280.0) / (TALL - 280.0)).clamp(0.0, 1.0);
-            //* Skin of the casting: broad, faint patches, never specks.
-            l += (fbm(x * 0.017 + 9.0, y * 0.012, 41, 3) - 0.5) * 1.5;
-            for (at, thick) in bands {
-                let d = y - at;
-                if (0.0..1.5).contains(&d) {
-                    l += 1.7;
-                } else if (0.0..thick).contains(&d) {
-                    l += 0.6;
-                } else if (thick..thick + 2.0).contains(&d) {
-                    l -= 1.8;
-                }
-            }
-            if letter(x, y) {
-                l += 2.3;
-            } else if letter(x - 1.5, y - 1.5) {
-                l -= 2.0;
-            }
-            canvas.set(px, py, TONES[(l.round() as i32).clamp(1, 8) as usize], 1.0);
-        }
-    }
-    canvas
-}
 
 #[cfg(test)]
 mod tests {

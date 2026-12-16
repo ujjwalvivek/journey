@@ -1,53 +1,70 @@
 /**--------------------------------------------------------------------------------
  *!  The founder's pit (step 15, LEVELS.md floor 6): the well the great bell hangs in.
- *?  Older than the foundry over it, and it shows. Round, lined with baked clay and bound
- *?  with iron hoops like a barrel; ring under ring of arched galleries run right round it,
- *?  a few lamps still burning in them, small enough to say how far off they are. Bricks
- *?  have dropped out, the rock shows through where the lining has come down, hoops have
- *?  rusted through and hang, and what ran out of them has run down the wall for years.
- *?  One fall of pale light comes down the middle from where the bell was let in.
+ *?  Drawn like the floors above it: even blocks, few shapes and large ones, one colour of
+ *?  its own (wine red, so that the bell is the only gold). Rings of arches run right round
+ *?  the well; lamps burn behind some, and in a few of those somebody has stopped to look.
+ *?  Between plain and real, at Vivek's word: the shapes stay clean and the stone has a
+ *?  surface. Its age is drawn, not scattered: bricks gone in steps with the rock behind
+ *?  them, a gallery fallen in, a hoop parted and hanging, runs under the ledges, cracks.
  *?  Painted once into the same layers as the other floors (world.rs).
  *--------------------------------------------------------------------------------**/
 use super::canvas::{Canvas, Rgb, add, fbm, hash, mix, rand01, rgb, scale, value_noise};
 use super::shafts::cracked;
 use super::world::ramp;
 
-const CLAY: Rgb = rgb(150, 92, 58);
-const IRON: Rgb = rgb(44, 38, 40);
-const RUST: Rgb = rgb(122, 58, 30);
-const LIME: Rgb = rgb(176, 160, 138);
-const ROCK: Rgb = rgb(62, 52, 50);
-const LIGHT: Rgb = rgb(255, 226, 178);
-const LAMP: Rgb = rgb(255, 178, 92);
-const TIMBER: Rgb = rgb(78, 54, 38);
-const DEEP: [Rgb; 6] = [
-    rgb(9, 7, 9),
-    rgb(17, 12, 13),
-    rgb(29, 19, 18),
-    rgb(44, 28, 24),
-    rgb(62, 39, 31),
-    rgb(84, 54, 40),
+const IRON: Rgb = rgb(50, 42, 50);
+const RUST: Rgb = rgb(150, 70, 38);
+const LAMP: Rgb = rgb(255, 186, 96);
+const TIMBER: Rgb = rgb(92, 62, 50);
+const WINE: [Rgb; 7] = [
+    rgb(13, 8, 13),
+    rgb(25, 13, 20),
+    rgb(41, 20, 28),
+    rgb(60, 29, 36),
+    rgb(84, 42, 45),
+    rgb(116, 62, 56),
+    rgb(158, 96, 74),
+];
+const GLOW: [Rgb; 4] = [
+    rgb(120, 58, 36),
+    rgb(190, 104, 48),
+    rgb(240, 160, 76),
+    rgb(255, 214, 140),
 ];
 
-//? How much of the light is left at a point: a shaft that widens and fades going down.
-fn shaft(n: f32, deep: f32, y: f32, s: u32) -> f32 {
-    let wide = 0.17 + 0.20 * deep;
-    let edge = 1.0 - ((n.abs() - wide) / 0.07).clamp(0.0, 1.0);
-    let dust = 0.82 + 0.36 * (fbm(n * 6.0, y * 0.008, s + 5, 3) - 0.5);
-    edge * edge * dust * (1.0 - deep * 1.10).clamp(0.0, 1.0)
+//* One course of brick, how far apart the galleries are, how high one is, and how many
+//* arches there are in a quarter of the ring.
+const COURSE: f32 = 12.0;
+const RING: f32 = 204.0;
+const GALLERY: f32 = 96.0;
+const ARCHES: f32 = 8.0;
+
+//? How light the wall is at a point, before its bricks: round, going dark below, and the
+//? light coming down the middle of it in two clean steps.
+fn light(n: f32, facing: f32, deep: f32) -> f32 {
+    let round = 0.15 + 0.31 * facing;
+    let fall = 1.0 - 0.62 * deep;
+    let wide = 0.15 + 0.17 * deep;
+    let left = (1.0 - deep * 1.15).max(0.0);
+    let step = if n.abs() < wide {
+        0.13
+    } else if n.abs() < wide + 0.07 {
+        0.06
+    } else {
+        0.0
+    };
+    round * fall + step * left
 }
 
-const COURSE: f32 = 11.0;
-//* A gallery every so many pixels down the wall, and how high one is.
-const RING: f32 = 168.0;
-const GALLERY: f32 = 62.0;
-const ARCHES: f32 = 17.0;
+//? Whether a brick has dropped out: by whole bricks, a few together.
+fn gone(col: i32, row: i32, s: u32) -> bool {
+    value_noise(col as f32 * 0.37, row as f32 * 0.31, s + 11) > 0.825
+}
 
 pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
     let s = seed.wrapping_add(211);
     let mut c = Canvas::new(w, h);
     let (wide, high) = (w as f32, h as f32);
-    let mut lamps = Vec::new();
     for y in 0..h as i32 {
         let deep = y as f32 / high;
         for x in 0..w as i32 {
@@ -55,176 +72,255 @@ pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
             let round = (n * 0.97).asin();
             let facing = round.cos();
             //* Seen from the middle of it: courses bow up overhead and down below.
-            let bow = (0.42 - deep) * 150.0 * (1.0 - facing);
-            let down = y as f32 + bow;
+            let down = y as f32 + (0.42 - deep) * 150.0 * (1.0 - facing);
             let ring = (down / RING).floor() as i32;
             let into = down.rem_euclid(RING);
-            let fade = 1.0 - 0.70 * deep.powf(1.3);
-            let light = shaft(n, deep, y as f32, s);
+            let base = light(n, facing, deep);
 
-            //? The wall: courses of clay.
+            //? Brick, hardly more than its joints.
             let row = (down / COURSE).floor() as i32;
             let iy = down.rem_euclid(COURSE);
-            let around = round * 20.0 + if row % 2 == 0 { 0.0 } else { 0.5 };
-            let col = around.floor() as i32;
-            let ix = around.rem_euclid(1.0);
-            let joint = iy < 1.3 || ix < 0.05 / facing.max(0.2);
-            let mut t = (0.16 + 0.30 * facing) * (0.78 + 0.38 * rand01(col, row, s));
-            t += (fbm(x as f32 * 0.05, y as f32 * 0.05, s + 1, 3) - 0.5) * 0.18;
-            if joint {
-                t *= 0.5;
-            } else if iy < 2.4 {
-                t += 0.05;
+            let around = round * 16.0 + if row % 2 == 0 { 0.0 } else { 0.5 };
+            let (col, ix) = (around.floor() as i32, around.rem_euclid(1.0));
+            let joint = iy < 1.2 || ix < 0.045 / facing.max(0.25);
+            let grain = fbm(round * 60.0, down * 0.16, s + 12, 2) - 0.5;
+            let smoke = fbm(round * 2.6, down * 0.008, s + 13, 3) - 0.5;
+            let mut t = base + 0.085 * (rand01(col, row, s) - 0.5) + 0.07 * grain + 0.16 * smoke;
+            //? Buttresses, every fourth pier, from the vault to the bottom.
+            let q = round * ARCHES / std::f32::consts::FRAC_PI_2 / 4.0;
+            let post = (q.rem_euclid(1.0) - 0.5) * 4.0;
+            if gone(col, row, s) && post.abs() > 0.26 {
+                //* The rock the well was dug in, under the shade of the brick that is left.
+                let (crack, block) = cracked(round * 360.0, down, 15.0, s + 14);
+                let k = 0.40 + 0.42 * (block % 71) as f32 / 71.0;
+                t = base * if crack < 1.3 { 0.22 } else { k };
+                if !gone(col, row - 1, s) && iy < 4.0 {
+                    t = base * 0.16;
+                } else if !gone(col, row + 1, s) && iy > COURSE - 2.0 {
+                    t = base * 1.35;
+                }
+            } else {
+                if joint {
+                    t -= 0.065;
+                } else if iy < 2.4 {
+                    t += 0.03;
+                }
+                if post.abs() < 0.20 {
+                    t += 0.075 - 0.22 * post;
+                    if (post + 0.185).abs() < 0.016 {
+                        t += 0.10;
+                    }
+                } else if (0.20..0.27).contains(&post) {
+                    t *= 0.55;
+                }
+                //? What has run down from the ledges: dark, and rust where the iron is.
+                let under = into - GALLERY;
+                let run = value_noise(round * 52.0, ring as f32 * 9.0, s + 15);
+                if run > 0.60 && under > 0.0 {
+                    let long = 150.0 * (run - 0.52);
+                    t -= 0.10 * (1.0 - under / long).max(0.0);
+                }
             }
-            let mut px = ramp(&DEEP, t * 1.6 * fade, x, y);
-            px = mix(px, scale(CLAY, 0.42 * facing * fade), 0.34);
+            let mut px = ramp(&WINE, t, x, y);
+            //* Thin, uneven, and narrower the further it has run.
+            let drip = value_noise(round * 24.0, ring as f32 * 5.0, s + 16)
+                * (0.80 + 0.35 * value_noise(round * 210.0, ring as f32 * 3.0, s + 17));
+            let under = into - GALLERY - 20.0;
+            if drip > 0.70 && under > 0.0 {
+                let left = (1.0 - under / (330.0 * (drip - 0.58))).max(0.0);
+                px = mix(px, scale(RUST, 0.3 + 1.6 * base), 0.27 * left);
+            }
 
-            //? Where the lining has come away: the rock behind it, a broken edge of brick
-            //? round that, and bricks gone here and there for some way out.
-            let gone = fbm(round * 3.4 + 7.0, down * 0.0105, s + 21, 4)
-                + 0.10 * (rand01(col, row, s + 22) - 0.5);
-            if gone > 0.645 {
-                let (crack, block) = cracked(round * 300.0, down, 17.0, s + 23);
-                let k = 0.45 + 0.4 * (block % 89) as f32 / 89.0;
-                let k = if crack < 1.2 { k * 0.45 } else { k };
-                //* In the shade of the brick over it.
-                let edge = ((gone - 0.645) / 0.03).clamp(0.35, 1.0);
-                px = scale(ROCK, k * edge * facing * fade * 0.9);
-            } else if gone > 0.56 && rand01(col, row, s + 24) < (gone - 0.55) * 6.0 {
-                px = if iy > COURSE - 2.5 {
-                    scale(CLAY, 0.5 * facing * fade)
-                } else {
-                    scale(DEEP[1], fade)
-                };
-            }
-
-            //? What has run down it: lime in pale veils, rust under the iron, soot over all.
-            let run = value_noise(round * 34.0, down * 0.006, s + 2);
-            let veil = value_noise(round * 9.0, down * 0.004, s + 3);
-            if veil > 0.60 {
-                let k = ((veil - 0.60) / 0.25).min(1.0) * (0.35 + 0.65 * run);
-                px = mix(px, scale(LIME, 0.36 * facing * fade), 0.55 * k);
-            }
-            let under = (into - GALLERY - 16.0).max(0.0);
-            let drip = value_noise(round * 60.0, ring as f32 * 9.0, s + 4);
-            if drip > 0.58 && under > 0.0 {
-                let long = 90.0 * (drip - 0.5);
-                let k = (1.0 - under / long.max(1.0)).max(0.0);
-                px = mix(px, scale(RUST, 0.62 * facing * fade), 0.7 * k);
-            }
-            px = scale(
-                px,
-                1.0 - 0.45 * (fbm(round * 5.0, down * 0.01, s + 6, 3) - 0.45).max(0.0) * 2.0,
-            );
-
-            //? A gallery right round: arches on piers, dark behind, a ledge under them.
             if into < GALLERY {
-                let a = round * ARCHES / std::f32::consts::FRAC_PI_2 + 0.5 * (ring % 2) as f32;
-                let cell = a.floor() as i32;
-                let ax = (a.rem_euclid(1.0) - 0.5).abs() * 2.0;
-                let top = 15.0 + 15.0 * (1.0 - (1.0 - (ax / 0.72).min(1.0).powi(2)).sqrt());
-                let fallen = rand01(cell, ring, s + 31) < 0.16;
-                let open = ax < 0.72 && into > top && into < GALLERY - 8.0;
-                if open {
-                    //* A back wall, barely there, and the light from the well on its floor.
-                    let floor = ((into - (GALLERY - 18.0)) / 10.0).clamp(0.0, 1.0);
-                    px = scale(DEEP[2], (0.5 + 0.9 * floor) * facing * fade);
-                    if fallen && into > 34.0 + 22.0 * rand01((a * 24.0) as i32, ring, s + 32) {
-                        //* Choked with what came down.
-                        let (crack, block) = cracked(round * 300.0, down, 9.0, s + 33);
-                        let k = 0.4 + 0.5 * (block % 61) as f32 / 61.0;
-                        px = scale(
-                            CLAY,
-                            k * 0.5 * facing * fade * if crack < 1.0 { 0.5 } else { 1.0 },
-                        );
-                    }
-                    let mid = (ax < 0.04 && (into - 34.0).abs() < 0.6)
-                        && !fallen
-                        && hash(cell, ring, s + 34).is_multiple_of(4);
-                    if mid {
-                        lamps.push((x, y, facing));
-                    }
-                } else if ax < 0.80 && into > top - 4.0 && into < GALLERY - 8.0 {
-                    px = mix(px, scale(CLAY, 0.72 * facing * fade), 0.6);
-                }
-                if into > GALLERY - 8.0 {
-                    let broken = value_noise(round * 22.0, ring as f32 * 5.0, s + 35) > 0.74;
-                    if !broken {
-                        let k = if into < GALLERY - 6.0 { 1.25 } else { 0.62 };
-                        px = scale(CLAY, k * 0.52 * facing * fade);
-                    }
-                }
+                px = gallery(ring, into, round, base, px, (x, y), s);
             }
 
-            //? An iron hoop under every gallery, rusted through in places and hanging.
-            let sag = {
-                let part = round * 5.0 + ring as f32 * 1.7;
-                let torn = rand01(part.floor() as i32, ring, s + 41) < 0.22;
-                let k = part.rem_euclid(1.0);
-                if torn { 26.0 * k * k } else { 0.0 }
-            };
-            let hoop = into - GALLERY - 8.0 - sag;
-            if (0.0..8.0).contains(&hoop) {
-                let eaten = fbm(round * 40.0, down * 0.15, s + 42, 3) > 0.66;
-                if !eaten {
-                    let lit = if hoop < 1.3 {
-                        1.9
-                    } else if hoop > 6.6 {
-                        0.4
-                    } else {
-                        1.0
-                    };
-                    let rivet = (round * 30.0).rem_euclid(1.0) < 0.2 && (3.0..5.5).contains(&hoop);
-                    let k = lit * if rivet { 1.9 } else { 1.0 };
-                    let rust = fbm(round * 14.0, down * 0.05, s + 43, 3);
-                    let iron = mix(
-                        IRON,
-                        scale(RUST, 0.7),
-                        ((rust - 0.42) * 3.0).clamp(0.0, 0.85),
-                    );
-                    px = scale(iron, k * (0.35 + 0.75 * facing) * fade);
-                }
+            //? The hoop under every gallery. One stretch in it has parted, and its end hangs.
+            let part = round * 2.4 + 0.37 * ring as f32;
+            let torn = hash(part.floor() as i32, ring, s + 41).is_multiple_of(5);
+            let k = part.rem_euclid(1.0);
+            let sag = if torn { 44.0 * k * k } else { 0.0 };
+            let hoop = into - GALLERY - 12.0 - sag;
+            if (0.0..8.0).contains(&hoop) && !(torn && k > 0.82) {
+                let lit = if hoop < 1.5 {
+                    1.75
+                } else if hoop > 6.0 {
+                    0.55
+                } else {
+                    1.0
+                };
+                let rivet = (round * 24.0).rem_euclid(1.0) < 0.16 && (2.5..5.0).contains(&hoop);
+                let k = if rivet { 1.9 } else { lit };
+                px = scale(IRON, k * (0.35 + 1.5 * base));
             }
-            c.set(x, y, mix(px, LIGHT, 0.24 * light), 1.0);
+            c.set(x, y, px, 1.0);
         }
     }
     cracks(&mut c, s);
-    for (x, y, facing) in lamps {
-        lamplight(&mut c, x, y, 34);
-        for dy in -2..=2 {
-            for dx in -1..=1 {
-                c.set(
-                    x + dx,
-                    y + dy,
-                    scale(mix(LAMP, LIGHT, 0.4), facing.max(0.6)),
-                    1.0,
-                );
-            }
-        }
-    }
     c
 }
 
-//? Long cracks down the lining, where the whole ring has moved.
+//? Long thin cracks down the lining, where the whole ring has moved.
 fn cracks(c: &mut Canvas, s: u32) {
     let (w, h) = (c.w as f32, c.h as f32);
-    for k in 0..15 {
-        let mut x = rand01(k, 1, s + 51) * w;
+    for k in 0..11 {
+        let mut x = (k as f32 + rand01(k, 1, s + 51)) / 11.0 * w;
         let mut y = rand01(k, 2, s + 51) * h * 0.8;
-        let long = 90 + (rand01(k, 3, s + 51) * 170.0) as i32;
+        let long = 60 + (rand01(k, 3, s + 51) * 110.0) as i32;
         for i in 0..long {
-            let left = 1.0 - i as f32 / long as f32;
-            x += (value_noise(i as f32 * 0.11, k as f32 * 3.0, s + 52) - 0.5) * 2.6;
+            x += (value_noise(i as f32 * 0.13, k as f32 * 3.0, s + 52) - 0.5) * 2.8;
             y += 1.0;
-            let wide = 1 + i32::from(left > 0.55);
-            for dx in 0..wide {
-                c.set(x as i32 + dx, y as i32, rgb(10, 7, 8), 1.0);
-            }
-            if let Some((col, _)) = c.get(x as i32 + wide, y as i32) {
-                c.set(x as i32 + wide, y as i32, scale(col, 1.35), 1.0);
+            let (px, py) = (x as i32, y as i32);
+            let Some((col, _)) = c.get(px, py) else {
+                break;
+            };
+            if col[0] < 150.0 {
+                c.set(px, py, scale(col, 0.35), 1.0);
+                if let Some((next, _)) = c.get(px + 1, py)
+                    && next[0] < 150.0
+                {
+                    c.set(px + 1, py, scale(next, 1.3), 1.0);
+                }
             }
         }
     }
+}
+
+//? A gallery right round the well: arches on piers with a ledge under them. Most are dark.
+fn gallery(
+    ring: i32,
+    into: f32,
+    round: f32,
+    base: f32,
+    wall: Rgb,
+    (x, y): (i32, i32),
+    s: u32,
+) -> Rgb {
+    let a = round * ARCHES / std::f32::consts::FRAC_PI_2 + 0.5 * (ring % 2) as f32;
+    let cell = a.floor() as i32;
+    let off = (a.rem_euclid(1.0) - 0.5) * 2.0;
+    let sill = GALLERY - 11.0;
+    //* Across an arch in the same measure as up it, whatever way it faces.
+    let half = 0.66;
+    let u = off / half;
+    let arch = |u: f32| 22.0 + 24.0 * (1.0 - (1.0 - u.abs().min(1.0).powi(2)).sqrt());
+    if into >= sill {
+        //* The ledge: lit on top, a step, shade under it.
+        let d = into - sill;
+        let t = if d < 2.0 {
+            base * 1.65
+        } else if d < 7.0 {
+            base * 1.18
+        } else if (a * 9.0).rem_euclid(1.0) < 0.5 {
+            //* Dentils under it, one lost here and there.
+            let lost = hash((a * 9.0).floor() as i32, ring, s + 33).is_multiple_of(7);
+            base * if lost { 0.4 } else { 1.0 }
+        } else {
+            base * 0.4
+        };
+        let chipped = value_noise(a * 14.0, ring as f32 * 7.0, s + 34);
+        let t = if chipped > 0.80 && d < 7.0 {
+            base * 0.5
+        } else {
+            t
+        };
+        return ramp(
+            &WINE,
+            t + 0.05 * (value_noise(a * 40.0, d, s + 35) - 0.5),
+            x,
+            y,
+        );
+    }
+    let kind = hash(cell, ring, s + 31) % 16;
+    let top = if kind == 5 {
+        //* Fallen in: the head of it gone, in steps of brick.
+        let bite = (value_noise((off * 4.0).floor() * 0.9, cell as f32, s + 32) * 4.0).floor();
+        22.0 - 6.0 * bite
+    } else {
+        arch(u)
+    };
+    if u.abs() >= 1.0 || into < top {
+        //* The stones of the arch, and the pier's lit edge.
+        let ringed = kind != 5 && u.abs() < 1.12 && into > arch(u / 1.12) - 5.0 && into > 17.0;
+        return if ringed {
+            //* Cut stones, and a keystone standing proud of them.
+            let key = u.abs() < 0.13 && into < 24.0;
+            let seam = ((u * 4.5).rem_euclid(1.0) < 0.10) && !key;
+            let inner = into > arch(u / 1.12) - 1.5 && u.abs() < 1.02;
+            let k = if key {
+                1.75
+            } else if seam || inner {
+                0.85
+            } else {
+                1.42
+            };
+            ramp(&WINE, base * k, x, y)
+        } else {
+            wall
+        };
+    }
+    if kind == 5 {
+        //* What came down lies in it.
+        let pile = sill - 8.0 - 22.0 * (1.0 - u * u);
+        let step = (pile / 6.0).floor() * 6.0 + 6.0 * ((off * 6.0).floor() % 2.0).abs();
+        let t = if into > step {
+            base * if into - step < 2.0 { 1.3 } else { 0.8 }
+        } else {
+            base * 0.22
+        };
+        return ramp(&WINE, t, x, y);
+    }
+    if kind % 4 != 1 {
+        //* A back wall just to be made out, the thickness of the near pier, the floor of it.
+        let row = (into / 9.0).floor();
+        let brick = (off * 5.0 + 0.5 * (row % 2.0)).rem_euclid(1.0);
+        let wall = if into.rem_euclid(9.0) < 1.0 || brick < 0.08 {
+            0.17
+        } else {
+            0.27
+        };
+        let side = (u < -0.82 && into > arch(u) + 1.0) as i32 as f32 * 0.42;
+        let chain = kind == 3 && (u - 0.2).abs() < 0.045 && into < sill - 26.0 && into % 6.0 < 4.0;
+        let k = if into > sill - 5.0 {
+            0.55
+        } else if chain {
+            0.06
+        } else {
+            wall + side
+        };
+        return ramp(&WINE, base * k, x, y);
+    }
+
+    //? A lamp burning behind it: flat gold, brightest low down, barred by a rail.
+    let up = (sill - into) / (sill - 22.0);
+    let rail = (sill - 13.0..sill - 11.0).contains(&into)
+        || into > sill - 13.0 && (off * 7.0).rem_euclid(1.0) < 0.16;
+    let shade = ramp(&WINE, base * 0.30, x, y);
+    if rail {
+        return shade;
+    }
+    let from_floor = sill - into;
+    let seen = match kind {
+        //* Somebody at the rail, head wrapped.
+        1 => {
+            let d = u - 0.18;
+            let body = d.abs() < 0.20 - 0.002 * from_floor && from_floor < 27.0;
+            let head = (d / 0.15).hypot((from_floor - 31.0) / 5.0) < 1.0;
+            body || head
+        }
+        //* A bell nobody has taken yet.
+        9 => {
+            let d = into - 34.0;
+            let wide = 0.16 + 0.20 * (d / 22.0).clamp(0.0, 1.0).powi(3);
+            (0.0..22.0).contains(&d) && u.abs() < wide || d < 0.0 && u.abs() < 0.03
+        }
+        _ => false,
+    };
+    if seen {
+        return scale(shade, 0.8);
+    }
+    let lit = ramp(&GLOW, 0.92 - 0.75 * up - 0.16 * u.abs(), x, y);
+    mix(shade, lit, (0.35 + 1.5 * base).min(1.0))
 }
 
 //? A lamp's light on what is round it.
@@ -237,63 +333,43 @@ fn lamplight(c: &mut Canvas, x: i32, y: i32, r: i32) {
                 && a > 0.0
             {
                 let k = (1.0 - d).powi(2);
-                c.set(
-                    x + dx,
-                    y + dy,
-                    add(scale(col, 1.0 + 1.2 * k), scale(LAMP, 0.22 * k)),
-                    a,
-                );
+                let lit = add(scale(col, 1.0 + 1.2 * k), scale(LAMP, 0.22 * k));
+                c.set(x + dx, y + dy, lit, a);
             }
         }
     }
 }
 
 //? The timbers the bell was lowered from, at the sides, and the chains that did it, each
-//? link as tall as she is; the middle is the bell's.
+//? link as tall as she is. The middle is the bell's.
 pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
     let s = seed.wrapping_add(212);
     let mut c = Canvas::new(w, h);
     let (wi, hi) = (w as i32, h as i32);
-    for (k, at) in [0.205f32, 0.245, 0.655, 0.70].into_iter().enumerate() {
-        let k = k as i32;
-        let x0 = at * wi as f32;
-        let end = hi as f32 * (0.34 + 0.40 * rand01(k, 1, s + 61));
-        const LINK: f32 = 34.0;
-        for y in 0..end as i32 {
-            let sway = 5.0 * (y as f32 * 0.004 + k as f32).sin();
-            let n = (y as f32 / LINK).floor() as i32;
-            let v = y as f32 - (n as f32 + 0.5) * LINK;
-            for dx in -12..=12i32 {
-                let u = dx as f32;
-                //* Links face-on and edge-on by turns, each running into the next.
-                let face = n % 2 == 0;
+    let fade = |y: i32| 1.0 - 0.5 * y as f32 / hi as f32;
+    for (k, at) in [0.215f32, 0.70].into_iter().enumerate() {
+        let x0 = (at * wi as f32) as i32;
+        let end = (hi as f32 * (0.42 + 0.22 * k as f32)) as i32;
+        const LINK: i32 = 40;
+        for y in 0..end {
+            let face = y.div_euclid(LINK) % 2 == 0;
+            let v = (y.rem_euclid(LINK) - LINK / 2).abs();
+            for dx in -11..=11i32 {
+                //* Links face-on and edge-on by turns, square-shouldered.
                 let on = if face {
-                    let d = (u / 10.0).hypot(v / 21.0);
-                    (0.52..1.0).contains(&d)
+                    dx.abs() > 5 || v > LINK / 2 - 7
                 } else {
-                    u.abs() < 3.5
+                    dx.abs() < 4
                 };
-                if !on {
+                if !on || face && dx.abs() > 9 && v > LINK / 2 - 3 {
                     continue;
                 }
-                let lit = if u < -4.0 || !face && u < -1.0 {
-                    1.7
+                let lit = if dx < -8 || !face && dx < -1 {
+                    1.6
                 } else {
-                    0.9
+                    0.95
                 };
-                let rust = fbm(u * 0.2, y as f32 * 0.06, s + 62, 3);
-                let iron = mix(
-                    IRON,
-                    scale(RUST, 0.62),
-                    ((rust - 0.4) * 3.0).clamp(0.0, 0.9),
-                );
-                let fade = 1.0 - 0.5 * y as f32 / hi as f32;
-                c.set(
-                    (x0 + sway) as i32 + dx,
-                    y,
-                    scale(iron, lit * fade * 0.85),
-                    1.0,
-                );
+                c.set(x0 + dx, y, scale(IRON, lit * fade(y)), 1.0);
             }
         }
     }
@@ -306,33 +382,33 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
             for x in (x0.min(x1) - pad) as i32..=(x0.max(x1) + pad) as i32 {
                 let (px, py) = (x as f32 + 0.5 - x0, y as f32 + 0.5 - y0);
                 let (u, v) = (px * ux + py * uy, py * ux - px * uy);
-                //* Edges chewed and split with age.
-                let bite = 3.5 * (value_noise(u * 0.10, v.signum() * 5.0, s + 8) - 0.55).max(0.0);
-                if !(0.0..long).contains(&u) || v.abs() > thick - bite * 2.0 {
+                if !(0.0..long).contains(&u) || v.abs() > thick {
                     continue;
                 }
-                let grain = value_noise(u * 0.05, v * 0.9, s + 3);
-                let mut l = k * (0.6 + 0.4 * grain);
-                if value_noise(u * 0.018, v * 0.6, s + 9) > 0.78 {
-                    l *= 0.45;
-                }
-                if v.abs() > thick - 1.5 {
-                    l *= if v < 0.0 { 1.5 } else { 0.45 };
-                }
-                let fade = 1.0 - 0.55 * y as f32 / hi as f32;
-                c.set(x, y, scale(TIMBER, l * fade), 1.0);
+                //* Three tones and a line of grain.
+                let grain = (v + thick * 0.2).abs() < 0.6 && (u * 0.03).fract() < 0.7;
+                let l = if v < -thick + 2.0 {
+                    1.45
+                } else if v > thick - 2.0 {
+                    0.5
+                } else if grain {
+                    0.72
+                } else {
+                    0.95
+                };
+                c.set(x, y, scale(TIMBER, l * k * fade(y)), 1.0);
             }
         }
     };
-    const LIFT: f32 = 196.0;
+    const LIFT: f32 = 204.0;
     let floors = (hi as f32 / LIFT) as i32 + 1;
     let posts = [0.045f32, 0.15, 0.80, 0.94];
     for k in 0..floors {
         let y = k as f32 * LIFT + 40.0;
         for (n, pair) in posts.chunks(2).enumerate() {
             let (a, b) = (pair[0] * wi as f32, pair[1] * wi as f32);
-            //* Braces first, each lift the other way; here and there one has dropped at an end.
             let (from, to) = if k % 2 == 0 { (a, b) } else { (b, a) };
+            //* Braces, each lift the other way; here and there one has come away at an end.
             if hash(k, n as i32, s + 7).is_multiple_of(4) {
                 beam(
                     from,
@@ -340,17 +416,17 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
                     from + (to - from) * 0.45,
                     y + LIFT * 0.95,
                     5.0,
-                    0.62,
+                    0.6,
                 );
             } else {
-                beam(from, y, to, y + LIFT, 5.0, 0.62);
+                beam(from, y, to, y + LIFT, 5.0, 0.6);
             }
-            beam(a - 24.0, y, b + 24.0, y, 9.0, 0.95);
+            beam(a - 24.0, y, b + 24.0, y, 9.0, 0.85);
         }
     }
     for p in posts {
         let x = p * wi as f32;
-        beam(x, 0.0, x, hi as f32, 11.0, 0.85);
+        beam(x, 0.0, x, hi as f32, 11.0, 0.78);
     }
     //? Lamps hung from the cross beams, not from every one.
     for k in 0..floors {
@@ -367,7 +443,7 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
             for dy in 0..13 {
                 for dx in -5..=5i32 {
                     let frame = dx.abs() == 5 || dy == 0 || dy == 12 || dx == 0 && dy < 3;
-                    let col = if frame { IRON } else { mix(LAMP, LIGHT, 0.5) };
+                    let col = if frame { IRON } else { GLOW[3] };
                     c.set(x + dx, y + 26 + dy, col, 1.0);
                 }
             }
@@ -377,53 +453,84 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
     c
 }
 
-//? The rims and walls she walks by: big clay blocks, none of them whole any more.
+//? The rims and walls she walks by: long even blocks, like the other floors'. Once in a while
+//? one is missing, or has lost a corner.
 pub(super) fn masonry(x: i32, y: i32, s: u32) -> Rgb {
-    let s = s + 71;
     const HIGH: i32 = 16;
-    const WIDE: i32 = 34;
+    const WIDE: i32 = 36;
+    let s = s + 71;
     let row = y.div_euclid(HIGH);
-    let off = (hash(0, row, s) % 17) as i32 + if row % 2 == 0 { 0 } else { WIDE / 2 };
+    let off = (hash(0, row, s) % 13) as i32 + if row % 2 == 0 { 0 } else { WIDE / 2 };
     let (col, ix) = ((x + off).div_euclid(WIDE), (x + off).rem_euclid(WIDE));
     let iy = y.rem_euclid(HIGH);
-    let (fx, fy) = (x as f32, y as f32);
-    //* Corners knocked off: the joint eats into the block.
-    let chip = 3.6 * (value_noise(fx * 0.17, fy * 0.17, s + 1) - 0.45).max(0.0) * 2.0;
-    let edge = ix.min(WIDE - 1 - ix).min(iy).min(HIGH - 1 - iy) as f32;
-    let tone = 0.74 + 0.36 * rand01(col, row, s + 2);
-    let grain = (fbm(fx * 0.18, fy * 0.18, s + 3, 3) - 0.5) * 0.34;
-    let mut px = if rand01(col, row, s + 4) < 0.055 {
-        //* Gone: a hole, with the far side of it just showing.
-        let shade = if iy < 5 || ix < 3 { 0.16 } else { 0.30 };
-        scale(CLAY, shade + grain * 0.2)
-    } else if edge < chip.max(1.0) {
-        rgb(38, 25, 21)
-    } else {
-        let lit = if edge < chip + 2.0 && iy < HIGH / 2 {
-            1.22
+    let mortar = rgb(36, 20, 26);
+    if ix == 0 || iy == 0 {
+        return mortar;
+    }
+    let kind = hash(col, row, s + 1) % 36;
+    if kind == 0 {
+        //* Gone: dark, with the light on the sill of it.
+        return if iy < HIGH - 2 {
+            rgb(24, 13, 19)
         } else {
-            1.0
+            rgb(84, 48, 46)
         };
-        scale(rgb(118, 80, 58), (tone + grain) * lit)
+    }
+    //* A corner off, cut straight.
+    let corner = match kind {
+        1 | 2 => ix + iy < 8,
+        3 | 4 => WIDE - ix + iy < 8,
+        _ => false,
     };
-    //* The face of it spalled away: paler, rough, no joints left.
-    let spall = fbm(fx * 0.018, fy * 0.030, s + 5, 4);
-    if spall > 0.60 {
-        let (crack, block) = cracked(fx, fy, 8.0, s + 6);
-        let k = 0.62 + 0.36 * (block % 53) as f32 / 53.0;
-        px = scale(rgb(104, 76, 62), if crack < 0.9 { k * 0.6 } else { k });
-    } else if spall > 0.585 {
-        px = scale(px, 0.45);
+    if corner {
+        return mortar;
     }
-    //* Soot, lime and rust, in runs.
-    let run = value_noise(fx * 0.09, fy * 0.010, s + 7);
-    if run > 0.68 {
-        px = mix(px, scale(LIME, 0.62), ((run - 0.68) * 2.2).min(0.42));
-    } else if run < 0.24 {
-        px = mix(px, scale(RUST, 0.55), ((0.24 - run) * 3.0).min(0.5));
+    let (fx, fy) = (x as f32, y as f32);
+    //? Where the face has come off: the small old brick behind it, in a clean-edged hollow.
+    //* In steps, half a block at a time: it broke along its joints.
+    let off_at = |x: i32, y: i32| {
+        let (cx, cy) = (x.div_euclid(WIDE / 2), y.div_euclid(HIGH / 2));
+        value_noise(cx as f32 * 0.43, cy as f32 * 0.40, s + 5) > 0.80
+    };
+    if off_at(x + off, y) {
+        if !off_at(x + off, y - 3) || !off_at(x + off - 2, y) {
+            return rgb(28, 16, 22);
+        }
+        let r2 = y.div_euclid(6);
+        let x2 = x + if r2 % 2 == 0 { 0 } else { 7 };
+        if x2.rem_euclid(14) == 0 || y.rem_euclid(6) == 0 {
+            return rgb(42, 23, 28);
+        }
+        let k = 0.62 + 0.26 * rand01(x2.div_euclid(14), r2, s + 6);
+        return scale(rgb(122, 62, 54), k);
     }
-    scale(
-        px,
-        1.0 - 0.5 * (fbm(fx * 0.008, fy * 0.012, s + 8, 3) - 0.5).max(0.0) * 2.0,
-    )
+    //? Split right through: one thin line, corner to corner.
+    if matches!(kind, 5 | 6) {
+        let at = 8.0 + 19.0 * iy as f32 / HIGH as f32;
+        let at = at + 5.0 * (value_noise(fy * 0.4, col as f32, s + 7) - 0.5);
+        let d = ix as f32 - at;
+        if (0.0..1.0).contains(&d) {
+            return mortar;
+        }
+    }
+    let tone = 0.84 + 0.26 * rand01(col, row, s + 2);
+    let lit = if iy == 1 || ix == 1 && iy < HIGH - 2 {
+        1.18
+    } else if iy == HIGH - 1 {
+        0.80
+    } else {
+        1.0
+    };
+    //* A tooled face: three flat tones of it, not a haze.
+    let face = fbm(fx * 0.13, fy * 0.22, s + 8, 3) - 0.5;
+    let face = (face * 7.0).round() / 7.0 * 0.42;
+    let mut px = scale(rgb(112, 66, 62), (tone + face) * lit);
+    //* Runs of damp from the top down.
+    let run = value_noise(fx * 0.11, fy * 0.009, s + 9);
+    if run > 0.72 {
+        px = scale(px, 0.82);
+    } else if run < 0.20 {
+        px = mix(px, scale(RUST, 0.72), 0.28);
+    }
+    px
 }

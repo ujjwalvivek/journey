@@ -49,11 +49,11 @@ Chosen: LDtk (D-011). Claude writes the .ldtk JSON; Vivek can open it in LDtk.
 
 ## The founder (sixth fight)
 
-A fight on its own after floor 5, under the great bell. Sketch, to be designed in detail later:
+A fight on its own after floor 5. Built 2026-12-16: [steps/15](steps/15-founder.md).
 
-1. **The rim.** The founder fights with a bell on a chain, in long phrases on the foundry's beat. The drop hammers around the pit keep the beat.
-2. **The bell.** He climbs onto the great bell and it swings over the pit. The arena moves; you grapple to the bell and to him as it swings.
-3. **The rope.** Beaten, he holds on. You cut the rope. The bell falls and rings once (LORE.md).
+1. **The rim.** A bell on a long chain, in phrases of three to five, with slams to jump between them.
+2. **The bell.** He leaps to the crown and the foundry's machine swings it. The ground tilts, his tolls throw her off, and she hooks her way back up.
+3. **The rope.** Beaten, he holds on. She cuts the rope. The bell falls and rings once (LORE.md).
 
 ## Entrances: a scene for every Warden (asked for 2026-12-16, not built)
 

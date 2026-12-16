@@ -65,7 +65,7 @@ Each floor adds one enemy, one move with its gear, and one material set for the 
 | 12 | 3. Chain shafts. First pass done: [steps/12](steps/12-chain-shafts.md) | Rigger (a moving anchor), drop hammers on the beat, the swing (hold the grapple) and the longer cape; chains, shafts |
 | 13 | 4. Furnaces. First pass done: [steps/13](steps/13-furnaces.md) | Ladles that fill the pits, steam vents, the down strike and the pauldron, the Stoker (fire no parry answers), a Warden standing in the melt |
 | 14 | 5. Casting floor. First pass done: [steps/14](steps/14-casting-floor.md) | The great bell as the level, the Moulder (feints), the Listener (a Warden who has to be attacked) |
-| 15 | 6. The pit | The founder, three parts (LEVELS.md) |
+| 15 | 6. The pit. First pass done: [steps/15](steps/15-founder.md) | The founder, three parts (LEVELS.md) |
 | 16 | The ending | The great bell falls; the tower at night with the workers who were spared |
 
 Also to build: an entrance scene for every Warden and the founder (LEVELS.md), all in one go once floor 5's Warden exists.

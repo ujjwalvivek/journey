@@ -47,6 +47,8 @@ A parry on the beat rings the tuner's rod against their bronze armour, loud enou
 
 The founder is a sixth fight of his own, in the pit under the great bell (see LEVELS.md). When he is beaten, the tuner cuts the great bell's rope. It falls into the pit and rings once as it lands: one note so loud that everyone in the foundry hears it through the wraps, and the founder hears his bell. Then it cracks.
 
+Up close, under SO THAT I MAY HEAR IT, the bell has one more line in small letters that the casting floor does not show: ONE LAST TIME. He could hear once, and this is all he wants.
+
 The hammers stop. For the first time, the foundry is silent.
 
 Credits run over the bell tower at night. The workers you spared (answered with a parry and left alive) climb up into it, take their wraps off, and ring the small bells that are left. Spare everyone and the tower is full. Kill everyone and it is empty and silent. Nothing in the game tells you this will happen.

@@ -833,3 +833,203 @@ pub(super) fn shaft_warden(c: &mut Canvas, look: &Look, time: f32) -> Vec2 {
     disc(c, hand, 2.0, PLATE_DARK);
     knot + down * 8.0
 }
+
+//? The Stoker: a round iron stove strapped to its chest by a harness, its pipe up over the
+//? shoulder with a lid on top. Small wrapped head behind it, long gloves, a wide stance.
+//? Returns the door's middle.
+pub(super) fn stoker(c: &mut Canvas, look: &Look, time: f32) -> Vec2 {
+    const K: f32 = 1.2;
+    let breath = (time * 2.1).sin() * 0.5;
+    //? `fire`: how bright the grate. `door`: how far open. `lid`: how far the lid lifts.
+    let (mut lean, mut crouch, mut fire, mut door, mut lid) = (-0.06, breath, 0.35, 0.0, 0.0);
+    let mut legs = ((0.36, 0.3), (-0.36, 0.25));
+    let mut slack = false;
+    match look.state {
+        EnemyState::Patrol { .. } | EnemyState::Approach if look.walking => {
+            let phase = time * 4.2;
+            legs = stride(phase);
+            crouch = phase.sin().abs() * 1.4;
+            lean = -0.10 + phase.cos() * 0.03;
+        }
+        EnemyState::MeleeWindup { .. } => {
+            //* Feet wide, leaning back against the weight; the fire climbs, the lid rattles.
+            let t = ease((look.windup_t / 0.5).min(1.0));
+            fire = 0.35 + 0.65 * look.windup_t;
+            lean = -0.06 - 0.24 * t;
+            crouch = 3.6 * t + (time * 60.0).sin() * 0.5 * look.windup_t;
+            lid = ((time * 34.0).sin() * 0.5 + 0.5) * 2.4 * look.windup_t;
+            legs = (
+                (0.36 + 0.34 * t, 0.3 + 0.4 * t),
+                (-0.36 - 0.34 * t, 0.25 + 0.2 * t),
+            );
+        }
+        EnemyState::Aim { .. } => {
+            fire = 1.0;
+            door = ease((look.windup_t / 0.2).min(1.0));
+            lean = -0.30 + 0.16 * look.windup_t;
+            crouch = 3.6;
+            lid = 3.0;
+            legs = ((0.8, 0.7), (-0.7, 0.4));
+        }
+        EnemyState::Cooldown { .. } => {
+            fire = 0.22;
+            lean = 0.06;
+            crouch = 1.5 + breath * 1.6;
+        }
+        EnemyState::Staggered { .. } => {
+            fire = 0.0;
+            lean = 0.34 + (time * 5.0).sin() * 0.04;
+            crouch = 4.0;
+            legs = ((0.7, 1.1), (-0.2, 0.9));
+            slack = true;
+        }
+        EnemyState::Dead => {
+            fire = 0.0;
+            lean = 0.9;
+            crouch = 8.0;
+            legs = ((1.2, 2.0), (0.8, 1.8));
+            slack = true;
+        }
+        _ => {}
+    }
+    let hip = ORIGIN + Vec2::new(-2.0, -12.0 * K + crouch);
+    let up = rotate(Vec2::new(0.0, -1.0), lean);
+    let across = rotate(Vec2::new(1.0, 0.0), lean);
+    let shoulder = hip + up * 12.5;
+    leg(c, hip + Vec2::new(-2.4, 0.0), legs.1, 6.0 * K, 4.0, 0.7);
+
+    //? The pipe, behind the head, its lid on a hinge.
+    let pipe = shoulder - across * 4.5 + up * 1.0;
+    let top = pipe + up * 14.0;
+    line(c, pipe, top, 4.4, scale(IRON, 0.75));
+    line(c, pipe + across * 1.1, top + across * 1.1, 1.0, IRON_HI);
+    line(c, top - across * 2.6, top + across * 2.6, 1.8, IRON);
+    let hinge = top - across * 2.8 + up * 1.6;
+    let cap = hinge + rotate(across, -lid * 0.28) * 6.6;
+    line(c, hinge, cap, 2.2, BRONZE);
+    line(c, hinge + up * 0.8, cap + up * 0.8, 0.8, BRONZE_HI);
+
+    //? Back and shoulders, under a hide coat.
+    let torso = [
+        shoulder - across * 5.2,
+        shoulder + across * 3.0 + up * 1.6,
+        hip + Vec2::new(4.0, 0.0),
+        hip + Vec2::new(-5.2, 0.0),
+    ];
+    fill_polygon(c, &torso, HIDE);
+    line(c, torso[0], torso[3], 1.4, HIDE_DARK);
+    let skirt = [
+        hip + Vec2::new(-5.6, -1.5),
+        hip + Vec2::new(5.0, -1.5),
+        hip + Vec2::new(5.6, 7.0),
+        hip + Vec2::new(-6.4, 8.0),
+    ];
+    fill_polygon(c, &skirt, HIDE_DARK);
+    leg(c, hip + Vec2::new(2.6, 0.0), legs.0, 6.0 * K, 4.0, 1.0);
+
+    //? Head low behind the stove: wraps, and round smoked glasses.
+    let head = shoulder + across * 1.6 + up * 4.6;
+    disc(c, head, 3.9, WRAP);
+    line(
+        c,
+        head - across * 3.4 + up * 1.2,
+        head - across * 1.8 - up * 2.8,
+        1.0,
+        WRAP_DARK,
+    );
+    line(c, head - across * 3.6, head + across * 3.8, 1.3, SLIT);
+    disc(c, head + across * 2.2, 1.7, SLIT);
+    if fire > 0.5 {
+        disc(c, head + across * 2.6, 0.8, WARM);
+    }
+
+    //? The stove: a drum with two hoops, rounded at top and bottom.
+    let belly = hip + across * 7.6 + up * 7.0;
+    let drum = [
+        (-5.0, 10.0),
+        (4.4, 10.0),
+        (7.4, 6.5),
+        (7.8, -5.5),
+        (5.0, -9.0),
+        (-5.0, -9.0),
+    ]
+    .map(|(x, y)| belly + across * x + up * y);
+    fill_polygon(c, &drum, IRON);
+    fill_polygon(
+        c,
+        &[
+            drum[0],
+            belly + across * -1.5 + up * 10.0,
+            belly + across * -1.5 - up * 9.0,
+            drum[5],
+        ],
+        scale(IRON, 0.62),
+    );
+    for h in [6.6, -6.2] {
+        line(
+            c,
+            belly - across * 5.0 + up * h,
+            belly + across * 7.4 + up * h,
+            1.3,
+            BRONZE_DARK,
+        );
+    }
+    line(c, drum[0], drum[1], 1.2, IRON_HI);
+    //* Iron this near the fire goes red.
+    if fire > 0.45 {
+        let k = (fire - 0.45) / 0.55;
+        line(
+            c,
+            belly + across * 6.6 + up * 4.8,
+            belly + across * 6.9 - up * 4.6,
+            1.6,
+            mix(IRON, rgb(206, 64, 24), k),
+        );
+    }
+    //? The door in front, seen nearly edge-on, with the fire behind its bars.
+    let mouth = belly + across * 4.6;
+    let coal = if fire <= 0.0 {
+        SLIT
+    } else {
+        mix(rgb(120, 34, 16), HOT, fire * fire)
+    };
+    fill_polygon(
+        c,
+        &[(-3.2, 4.4), (3.2, 4.4), (3.4, -4.2), (-3.2, -4.2)]
+            .map(|(x, y)| mouth + across * x + up * y),
+        coal,
+    );
+    if door > 0.05 {
+        let leaf = mouth + across * 3.2 + up * 4.4;
+        let out = rotate(across, -1.2 * door);
+        line(c, leaf, leaf + out * 8.0, 2.0, IRON_HI);
+    } else {
+        for x in [-1.8, 0.4, 2.6] {
+            line(
+                c,
+                mouth + across * x + up * 4.4,
+                mouth + across * x - up * 4.2,
+                0.9,
+                scale(IRON, 0.7),
+            );
+        }
+    }
+    //? Straps over the shoulder, and a glove on the side of the drum.
+    line(
+        c,
+        shoulder - across * 2.0 + up * 1.0,
+        drum[0],
+        1.5,
+        APRON_DARK,
+    );
+    let hand = if slack {
+        shoulder + across * 4.0 - up * 12.0
+    } else {
+        belly + across * 1.0 - up * 2.5
+    };
+    let elbow = shoulder.lerp(hand, 0.5) - across * 2.6 - up * 1.6;
+    line(c, shoulder, elbow, 3.4, HIDE_HI);
+    line(c, elbow, hand, 3.2, HIDE);
+    disc(c, hand, 2.2, HIDE_DARK);
+    mouth + across * 3.4
+}

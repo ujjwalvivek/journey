@@ -27,6 +27,7 @@ fn main() -> std::io::Result<()> {
         EnemyType::Caster,
         EnemyType::Bearer,
         EnemyType::Rigger,
+        EnemyType::Stoker,
     ];
     let (w, h) = (CELL * poses.len() * ZOOM, CELL * kinds.len() * ZOOM);
     let mut out = format!("P6 {w} {h} 255\n").into_bytes();

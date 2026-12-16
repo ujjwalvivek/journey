@@ -301,7 +301,91 @@ static SHAFTS: Piece = Piece {
     drone: [(26, 0.9), (33, 0.5), (38, 0.5)],
 };
 
-static PIECES: [&Piece; 3] = [&TOWER, &HALL, &SHAFTS];
+//? Floor 4, the furnaces: back to 100, F minor, low and pressing. The tune is short cries
+//? on the same few notes over bars that never rest, like something being beaten flat.
+static FURNACES: Piece = Piece {
+    bpm: 100,
+    bells: [
+        (53, false),
+        (56, true),
+        (58, false),
+        (60, false),
+        (63, true),
+        (65, false),
+        (68, true),
+        (70, false),
+    ],
+    bars: [41, 43, 44, 46, 48, 49, 51, 53, 55, 56, 58, 60, 61, 63, 65],
+    chords: [
+        (41, 0), //* F minor
+        (37, 5), //* D flat
+        (41, 0), //* F minor
+        (39, 6), //* E flat
+        (34, 3), //* B flat minor
+        (37, 5), //* D flat
+        (36, 4), //* C minor
+        (41, 0), //* F minor
+    ],
+    tune: [
+        &[
+            (0, 11, true),
+            (4, 12, false),
+            (8, 11, true),
+            (24, 9, false),
+            (28, 10, false),
+            (32, 12, true),
+            (48, 11, false),
+            (56, 9, true),
+            (64, 13, true),
+            (68, 12, false),
+            (72, 10, true),
+            (88, 9, false),
+            (96, 11, false),
+            (104, 8, false),
+            (112, 7, true),
+        ],
+        &[
+            (0, 14, true),
+            (8, 13, false),
+            (12, 12, false),
+            (16, 11, true),
+            (32, 12, false),
+            (36, 13, false),
+            (40, 12, true),
+            (64, 10, true),
+            (72, 12, false),
+            (80, 9, true),
+            (96, 11, false),
+            (100, 9, false),
+            (104, 8, true),
+            (116, 7, false),
+        ],
+    ],
+    under: [
+        &[(0, 0), (32, 5), (64, 3), (96, 4)],
+        &[(0, 0), (32, 5), (64, 3), (80, 5), (96, 4), (112, 0)],
+    ],
+    spread: [0, 4, 2, 7, 4, 9, 7, 2],
+    low: [[0, 3, 6, 10], [3, 7, 10, 14]],
+    high: [[2, 7, 11, 14], [5, 9, 13, 15]],
+    peal: &[
+        (0, 5),
+        (4, 5),
+        (8, 3),
+        (16, 4),
+        (20, 4),
+        (24, 1),
+        (32, 5),
+        (36, 3),
+        (40, 2),
+        (48, 1),
+        (56, 0),
+    ],
+    toll: 41,
+    drone: [(29, 1.0), (36, 0.5), (41, 0.45)],
+};
+
+static PIECES: [&Piece; 4] = [&TOWER, &HALL, &SHAFTS, &FURNACES];
 
 //? The music of a floor; test rooms and anything past the last floor with music get floor 1's.
 pub fn piece(floor: Option<usize>) -> &'static Piece {

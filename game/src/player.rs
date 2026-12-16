@@ -2011,31 +2011,32 @@ mod tests {
         }
     }
 
-    //? Runs off the edge of the test room's bell pit and comes down on each bell in turn.
-    //? `over` is how far above a bell's middle she strikes. True if she lands beyond it.
-    fn cross_on_bells(over: f32) -> bool {
-        let dev = include_str!("../assets/levels/dev.ldtk");
-        let source = crate::ldtk::read_level(dev, Some("Test_Strike")).unwrap();
-        let mut level = crate::level::Level::load(640.0, 360.0, 0);
-        level.reload_from_ldtk(source, 360.0);
+    //? Runs off `edge` toward `far` and comes down on each of `bells` in turn. `over` is how far
+    //? above a bell's middle she strikes. True if she lands at `far` having struck them all.
+    fn cross_on_bells(
+        level: &crate::level::Level,
+        bells: &[Vec2],
+        floor: f32,
+        (edge, far): (f32, f32),
+        over: f32,
+    ) -> bool {
         let config = PhysicsConfig::default();
-        let (edge, far) = (36.0 * 16.0, 70.0 * 16.0);
-        let floor = level.bell_floors[0];
-        let mut p = Player::new(Vec2::new(edge - 120.0, floor - 12.5));
+        let way = (far - edge).signum();
+        let mut p = Player::new(Vec2::new(edge - way * 64.0, floor - 12.5));
         p.abilities = Abilities::ALL;
-        let bells: Vec<Vec2> = level.grapple_nodes.iter().map(|n| n.position).collect();
         let mut next = 0;
         for tick in 1..900u64 {
             let pos = p.position();
-            if p.is_grounded() && pos.x > far {
+            if p.is_grounded() && (pos.x - far) * way > 0.0 {
                 return next == bells.len();
             }
             if level.burns(&p.entity.hurtbox()) {
                 return false;
             }
             p.frame_input = FrameInput::default();
-            p.frame_input.move_x = 1.0;
-            p.jump_to_consume = p.is_grounded() && edge - pos.x < 14.0 && pos.x < edge;
+            p.frame_input.move_x = way;
+            let left = (edge - pos.x) * way;
+            p.jump_to_consume = p.is_grounded() && (0.0..14.0).contains(&left);
             p.frame_input.jump_held = true;
             if let Some(bell) = bells.get(next) {
                 let off = bell.x - pos.x;
@@ -2069,16 +2070,95 @@ mod tests {
         false
     }
 
+    fn ways_on_bells(
+        level: &crate::level::Level,
+        bells: &[Vec2],
+        floor: f32,
+        ends: (f32, f32),
+    ) -> usize {
+        (30..110)
+            .step_by(4)
+            .filter(|o| cross_on_bells(level, bells, floor, ends, *o as f32))
+            .count()
+    }
+
+    //? Floor 4, as a person goes through it: the ledge over the first bell, the pits, the four
+    //? bells, the vent.
+    #[test]
+    fn the_furnaces_can_be_crossed() {
+        let level = crate::level::Level::load(640.0, 360.0, 3);
+        assert_eq!(level.floor, Some(3));
+        let y = |row: f32| level.top + row * 16.0;
+        let bells: Vec<Vec2> = level.grapple_nodes.iter().map(|n| n.position).collect();
+        let ways = ways_on_bells(&level, &bells[1..5], y(62.0), (84.0 * 16.0, 50.0 * 16.0));
+        println!("four bells: {ways} of 20");
+        assert!((5..20).contains(&ways));
+
+        let config = PhysicsConfig::default();
+        //* Jump at the edge, dash `wait` ticks later. Where she comes down, and how far below.
+        let leap = |from: Vec2, edge: f32, way: f32, dash: Option<u64>| {
+            let mut p = Player::new(from);
+            p.abilities = Abilities::ALL;
+            p.entity.facing_right = way > 0.0;
+            let mut jumped = None;
+            for tick in 1..400u64 {
+                let pos = p.position();
+                if jumped.is_some_and(|t| tick > t + 3) && p.is_grounded() {
+                    return Some(pos);
+                }
+                p.frame_input = FrameInput::default();
+                p.frame_input.move_x = way;
+                p.frame_input.jump_held = true;
+                let left = (edge - pos.x) * way;
+                p.jump_to_consume =
+                    jumped.is_none() && p.is_grounded() && (0.0..8.0).contains(&left);
+                if p.jump_to_consume {
+                    jumped = Some(tick);
+                }
+                p.combat_snapshot.dash_pressed =
+                    dash.is_some_and(|d| jumped.is_some_and(|t| tick == t + d));
+                p.fixed_update(
+                    1.0 / 60.0,
+                    tick,
+                    60,
+                    level.solid_aabbs(),
+                    level.one_way_aabbs(),
+                    level.wall_aabbs(),
+                    &config,
+                );
+            }
+            None
+        };
+        for (name, from, edge, far, floor) in [
+            ("first ladle", 45.0, 49.0, 62.0, 24.0),
+            ("second ladle", 64.0, 69.0, 82.0, 23.0),
+            ("the standing pit", 92.0, 96.0, 110.0, 24.0),
+            ("third ladle", 10.0, 14.0, 27.0, 86.0),
+            ("fourth ladle", 29.0, 34.0, 47.0, 85.0),
+        ] {
+            let start = Vec2::new(from * 16.0, y(floor) - 12.5);
+            let over = |dash| {
+                leap(start, edge * 16.0, 1.0, dash)
+                    .is_some_and(|p| p.x > far * 16.0 - 4.0 && p.y < y(floor + 1.5))
+            };
+            let ways = (6..36).filter(|d| over(Some(*d))).count();
+            println!("{name}: {ways} of 30 dashes, plain jump {}", over(None));
+            assert!(ways >= 6, "{name}: {ways}");
+        }
+    }
+
     #[test]
     fn she_can_cross_on_bells_by_striking_down() {
-        let ways: Vec<i32> = (30..110)
-            .step_by(4)
-            .filter(|o| cross_on_bells(*o as f32))
-            .collect();
-        println!("strikes from {ways:?} px over");
-        assert!(ways.len() >= 5, "{ways:?}");
+        let dev = include_str!("../assets/levels/dev.ldtk");
+        let source = crate::ldtk::read_level(dev, Some("Test_Strike")).unwrap();
+        let mut level = crate::level::Level::load(640.0, 360.0, 0);
+        level.reload_from_ldtk(source, 360.0);
+        let bells: Vec<Vec2> = level.grapple_nodes.iter().map(|n| n.position).collect();
+        let ends = (36.0 * 16.0, 70.0 * 16.0);
+        let ways = ways_on_bells(&level, &bells, level.bell_floors[0], ends);
+        println!("{ways} of 20 heights to strike from");
         //* Not for free: too early or too late and she is in the metal.
-        assert!(ways.len() < 20);
+        assert!((5..20).contains(&ways), "{ways}");
     }
 
     #[test]

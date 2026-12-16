@@ -21,6 +21,7 @@ pub mod level;
 pub mod level_editor;
 pub mod met;
 pub mod molten;
+pub mod offering;
 mod player;
 pub mod pour;
 pub mod projectile;
@@ -30,6 +31,8 @@ pub mod rope;
 pub mod save;
 pub mod score;
 pub mod screens;
+pub mod surge;
+pub mod wader;
 use audio::{AudioAssets, AudioEvent};
 use benchmark::BenchmarkState;
 use combat::moves::MoveDatabase;
@@ -76,6 +79,7 @@ fn floor_name(level_id: &str) -> Option<&'static str> {
         "Floor1_BellTower" => Some("THE BELL TOWER"),
         "Floor2_TuningHall" => Some("THE TUNING HALL"),
         "Floor3_ChainShafts" => Some("THE CHAIN SHAFTS"),
+        "Floor4_Furnaces" => Some("THE FURNACES"),
         _ => None,
     }
 }
@@ -301,6 +305,8 @@ pub struct JourneyGame {
     rigging: rigging::Rigging,
     hammers: Vec<hammer::Hammer>,
     pours: Vec<pour::Pour>,
+    surges: Vec<surge::Surge>,
+    offering: Option<offering::Offering>,
     //? Seconds since the floor's name was stamped on screen, while it shows.
     floor_title_t: Option<f32>,
     //? Unlocks already taken this run (indices into level.unlocks).
@@ -603,6 +609,8 @@ impl JourneyGame {
         self.rigging = rigging::Rigging::default();
         self.hammers.clear();
         self.pours.clear();
+        self.surges.clear();
+        self.offering = None;
         self.hang_bells();
         self.projectiles = ProjectilePool::new();
         self.molten = molten::Molten::default();
@@ -622,6 +630,10 @@ impl JourneyGame {
     //? What hangs on this floor, its hammers and its ladles.
     fn hang_bells(&mut self) {
         self.rigging.place(&self.level);
+        match (&mut self.offering, self.level.offering) {
+            (Some(o), Some(at)) => o.at = at,
+            (o, at) => *o = at.map(offering::Offering::new),
+        }
         if self.pours.len() != self.level.pours.len() {
             let made = self.level.pours.iter();
             self.pours = made
@@ -738,6 +750,14 @@ impl JourneyGame {
                     let hang = rigger::Hang::new(pos, top + level.top);
                     enemy.entity.position = hang.body();
                     enemy.hang = Some(hang);
+                }
+                //* Over standing metal, a Warden is in it.
+                if kind == enemy::EnemyType::Warden
+                    && !hangs
+                    && let Some((lo, hi, surface)) = level.pool_under(pos)
+                {
+                    enemy.wade = Some(wader::Wade::new(lo, hi, surface));
+                    enemy.entity.position.y = surface - wader::CHEST;
                 }
                 if kind == enemy::EnemyType::Warden {
                     match level.floor.and_then(|f| met.get(f, i)) {
@@ -950,11 +970,30 @@ impl JourneyGame {
         } else if let Some(enemy) = self.enemies.iter_mut().find(|e| {
             e.is_alive()
                 && !e.is_kneeling()
-                && her.y < e.entity.position.y - 8.0
-                && blade.check_collision(&e.entity.hurtbox())
+                && match e.wade {
+                    Some(w) => {
+                        let helm = w.helm(e.entity.position.x, e.entity.facing_right);
+                        her.y < helm.center.y && blade.check_collision(&helm)
+                    }
+                    None => {
+                        her.y < e.entity.position.y - 8.0
+                            && blade.check_collision(&e.entity.hurtbox())
+                    }
+                }
         }) {
-            enemy.ring_helm();
-            on = Some(("helm", 3));
+            on = if enemy.wade.is_some() {
+                if enemy.crack_helm() {
+                    self.clock.hitstop(9);
+                    self.pending_game_audio.push(AudioEvent::ParryNote(0));
+                    self.pending_game_audio.push(AudioEvent::Hit);
+                    Some(("cracked helm", 0))
+                } else {
+                    Some(("helm", 2))
+                }
+            } else {
+                enemy.ring_helm();
+                Some(("helm", 3))
+            };
         } else if let Some(bell) = self.rigging.bells.iter_mut().find(|b| {
             let body = engine::AABB::new(b.centre(), engine::Vec2::new(26.0, 26.0));
             her.y < b.centre().y - 6.0 && blade.check_collision(&body)
@@ -1113,12 +1152,18 @@ impl JourneyGame {
             let cols = (p.area.min().x / 16.0) as usize..(p.area.max().x / 16.0) as usize;
             for col in cols {
                 let deep = (row..last)
-                    .take_while(|&r| m.material_at(col, r).is_none())
+                    .take_while(|&r| {
+                        matches!(m.material_at(col, r), None | Some(ldtk::Material::Timber))
+                    })
                     .count();
                 if deep == 0 {
                     continue;
                 }
-                let (left, bottom) = (col as f32 * 16.0, top + (row + deep) as f32 * 16.0);
+                //* Over standing metal it covers that one's skin: one body, no seam.
+                let on = m.material_at(col, row + deep) == Some(ldtk::Material::Molten);
+                let under = if on { 16.0 } else { 0.0 };
+                let left = col as f32 * 16.0;
+                let bottom = top + (row + deep) as f32 * 16.0 + under;
                 match out.last_mut() {
                     Some(c) if c.seed == n && c.right == left && c.bottom == bottom => {
                         c.right += 16.0;
@@ -1379,6 +1424,8 @@ impl GameApp for JourneyGame {
             rigging: rigging::Rigging::default(),
             hammers: Vec::new(),
             pours: Vec::new(),
+            surges: Vec::new(),
+            offering: None,
             floor_title_t: None,
             collected: Vec::new(),
             rung: Vec::new(),
@@ -1531,7 +1578,7 @@ impl GameApp for JourneyGame {
                 .enemies
                 .iter()
                 .enumerate()
-                .filter(|(_, e)| e.is_staggered())
+                .filter(|(_, e)| e.is_staggered() && e.wade.is_none())
                 .filter(|(i, _)| self.player.last_worker != Some(*i))
                 .map(|(i, e)| (i, e.hook_point()))
                 .filter(|(_, at)| (*at - player_pos).length() <= range * 1.5)
@@ -1647,11 +1694,23 @@ impl GameApp for JourneyGame {
                 self.pending_game_audio.push(AudioEvent::Splash);
             }
             for enemy in self.enemies.iter_mut().filter(|e| e.is_alive()) {
-                if p.burns(&enemy.entity.hurtbox()) {
+                if enemy.wade.is_none() && p.burns(&enemy.entity.hurtbox()) {
                     enemy.kill();
                     self.molten.splash(enemy.entity.position);
                     log::debug!("metal takes {:?}", enemy.enemy_type);
                 }
+            }
+        }
+        //? The metal where the Warden stands, as high as the ladles have filled it.
+        for enemy in &mut self.enemies {
+            let at = enemy.entity.position.x;
+            if let Some(w) = &mut enemy.wade {
+                w.surface = self
+                    .pours
+                    .iter()
+                    .filter(|p| p.area.min().x < at && p.area.max().x > at)
+                    .filter_map(|p| p.surface())
+                    .fold(w.still, f32::min);
             }
         }
         if under_hammer {
@@ -1731,6 +1790,7 @@ impl GameApp for JourneyGame {
                 e.in_fight()
                     && e.is_alive()
                     && e.hang.is_none()
+                    && e.wade.is_none()
                     && !matches!(e.state, enemy::EnemyState::Staggered { .. })
             }) {
                 //? As wide as the drawn body, not the narrower box they walk the level with.
@@ -1857,6 +1917,7 @@ impl GameApp for JourneyGame {
                 self.great_bells = Self::build_great_bells(&self.level);
                 self.projectiles = ProjectilePool::new();
                 self.molten = molten::Molten::default();
+                self.surges.clear();
             }
 
             //? Collapse prev/cur gap so interpolation_alpha can't jitter the camera while dead.
@@ -2010,6 +2071,18 @@ impl GameApp for JourneyGame {
                 if let Some(throw) = enemy.threw {
                     self.molten.throw(throw, enemy.handle(idx));
                     self.pending_game_audio.push(AudioEvent::Fling);
+                }
+                for (kind, at, side) in enemy.loosed.drain(..) {
+                    let (lo, hi) = match (enemy.wade, enemy.spawn_platform) {
+                        (Some(w), _) => (w.lo, w.hi),
+                        (_, Some(p)) => (p.min().x, p.max().x),
+                        _ => (f32::MIN, f32::MAX),
+                    };
+                    self.surges.push(surge::Surge::new(kind, at, side, lo, hi));
+                    self.pending_game_audio.push(match kind {
+                        surge::Kind::Fire => AudioEvent::Fling,
+                        surge::Kind::Wave => AudioEvent::Hammer,
+                    });
                 }
                 if enemy.struck_this_tick {
                     log::debug!(
@@ -2180,7 +2253,11 @@ impl GameApp for JourneyGame {
                         engine::Vec2::new(120.0, -40.0),
                         away,
                     );
-                    let sound = if enemy.enemy_type == enemy::EnemyType::Bearer {
+                    let dull = matches!(
+                        enemy.enemy_type,
+                        enemy::EnemyType::Bearer | enemy::EnemyType::Stoker
+                    );
+                    let sound = if dull {
                         AudioEvent::Turned
                     } else {
                         AudioEvent::Strike
@@ -2337,6 +2414,44 @@ impl GameApp for JourneyGame {
                 self.pending_game_audio.push(AudioEvent::Strike);
                 self.pending_game_audio
                     .push(AudioEvent::ParryNote(enemy.strike_note.saturating_sub(3)));
+            }
+        }
+        //? Fire along the floor and waves in the metal: over them, or dead.
+        {
+            let solids = self.level.solid_aabbs();
+            self.surges.retain_mut(|s| s.step(solids));
+            let warden = self.enemies.iter().find_map(|e| e.wade.as_ref());
+            for s in &mut self.surges {
+                if let (surge::Kind::Wave, Some(w)) = (s.kind, warden) {
+                    s.base = w.surface;
+                }
+            }
+            let hurt = self.player.entity.hurtbox();
+            let by = self.surges.iter().find(|s| s.hits(&hurt)).map(|s| s.kind);
+            if let (Some(kind), false, false) = (by, untouchable, self.player.is_dead) {
+                self.note_death(match kind {
+                    surge::Kind::Fire => "fire",
+                    surge::Kind::Wave => "wave",
+                });
+                self.player.enter_death();
+                self.death_respawn_timer = config::scale_ticks(60, fixed_time.tick_rate()) as u32;
+                self.clock.hitstop(5);
+                if self.menus.settings.shake {
+                    ctx.trigger_shake(5.0, 0.15);
+                }
+            }
+        }
+        if let Some(o) = &mut self.offering {
+            match o.step(self.player.position(), ctx.delta_time) {
+                Some(offering::Event::Touches) => {
+                    self.molten.splash(o.at);
+                    self.pending_game_audio.push(AudioEvent::Splash);
+                    self.pending_game_audio.push(AudioEvent::ParryNote(6));
+                }
+                Some(offering::Event::Gone) => {
+                    self.pending_game_audio.push(AudioEvent::ParryNote(0));
+                }
+                None => {}
             }
         }
         if !untouchable && !self.player.is_dead && self.molten.hits(&self.player.entity.hurtbox()) {
@@ -2790,6 +2905,10 @@ impl GameApp for JourneyGame {
                 if let Some(ref mut plat) = enemy.spawn_platform {
                     plat.center.y += dy;
                 }
+                if let Some(w) = &mut enemy.wade {
+                    w.still += dy;
+                    w.surface += dy;
+                }
             }
             self.camera_y += dy;
             self.prev_camera_y += dy;
@@ -2935,6 +3054,7 @@ impl GameApp for JourneyGame {
                 match self.level.floor {
                     Some(1) => "THE HALL WARDEN",
                     Some(2) => "THE SHAFT WARDEN",
+                    Some(3) => "THE FURNACE WARDEN",
                     _ => "THE TOWER WARDEN",
                 },
                 enemy::WARDEN_BLOWS.saturating_sub(w.cracks),
@@ -3063,6 +3183,9 @@ impl GameApp for JourneyGame {
                         }),
                     rung: &self.rung,
                     channels: &self.channels(),
+                    waves: &self.surges,
+                    offering: self.offering.as_ref(),
+                    dented: self.level.floor == Some(0),
                     //* Down in the shaft, if there is one.
                     exit: self.level.hatch.map_or(self.level.exit_spawn, |h| {
                         h.aabb.center + engine::Vec2::new(0.0, 22.0)
@@ -3095,6 +3218,9 @@ impl GameApp for JourneyGame {
             }
             for v in &self.level.vents {
                 art::pour::draw_vent(ctx, *v, self.art_time);
+            }
+            for s in &self.surges {
+                art::surge::draw(ctx, s, self.art_time, art);
             }
             art::shaft::draw(
                 ctx,
@@ -3214,7 +3340,9 @@ impl GameApp for JourneyGame {
 
         //? Render enemies: Ringers drawn in code, the old types as before.
         for enemy in &self.enemies {
-            if enemy.is_worker() {
+            if let Some(w) = &enemy.wade {
+                art::wader::draw(ctx, enemy, w, self.art_time, self.world_art.as_ref());
+            } else if enemy.is_worker() {
                 let targeted = self
                     .player
                     .grapple_target

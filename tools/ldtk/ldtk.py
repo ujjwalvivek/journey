@@ -188,6 +188,7 @@ ENEMY_KINDS = [
     ("Caster", 0xE06030),
     ("Bearer", 0x907050),
     ("Rigger", 0x70A0A0),
+    ("Stoker", 0xFF9040),
     ("Warden", 0xF0E0A0),
 ]
 
@@ -309,6 +310,7 @@ def add_decor_defs(project):
     Pour: the pit a ladle fills with metal, from the high mark down to its floor; give it a size. One pit each, with its own Ladle. turn is the third of the round it starts on.
     Ladle: hangs over a Pour; placed by the lip the metal leaves by.
     Vent: a steam vent in the floor it stands on.
+    Offering: the tower's dented bell, let down into standing metal as she comes near; placed on the metal's surface.
     Lathe: a bell mouth up on a tuning lathe, stopped; stands on the floor.
     Cart: a bell lashed to a cart, and the rails it stands on as far as the floor goes.
     Safe to run on an existing project.
@@ -347,6 +349,7 @@ def add_decor_defs(project):
         ("Pour", "#FFC060", 160, 96, (0, 0)),
         ("Ladle", "#A06040", 64, 48, (0.5, 0)),
         ("Vent", "#D0D8D8", 32, 16, (0.5, 1)),
+        ("Offering", "#E8C060", 32, 32, (0.5, 0)),
     ):
         if name not in names:
             entity = _entity_def(project, name, color, w, h, pivot)
@@ -355,6 +358,11 @@ def add_decor_defs(project):
             entity["resizableX"] = entity["resizableY"] = name == "Pour"
             defs["entities"].append(entity)
     for enum in defs["enums"]:
+        if enum["identifier"] == "EnemyKind":
+            have = {v["id"] for v in enum["values"]}
+            enum["values"] += [
+                {"id": v, "tileRect": None, "color": c} for v, c in ENEMY_KINDS if v not in have
+            ]
         if enum["identifier"] == "Move":
             have = {v["id"] for v in enum["values"]}
             enum["values"] += [

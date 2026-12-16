@@ -1,4 +1,8 @@
 use super::canvas::{Canvas, Rgb, add, fbm, hash, mix, rand01, rgb, scale, value_noise};
+use super::{furnace, hall, shafts};
+use crate::anchor_bell::AnchorBell;
+use crate::input::JourneyAction;
+use crate::ldtk::{LdtkLevel, Material};
 /**--------------------------------------------------------------------------------
  *!  The world drawn in code (step 3, ADR D-006).
  *?  A floor is painted once when it loads into layers of pixels, uploaded as
@@ -10,10 +14,8 @@ use super::canvas::{Canvas, Rgb, add, fbm, hash, mix, rand01, rgb, scale, value_
  *?  Props (bells at grapple anchors, checkpoint bells, the exit) and particles
  *?  are drawn per frame on top. Palette and rules: docs/steps/03-world.md.
  *--------------------------------------------------------------------------------**/
-use super::{hall, shafts};
-use crate::anchor_bell::AnchorBell;
-use crate::input::JourneyAction;
-use crate::ldtk::{LdtkLevel, Material};
+use crate::offering::Offering;
+use crate::surge::{self, Surge};
 use engine::{Context, Rect, RenderLayer, Vec2};
 
 const TILE: i32 = 16;
@@ -47,6 +49,7 @@ enum Place {
     Tower,
     Hall,
     Shafts,
+    Furnaces,
 }
 
 //? The colours a floor's stone and light come in.
@@ -99,10 +102,23 @@ const SHAFTS: Tone = Tone {
     below_k: 0.22,
 };
 
+//? Floor 4: black iron, and white heat behind it.
+const FURNACES: Tone = Tone {
+    place: Place::Furnaces,
+    stone: rgb(62, 54, 56),
+    mortar: rgb(24, 19, 20),
+    brick: rgb(70, 42, 34),
+    rim: rgb(255, 226, 178),
+    air: rgb(96, 66, 48),
+    below: rgb(255, 150, 70),
+    below_k: 0.10,
+};
+
 fn tone_of(level: &LdtkLevel) -> &'static Tone {
     match level.identifier.as_str() {
         "Floor2_TuningHall" => &HALL,
         "Floor3_ChainShafts" | "Test_Hammers" | "Test_Rigger" | "Test_Strike" => &SHAFTS,
+        "Floor4_Furnaces" => &FURNACES,
         _ => &TOWER,
     }
 }
@@ -165,6 +181,15 @@ const SHRINE: Rect = Rect {
     w: 34.0,
     h: 44.0,
 };
+//? The dent: x, y and width in the shrine's picture, and whether it is shadow or light.
+const DENT: [(f32, f32, f32, bool); 6] = [
+    (21.0, 19.0, 2.0, true),
+    (20.0, 20.0, 3.0, true),
+    (20.0, 21.0, 4.0, true),
+    (20.0, 22.0, 4.0, true),
+    (21.0, 23.0, 4.0, true),
+    (19.0, 21.0, 1.0, false),
+];
 const ATLAS_W: u32 = 128;
 const ATLAS_H: u32 = 48;
 
@@ -209,6 +234,11 @@ pub struct DrawState<'a> {
     pub rung: &'a [usize],
     //? Metal the ladles have poured, where it stands now.
     pub channels: &'a [Channel],
+    //? What runs along the metal.
+    pub waves: &'a [Surge],
+    pub offering: Option<&'a Offering>,
+    //? The first shrine here is the tower's dented bell.
+    pub dented: bool,
     pub exit: Vec2,
     //* Seconds since the floor started, for particles and sway.
     pub time: f32,
@@ -256,6 +286,10 @@ impl Painted {
             Place::Shafts => (
                 shafts::paint_far(fw, fh, seed),
                 (shafts::paint_back(bw, bh, seed), dark()),
+            ),
+            Place::Furnaces => (
+                furnace::paint_far(fw, fh, seed),
+                (furnace::paint_back(bw, bh, seed), dark()),
             ),
             Place::Tower => {
                 let windows = window_rects(bw, bh);
@@ -416,6 +450,25 @@ impl WorldArt {
         );
     }
 
+    //? A dent in the lip of the bell in a shrine's frame, as far down as `shown` of it shows.
+    fn dent(&self, ctx: &mut Context<JourneyAction>, pos: Vec2, shown: f32) {
+        for (x, y, w, dark) in DENT {
+            if y < shown {
+                let col = if dark {
+                    rgb(46, 28, 20)
+                } else {
+                    rgb(250, 214, 150)
+                };
+                ctx.draw_rect_layer(
+                    RenderLayer::Background,
+                    pos + Vec2::new(x, y),
+                    Vec2::new(w, 1.0),
+                    super::canvas::linear(col, 1.0),
+                );
+            }
+        }
+    }
+
     pub fn glow(
         &self,
         ctx: &mut Context<JourneyAction>,
@@ -559,6 +612,12 @@ impl WorldArt {
                     //* The wave's nose, rounded, while it is still running out.
                     let nose = ((c.reach - d) / crate::pour::NOSE).clamp(0.0, 1.0);
                     up -= (depth + 5.0) * (1.0 - (1.0 - (1.0 - nose).powi(2)).sqrt());
+                }
+                //* Waves lift whatever surface they are on.
+                for w in s.waves {
+                    if w.kind == surge::Kind::Wave && (w.base - y).abs() < 14.0 {
+                        up += Surge::WAVE_HIGH * w.at(x);
+                    }
                 }
                 up.round()
             };
@@ -774,6 +833,33 @@ impl WorldArt {
             }
         }
 
+        //? The tower's bell on its way into the metal, frame and all, on a chain.
+        if let Some(o) = s.offering.filter(|o| !o.gone()) {
+            let sway = (s.time * 0.9).sin() * 1.5 * (o.over / 40.0).clamp(0.0, 1.0);
+            let foot = o.at + Vec2::new(sway, -o.over);
+            let pos = Vec2::new(foot.x - SHRINE.w * 0.5, foot.y - SHRINE.h).round();
+            let shown = (SHRINE.h + o.over.min(0.0)).round();
+            if shown > 1.0 {
+                let mut part = SHRINE;
+                part.h = shown;
+                self.sprite(ctx, pos, part, [1.0; 4]);
+                self.dent(ctx, pos, shown);
+            }
+            let mut y = pos.y - CHAIN.h;
+            while y > s.camera.y - CHAIN.h && y > o.at.y - 420.0 {
+                if y + CHAIN.h < o.at.y {
+                    let at = Vec2::new((foot.x - CHAIN.w * 0.5).round(), y);
+                    self.sprite(ctx, at, CHAIN, [1.0; 4]);
+                }
+                y -= CHAIN.h;
+            }
+            if o.over < 26.0 {
+                //* It takes the heat as it goes.
+                let near = 1.0 - (o.over / 26.0).clamp(0.0, 1.0);
+                self.glow(ctx, o.at, 56.0, [1.0, 0.5, 0.15, 0.5 * near]);
+            }
+        }
+
         //? Checkpoint shrines: a bell frame on a plinth, a warm halo, motes rising slowly.
         for (n, shrine) in self.shrines.iter().enumerate() {
             let floor = s.top + shrine.y;
@@ -787,6 +873,9 @@ impl WorldArt {
                 [1.0, 0.62, 0.30, if lit { 0.32 } else { 0.08 } * breathe],
             );
             self.sprite(ctx, pos, SHRINE, [1.0; 4]);
+            if n == 0 && s.dented {
+                self.dent(ctx, pos, SHRINE.h);
+            }
             let motes = if lit { 7 } else { 2 };
             for m in 0..motes {
                 let period = 3.0 + rand01(m, n as i32, 21) * 2.0;
@@ -2042,6 +2131,7 @@ fn paint_solid_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, m: Mate
             let mut col = match m {
                 Material::Brick => brick_pattern(x, y, s, tone),
                 Material::Bronze => bronze_pattern(x, y, s),
+                _ if tone.place == Place::Furnaces => furnace::plate(x, y, s),
                 _ if tone.place == Place::Shafts => shafts::rock(x, y, s, tone.stone, tone.mortar),
                 _ => stone_pattern(x, y, s, tone),
             };
@@ -2089,9 +2179,15 @@ fn paint_timber_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, s: u32
     let is_timber = |dx: i32| matches!(material(level, cx + dx, cy), Some(Material::Timber));
     for lx in 0..TILE {
         let x = cx * TILE + lx;
-        for ly in 0..5 {
+        for ly in 0..if tone.place == Place::Furnaces { 12 } else { 5 } {
             let y = cy * TILE + ly;
             let grain = value_noise(x as f32 * 0.35, ly as f32 * 1.7 + cy as f32, s);
+            if tone.place == Place::Furnaces {
+                if let Some(col) = furnace::grating(x, ly, s) {
+                    c.set(x, y, col, 1.0);
+                }
+                continue;
+            }
             let mut col = match ly {
                 0 => mix(TIMBER_HI, tone.rim, 0.35),
                 1 => TIMBER_HI,
@@ -2122,7 +2218,8 @@ fn paint_timber_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, s: u32
             );
         }
     }
-    if !wall_left && !wall_right && hash(cx, cy, s).is_multiple_of(3) {
+    let plank = tone.place != Place::Furnaces;
+    if plank && !wall_left && !wall_right && hash(cx, cy, s).is_multiple_of(3) {
         c.set(cx * TILE + 7, cy * TILE + 2, scale(IRON, 1.3), 1.0);
     }
 }
@@ -2139,8 +2236,10 @@ fn paint_molten_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, s: u32
                 rgb(255, 176, 64),
                 (n * 1.6 - 0.3).clamp(0.0, 1.0),
             );
-            //* Slag floats on it in dark plates.
-            if fbm(x as f32 * 0.11 + 40.0, y as f32 * 0.3, s + 6, 3) > 0.62 {
+            //* Slag floats on it in dark plates; the furnaces keep theirs clean.
+            if tone_of(level).place == Place::Furnaces {
+                col = furnace::melt(x, y, s);
+            } else if fbm(x as f32 * 0.11 + 40.0, y as f32 * 0.3, s + 6, 3) > 0.62 {
                 col = scale(col, 0.42);
             }
             //* The live surface is drawn over the top of it.

@@ -618,6 +618,7 @@ pub fn picture(look: &Look, time: f32) -> Canvas {
     match look.kind {
         EnemyType::Caster => workers::caster(&mut c, look, time),
         EnemyType::Bearer => workers::bearer(&mut c, look, time),
+        EnemyType::Stoker => workers::stoker(&mut c, look, time),
         EnemyType::Rigger => workers::rigger(&mut c, look, time),
         EnemyType::Warden if look.hang.is_some() => workers::shaft_warden(&mut c, look, time),
         _ => rasterise(&mut c, &pose(look, time), look),
@@ -634,6 +635,20 @@ pub fn lights(look: &Look, time: f32) -> Vec<(Vec2, f32, f32)> {
         let bell = workers::shaft_warden(&mut Canvas::new(1, 1), look, time) - ORIGIN;
         let at = look.pos + Vec2::new(bell.x * side, 16.0 + bell.y);
         return vec![(at, 18.0 + 26.0 * look.windup_t, 0.35 + 0.5 * look.windup_t)];
+    }
+    if look.kind == EnemyType::Stoker && look.state != EnemyState::Dead {
+        //* The door: banked while it walks, white before it opens, out once the lid is down.
+        let side = if look.facing_right { 1.0 } else { -1.0 };
+        let at = look.pos + Vec2::new(8.0 * side, 2.0);
+        let flick = 0.85 + 0.15 * (time * 11.0 + look.pos.x).sin();
+        return match look.state {
+            EnemyState::MeleeWindup { .. } => {
+                vec![(at, 20.0 + 26.0 * look.windup_t, 0.3 + 0.6 * look.windup_t)]
+            }
+            EnemyState::Aim { .. } => vec![(at, 54.0, 0.9 * flick)],
+            EnemyState::Staggered { .. } => Vec::new(),
+            _ => vec![(at, 18.0, 0.3 * flick)],
+        };
     }
     if look.kind != EnemyType::Caster || look.state == EnemyState::Dead {
         return Vec::new();
@@ -691,6 +706,7 @@ pub fn draw(ctx: &mut Context<JourneyAction>, look: &Look, time: f32) {
     let hammer_head = match look.kind {
         EnemyType::Caster => workers::caster(&mut c, look, time),
         EnemyType::Bearer => workers::bearer(&mut c, look, time),
+        EnemyType::Stoker => workers::stoker(&mut c, look, time),
         EnemyType::Rigger => {
             draw_chain(ctx, look);
             workers::rigger(&mut c, look, time)

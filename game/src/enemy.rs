@@ -13,6 +13,8 @@ use crate::entity::{self, Entity};
 use crate::input::JourneyAction;
 use crate::projectile;
 use crate::rigger::Hang;
+use crate::surge::Kind;
+use crate::wader::{self, Act, Wade};
 use engine::{AABB, SpatialGrid, Vec2};
 
 //? Returned by `fixed_update` when an enemy fires a projectile.
@@ -41,6 +43,9 @@ pub enum EnemyType {
     Bearer,
     //? On a chain (CAST.md): swings across at her, and is a moving anchor once stunned.
     Rigger,
+    //? A lit furnace on its back (CAST.md): a sheet of fire along the floor that no parry
+    //? answers. Too hot to strike until a blow from above has slammed its lid.
+    Stoker,
 }
 
 //? How long a blow on the helm stuns. She is back down on it after 36.
@@ -109,6 +114,14 @@ impl EnemyConfig {
                 stagger_ticks: RIGGER_STAGGER_TICKS,
                 aim_ticks: 0,
                 accent_color: [0.5, 0.65, 0.6, 0.9],
+            },
+            EnemyType::Stoker => Self {
+                patrol_speed: ENEMY_PATROL_SPEED,
+                aggro_range: STOKER_SIGHT,
+                melee_range: STOKER_SIGHT,
+                stagger_ticks: STOKER_STAGGER_TICKS,
+                aim_ticks: 0,
+                accent_color: [1.0, 0.6, 0.25, 0.9],
             },
             EnemyType::Bearer => Self {
                 patrol_speed: ENEMY_PATROL_SPEED,
@@ -229,6 +242,31 @@ const BEARER_STAGGER_TICKS: u16 = 130;
 const BEARER_TURN: u16 = 24;
 const BEARER_NOTES: [u8; 3] = [3, 2, 0];
 
+//? The Stoker (CAST.md).
+const STOKER_SIGHT: f32 = 170.0;
+const STOKER_VERTICAL: f32 = 44.0;
+//? It comes on slowly to here, plants its feet and opens the door.
+const STOKER_REACH: f32 = 112.0;
+const STOKER_SPEED: f32 = 40.0;
+const STOKER_TELL: u64 = 42;
+const STOKER_VENTS: u16 = 22;
+const STOKER_RECOVERY: u16 = 52;
+//? Its lid slammed: longer than other helms, time to come down and strike.
+const STOKER_STAGGER_TICKS: u16 = 84;
+
+//? The furnaces' Warden (wader.rs). Gaps between his blows, in 16ths; he is slow and
+//? heavy, and the last of a phrase likes to wait.
+const WADER_SIGHT: f32 = 330.0;
+const WADER_SPEED: f32 = 74.0;
+const WADER_TELL: u64 = 34;
+const WADER_GAPS: [[u64; 4]; 4] = [[4, 6, 3, 4], [3, 5, 4, 3], [6, 3, 3, 5], [4, 3, 6, 3]];
+const WADER_OUT: u16 = 5;
+const WADER_RECOVERY: u16 = 24;
+const WADER_BOWED: u16 = 112;
+const WAVE_TELL: u16 = 46;
+const WAVE_AGAIN: u16 = 38;
+const WADER_BALL_TELL: u16 = 48;
+
 //? The Rigger (CAST.md; its swing is rigger.rs).
 const RIGGER_SIGHT: f32 = 210.0;
 const RIGGER_VERTICAL: f32 = 190.0;
@@ -342,6 +380,10 @@ pub struct Enemy {
     pub rung_for: u16,
     //? Rigger: the chain it is on.
     pub hang: Option<Hang>,
+    //? The furnaces' Warden: his pit.
+    pub wade: Option<Wade>,
+    //? What it has let loose this tick along the floor or the metal: from where, which way.
+    pub loosed: Vec<(Kind, Vec2, f32)>,
     lost: u16,
     //? The shafts' Warden: passes since it last threw, balls still to throw, and ticks until
     //? the last one thrown comes down.
@@ -400,6 +442,8 @@ impl Enemy {
             behind: 0,
             rung_for: u16::MAX,
             hang: None,
+            wade: None,
+            loosed: Vec::new(),
             lost: 0,
             passes: 0,
             balls: 0,
@@ -508,6 +552,14 @@ impl Enemy {
             self.entity.position = h.body();
             return None;
         }
+        if self.state == EnemyState::Kneeling
+            && let Some(w) = &mut self.wade
+        {
+            //* Beaten, he bows over the metal and stays so.
+            w.bow += (1.0 - w.bow) * 0.06;
+            self.entity.position.y = w.surface - wader::CHEST;
+            return None;
+        }
         if self.state == EnemyState::Kneeling {
             entity::fixed_update_physics(&mut self.entity, platforms, dt, gravity, max_fall_speed);
             return None;
@@ -517,9 +569,14 @@ impl Enemy {
         self.struck_this_tick = false;
         self.rang_this_tick = false;
         self.threw = None;
+        self.loosed.clear();
         self.rung_for = self.rung_for.saturating_add(1);
         if self.hang.is_some() {
             self.update_rigger(dt, player_pos, platforms, move_db);
+            return None;
+        }
+        if self.wade.is_some() {
+            self.update_wader(dt, player_pos);
             return None;
         }
         let shoot_event = if self.enemy_type == EnemyType::Ringer {
@@ -530,6 +587,9 @@ impl Enemy {
             None
         } else if self.enemy_type == EnemyType::Caster {
             self.update_caster(player_pos, platforms);
+            None
+        } else if self.enemy_type == EnemyType::Stoker {
+            self.update_stoker(player_pos, walls);
             None
         } else if self.enemy_type == EnemyType::Bearer {
             self.update_bearer(player_pos, walls, move_db);
@@ -1125,6 +1185,294 @@ impl Enemy {
         self.hang = Some(h);
     }
 
+    //? The Stoker (CAST.md): plods up to where its fire reaches, plants its feet while the
+    //? door behind the grate glows, and lets a sheet of fire out along the floor.
+    fn update_stoker(&mut self, player_pos: Vec2, walls: &[AABB]) {
+        let Some(beat) = self.beat else {
+            return;
+        };
+        let d = player_pos - self.entity.position;
+        let near = d.x.abs() < STOKER_SIGHT && d.y.abs() < STOKER_VERTICAL;
+        match self.state {
+            EnemyState::Idle | EnemyState::Patrol { .. } => {
+                self.patrol();
+                let ahead = (d.x > 0.0) == self.entity.facing_right;
+                if near
+                    && (ahead || d.x.abs() < HEAR_RANGE)
+                    && check_line_of_sight(self.entity.position, player_pos, walls)
+                {
+                    self.state = EnemyState::Approach;
+                }
+            }
+            EnemyState::Approach => {
+                self.entity.facing_right = d.x > 0.0;
+                if d.x.abs() > STOKER_SIGHT * 1.5 || d.y.abs() > STOKER_VERTICAL * 2.5 {
+                    self.entity.velocity.x = 0.0;
+                    self.patrol_wait = PATROL_PAUSE;
+                    self.state = EnemyState::Patrol {
+                        direction: if self.entity.facing_right { 1 } else { -1 },
+                    };
+                } else if d.x.abs() > STOKER_REACH {
+                    self.entity.velocity.x = d.x.signum() * STOKER_SPEED;
+                    self.keep_on_platform();
+                    if self.entity.velocity.x == 0.0 && d.x.abs() < STOKER_SIGHT {
+                        self.stoke(&beat);
+                    }
+                } else {
+                    self.stoke(&beat);
+                }
+            }
+            EnemyState::MeleeWindup { timer } => {
+                self.entity.velocity.x = 0.0;
+                //* It keeps turning after her until the door is nearly open.
+                if timer > 12 {
+                    self.entity.facing_right = d.x > 0.0;
+                }
+                if timer <= 1 {
+                    let side = if self.entity.facing_right { 1.0 } else { -1.0 };
+                    let foot = self.entity.position + Vec2::new(side * 12.0, ENEMY_HEIGHT / 2.0);
+                    self.loosed.push((Kind::Fire, foot, side));
+                    self.windup_total = STOKER_VENTS;
+                    self.state = EnemyState::Aim {
+                        timer: STOKER_VENTS,
+                    };
+                } else {
+                    self.state = EnemyState::MeleeWindup { timer: timer - 1 };
+                }
+            }
+            //* The door stands open while the last of it goes out.
+            EnemyState::Aim { timer } => {
+                self.state = if timer <= 1 {
+                    EnemyState::Cooldown {
+                        timer: STOKER_RECOVERY,
+                    }
+                } else {
+                    EnemyState::Aim { timer: timer - 1 }
+                };
+            }
+            EnemyState::Cooldown { timer } => {
+                self.entity.velocity.x = 0.0;
+                self.state = if timer <= 1 {
+                    EnemyState::Approach
+                } else {
+                    EnemyState::Cooldown { timer: timer - 1 }
+                };
+            }
+            EnemyState::Staggered { timer } => self.reel(timer),
+            _ => {}
+        }
+    }
+
+    fn stoke(&mut self, beat: &Beat) {
+        self.entity.velocity.x = 0.0;
+        self.attacks += 1;
+        let timer = (next_hit_tick(beat, STOKER_TELL) - beat.tick()) as u16;
+        self.windup_total = timer;
+        self.state = EnemyState::MeleeWindup { timer };
+    }
+
+    //? The furnaces' Warden (wader.rs). He wades after her, plants himself at a hammer's
+    //? length and beats a phrase; every other time he brings both fists down on the metal
+    //? instead, and waves run out both ways. Out of his reach she gets metal thrown at her.
+    fn update_wader(&mut self, dt: f32, her: Vec2) {
+        let (Some(beat), Some(mut w)) = (self.beat, self.wade) else {
+            return;
+        };
+        let x = self.entity.position.x;
+        let d = her.x - x;
+        let over = w.over(her);
+        let high = w.surface - her.y > wader::TOO_HIGH;
+        w.above = if high && over {
+            w.above.saturating_add(1)
+        } else {
+            0
+        };
+        let steady = matches!(
+            self.state,
+            EnemyState::Staggered { .. } | EnemyState::Aim { .. }
+        ) || matches!(self.state, EnemyState::MeleeWindup { timer } if timer < 12)
+            || w.out > 0;
+        if !steady && self.in_fight() {
+            self.entity.facing_right = d > 0.0;
+        }
+        //? Keeps his distance: in if she backs off, out if she is on top of him.
+        let mut step = 0.0;
+        let goal = her.x - d.signum() * wader::REACH;
+        let close = |w: &Wade, at: f32| {
+            let goal = goal.clamp(w.lo + 16.0, w.hi - 16.0);
+            (at - goal).abs() < 8.0 && d.abs() < wader::REACH + 22.0
+        };
+        let wades = |speed: f32| {
+            let most = speed * dt;
+            (goal - x).clamp(-most, most)
+        };
+        let quick = WADER_SPEED * (1.0 + 0.12 * f32::from(self.cracks));
+        match self.state {
+            EnemyState::Idle | EnemyState::Patrol { .. } => {
+                self.state = EnemyState::Patrol { direction: 1 };
+                if over && d.abs() < WADER_SIGHT {
+                    self.rang_this_tick = true;
+                    self.state = EnemyState::Approach;
+                }
+            }
+            EnemyState::Approach => {
+                step = wades(quick);
+                self.lost = if over { 0 } else { self.lost + 1 };
+                if self.lost > 240 {
+                    self.lost = 0;
+                    self.state = EnemyState::Idle;
+                } else if w.waves > 0 && over && d.abs() < 190.0 {
+                    w.act = Act::Wave;
+                    self.windup_total = WAVE_TELL;
+                    self.state = EnemyState::Aim { timer: WAVE_TELL };
+                } else if w.above > 26 && d.abs() < 230.0 {
+                    w.act = Act::Ball;
+                    self.windup_total = WADER_BALL_TELL;
+                    self.state = EnemyState::Aim {
+                        timer: WADER_BALL_TELL,
+                    };
+                } else if over && !high && close(&w, x) {
+                    w.act = Act::Hammer;
+                    self.rang_this_tick = true;
+                    self.attacks += 1;
+                    self.phrase = WARDEN_PHRASE + self.cracks;
+                    self.phrase_left = self.phrase;
+                    self.phrase_parried = 0;
+                    self.strike_note = self.note();
+                    self.last_hit_tick = next_hit_tick(&beat, WADER_TELL);
+                    self.wind_up_to(&beat);
+                }
+            }
+            EnemyState::MeleeWindup { timer } => {
+                //* He comes on under the raised hammer.
+                step = wades(quick * 0.6);
+                if timer <= 1 {
+                    self.entity.combat.current_move = Some(MoveId::AttackHorizontal);
+                    self.entity.combat.phase = CombatPhase::Active;
+                    self.entity.combat.frame_timer = 0;
+                    self.entity.hit_landed = false;
+                    self.entity.hitbox_volume = Some(engine::BoxVolume::new(
+                        engine::CollisionLayer::Hitbox,
+                        Vec2::new(wader::REACH - 2.0, -8.0),
+                        wader::BLOW,
+                    ));
+                    self.struck_this_tick = true;
+                    w.out = WADER_OUT;
+                    self.state = EnemyState::Attacking;
+                } else {
+                    self.state = EnemyState::MeleeWindup { timer: timer - 1 };
+                }
+            }
+            EnemyState::Attacking => {
+                w.out = w.out.saturating_sub(1);
+                if w.out == 0 {
+                    self.entity.combat = Default::default();
+                    self.entity.hit_landed = false;
+                    entity::despawn_hitbox(&mut self.entity);
+                    if self.phrase_left > 1 {
+                        self.phrase_left -= 1;
+                        let blow = usize::from(self.phrase - 1 - self.phrase_left);
+                        let gap = WADER_GAPS[self.attacks % WADER_GAPS.len()][blow.min(3)];
+                        self.last_hit_tick += gap * u64::from(beat.ticks_per_step());
+                        self.strike_note = self.note();
+                        self.wind_up_to(&beat);
+                    } else {
+                        self.phrase_left = 0;
+                        if self.attacks.is_multiple_of(2) {
+                            w.waves = 1 + self.cracks / 2;
+                        }
+                        self.state = EnemyState::Cooldown {
+                            timer: WADER_RECOVERY,
+                        };
+                    }
+                }
+            }
+            EnemyState::Cooldown { timer } => {
+                self.state = if timer <= 1 {
+                    EnemyState::Approach
+                } else {
+                    EnemyState::Cooldown { timer: timer - 1 }
+                };
+            }
+            EnemyState::Aim { timer } if timer > 1 => {
+                self.state = EnemyState::Aim { timer: timer - 1 };
+            }
+            EnemyState::Aim { .. } if w.act == Act::Wave => {
+                for side in [-1.0, 1.0] {
+                    let at = Vec2::new(x + side * 24.0, w.surface);
+                    self.loosed.push((Kind::Wave, at, side));
+                }
+                self.struck_this_tick = true;
+                w.waves = w.waves.saturating_sub(1);
+                self.state = if w.waves > 0 {
+                    self.windup_total = WAVE_AGAIN;
+                    EnemyState::Aim { timer: WAVE_AGAIN }
+                } else {
+                    EnemyState::Cooldown {
+                        timer: WADER_RECOVERY,
+                    }
+                };
+            }
+            EnemyState::Aim { .. } => {
+                let side = if self.entity.facing_right { 1.0 } else { -1.0 };
+                let from = Vec2::new(x + side * 30.0, w.surface - 72.0);
+                let flight =
+                    ((her - from).length() / DROP_SPEED * 45.0).clamp(BALL_FLIGHT.0, BALL_FLIGHT.1);
+                self.threw = Some(Throw {
+                    from,
+                    at: her,
+                    ticks: (next_hit_tick(&beat, flight as u64) - beat.tick()) as u16,
+                    note: 4,
+                    big: true,
+                });
+                self.state = EnemyState::Cooldown {
+                    timer: WADER_RECOVERY,
+                };
+            }
+            EnemyState::Staggered { timer } => {
+                self.state = if timer <= 1 {
+                    EnemyState::Approach
+                } else {
+                    EnemyState::Staggered { timer: timer - 1 }
+                };
+            }
+            _ => {}
+        }
+        let bowed = matches!(self.state, EnemyState::Staggered { .. });
+        w.bow += (if bowed { 1.0 } else { 0.0 } - w.bow) * if bowed { 0.16 } else { 0.10 };
+        let to = Vec2::new(
+            (x + step).clamp(w.lo + 16.0, w.hi - 16.0),
+            w.surface - wader::CHEST,
+        );
+        //* Only for drawing his stride: he is put where he goes.
+        self.entity.velocity = Vec2::new((to.x - x) / dt, 0.0);
+        self.entity.position = to;
+        self.wade = Some(w);
+    }
+
+    fn wind_up_to(&mut self, beat: &Beat) {
+        let timer = (self.last_hit_tick.saturating_sub(beat.tick())).max(1) as u16;
+        self.windup_total = timer;
+        self.state = EnemyState::MeleeWindup { timer };
+    }
+
+    //? Her blade on the furnace Warden's helm. Bowed, it cracks; upright it only rings.
+    //? Returns whether it cracked.
+    pub fn crack_helm(&mut self) -> bool {
+        self.rung_for = 0;
+        if !self.is_staggered() || self.is_kneeling() {
+            return false;
+        }
+        if !self.take_strike() {
+            self.state = EnemyState::Cooldown { timer: 34 };
+            if let Some(w) = &mut self.wade {
+                //* He comes up out of it beating the metal.
+                w.waves = 1 + self.cracks / 2;
+            }
+        }
+        true
+    }
+
     //? The shafts' Warden comes in runs of passes, and every crack in its bell makes them
     //? one longer. All of a run must be answered.
     fn start_run(&mut self) {
@@ -1293,7 +1641,7 @@ impl Enemy {
             return;
         }
         let speed = match self.enemy_type {
-            EnemyType::Warden | EnemyType::Bearer => PATROL_SPEED * 0.8,
+            EnemyType::Warden | EnemyType::Bearer | EnemyType::Stoker => PATROL_SPEED * 0.8,
             _ => PATROL_SPEED,
         };
         self.entity.facing_right = direction > 0;
@@ -1337,7 +1685,13 @@ impl Enemy {
     //? Whether a strike from the player bites wherever she stands: always on a Ringer or a
     //? Caster, on a Warden or a Bearer only while it is staggered.
     pub fn can_be_struck(&self) -> bool {
-        !matches!(self.enemy_type, EnemyType::Warden | EnemyType::Bearer) || self.is_staggered()
+        if self.wade.is_some() {
+            return false;
+        }
+        !matches!(
+            self.enemy_type,
+            EnemyType::Warden | EnemyType::Bearer | EnemyType::Stoker
+        ) || self.is_staggered()
     }
 
     //? The same, struck from `x`: a Bearer's back is bare.
@@ -1370,6 +1724,7 @@ impl Enemy {
             EnemyType::Ringer
                 | EnemyType::Caster
                 | EnemyType::Bearer
+                | EnemyType::Stoker
                 | EnemyType::Rigger
                 | EnemyType::Warden
         )
@@ -1379,7 +1734,7 @@ impl Enemy {
     pub fn body_width(&self) -> f32 {
         match self.enemy_type {
             EnemyType::Warden => 28.0,
-            EnemyType::Bearer => 24.0,
+            EnemyType::Bearer | EnemyType::Stoker => 24.0,
             _ => 20.0,
         }
     }
@@ -1624,7 +1979,11 @@ impl Enemy {
 
         //* One on a chain swings out of reach and has to be gone after.
         let reach = if self.hang.is_some() { 50 } else { 0 };
-        let timer = config::scale_ticks(self.config.stagger_ticks + reach, self.tick_rate);
+        let ticks = match self.wade {
+            Some(_) => WADER_BOWED,
+            None => self.config.stagger_ticks + reach,
+        };
+        let timer = config::scale_ticks(ticks, self.tick_rate);
         self.stagger_total = timer.max(1);
         self.state = EnemyState::Staggered { timer };
     }
@@ -1634,7 +1993,13 @@ impl Enemy {
     //? A Warden's helm only rings.
     pub fn ring_helm(&mut self) {
         self.rung_for = 0;
-        let short = config::scale_ticks(HELM_TICKS, self.tick_rate);
+        //* The furnace's lid slams and the fire chokes: the only way to open a Stoker.
+        let ticks = if self.enemy_type == EnemyType::Stoker {
+            STOKER_STAGGER_TICKS
+        } else {
+            HELM_TICKS
+        };
+        let short = config::scale_ticks(ticks, self.tick_rate);
         let already = matches!(self.state, EnemyState::Staggered { timer } if timer >= short);
         if self.enemy_type == EnemyType::Warden || already {
             return;
@@ -2270,6 +2635,77 @@ mod tests {
         );
         let gallery = AABB::new(Vec2::new(100.0, 110.0), Vec2::new(400.0, 32.0));
         assert!(throws(&[floor, gallery], Vec2::new(60.0, -110.0)).is_empty());
+    }
+
+    #[test]
+    fn only_a_rung_lid_opens_a_stoker() {
+        let mut e = Enemy::new(Vec2::ZERO, EnemyType::Stoker);
+        assert!(!e.can_be_struck_from(-20.0) && !e.can_be_struck_from(20.0));
+        e.ring_helm();
+        let EnemyState::Staggered { timer } = e.state else {
+            panic!()
+        };
+        //* She is back down after 36: there must be time left to strike.
+        assert!(timer > 60 && e.can_be_struck_from(20.0));
+    }
+
+    //? The furnace Warden in a pit of 34 cells, her on a plate 32 px over the metal. `parry`:
+    //? she answers every blow. Returns the ticks of his blows, and him.
+    fn wading(her: Vec2, parry: bool, ticks: u32) -> (Vec<u64>, Vec<Kind>, usize, Enemy) {
+        let db = MoveDatabase::warden();
+        let mut e = Enemy::new(Vec2::new(300.0, 162.0), EnemyType::Warden);
+        e.wade = Some(Wade::new(0.0, 544.0, 200.0));
+        let mut beat = Beat::new(100);
+        let (mut blows, mut loosed, mut balls) = (Vec::new(), Vec::new(), 0);
+        for _ in 0..ticks {
+            beat.advance();
+            e.beat = Some(beat);
+            e.fixed_update(1.0 / 60.0, her, &[], &[], 0.0, 0.0, &db, 60);
+            loosed.extend(e.loosed.iter().map(|l| l.0));
+            balls += usize::from(e.threw.is_some());
+            if e.struck_this_tick && e.entity.hitbox_volume.is_some() {
+                blows.push(beat.tick());
+                let guard = AABB::new(her, Vec2::new(18.0, 32.0));
+                assert!(entity::swing_meets_parry(&e.entity, &guard), "out of reach");
+                if parry {
+                    e.entity.hit_landed = true;
+                    if e.on_parried() == Parried::Opened {
+                        break;
+                    }
+                }
+            }
+        }
+        (blows, loosed, balls, e)
+    }
+
+    #[test]
+    fn the_furnace_warden_beats_phrases_and_waves_and_throws_at_the_high_plates() {
+        let low = Vec2::new(120.0, 200.0 - 32.0 - 12.0);
+        let (blows, loosed, balls, _) = wading(low, false, 1200);
+        assert!(blows.len() >= 9 && balls == 0, "{} blows", blows.len());
+        assert!(loosed.len() >= 4);
+        for pair in blows.windows(2) {
+            assert!(pair[1] - pair[0] >= 27, "{pair:?}: faster than a parry");
+        }
+        assert!(blows.iter().all(|t| t % 9 <= 1), "off the 16ths: {blows:?}");
+        let high = Vec2::new(120.0, 200.0 - 80.0 - 12.0);
+        let (blows, _, balls, _) = wading(high, false, 900);
+        assert!(blows.is_empty() && balls >= 3, "{balls} balls");
+    }
+
+    #[test]
+    fn his_helm_cracks_only_bowed_and_only_three_times() {
+        let low = Vec2::new(120.0, 200.0 - 32.0 - 12.0);
+        let (blows, _, _, mut e) = wading(low, true, 1200);
+        assert_eq!(blows.len(), 3);
+        assert!(!e.can_be_struck_from(0.0), "only from above");
+        assert!(e.crack_helm());
+        assert!(!e.crack_helm(), "upright again it only rings");
+        for left in [1, 0] {
+            e.enter_stagger();
+            assert!(e.crack_helm());
+            assert_eq!(e.is_kneeling(), left == 0);
+        }
     }
 
     #[test]

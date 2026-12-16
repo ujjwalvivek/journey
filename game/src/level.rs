@@ -168,6 +168,8 @@ pub struct Level {
     //* Pits the ladles fill: the room the metal takes, the lip it leaves by, and which third
     //* of the round it starts on.
     pub pours: Vec<(AABB, Vec2, u64)>,
+    //* Where the tower's dented bell goes into the metal.
+    pub offering: Option<Vec2>,
     //* Steam vents, where each stands on the floor.
     pub vents: Vec<Vec2>,
     pub bell_floors: Vec<f32>,
@@ -200,10 +202,11 @@ pub enum LevelSource {
 
 pub const FOUNDRY_PATH: &str = "game/assets/levels/foundry.ldtk";
 //? The floors built so far, top to bottom (LEVELS.md).
-pub const FLOORS: [&str; 3] = [
+pub const FLOORS: [&str; 4] = [
     "Floor1_BellTower",
     "Floor2_TuningHall",
     "Floor3_ChainShafts",
+    "Floor4_Furnaces",
 ];
 
 //? Cells over which a shaft's light gives out, from the opening into the dark.
@@ -309,6 +312,7 @@ impl Level {
             molten: Vec::new(),
             pours: Vec::new(),
             vents: Vec::new(),
+            offering: None,
             bell_floors: Vec::new(),
             unlocks: Vec::new(),
             materials: None,
@@ -338,6 +342,7 @@ impl Level {
         self.molten.clear();
         self.pours.clear();
         self.vents.clear();
+        self.offering = None;
         self.bell_floors.clear();
         self.unlocks.clear();
 
@@ -408,6 +413,7 @@ impl Level {
                         Some("Caster") => EnemyType::Caster,
                         Some("Bearer") => EnemyType::Bearer,
                         Some("Rigger") => EnemyType::Rigger,
+                        Some("Stoker") => EnemyType::Stoker,
                         Some("Warden") => EnemyType::Warden,
                         _ => EnemyType::Grunt,
                     };
@@ -434,11 +440,14 @@ impl Level {
                     let ladle = source.entities.iter().filter(|e| e.identifier == "Ladle");
                     let over = ladle
                         .map(|e| Vec2::new(e.px[0], top + e.px[1]))
-                        .find(|l| l.x > area.min().x && l.x < area.max().x && l.y < area.min().y);
+                        .filter(|l| l.x > area.min().x && l.x < area.max().x && l.y < area.min().y)
+                        //* The nearest, not one over a pit further up.
+                        .max_by(|a, b| a.y.total_cmp(&b.y));
                     let lip = over.unwrap_or(Vec2::new(area.center.x, area.min().y - 160.0));
                     self.pours.push((area, lip, turn(entity)));
                 }
                 "Vent" => self.vents.push(pivot),
+                "Offering" => self.offering = Some(pivot),
                 "Anchor" => {
                     let at = Vec2::new(entity.px[0], entity.px[1]);
                     self.bolts
@@ -529,6 +538,7 @@ impl Level {
         self.molten.clear();
         self.pours.clear();
         self.vents.clear();
+        self.offering = None;
         self.pairs.clear();
         self.hammers.clear();
         self.enemy_spawns.clear();
@@ -704,9 +714,17 @@ impl Level {
             t * t * (3.0 - 2.0 * t)
         };
         let span = DARK_CELLS * TILE_SIZE;
-        let below = self
-            .hatch
-            .map_or(0.0, |h| ramp((y - h.aabb.max().y - TILE_SIZE / 2.0) / span));
+        let below = self.hatch.map_or(0.0, |h| {
+            //* Not before the floor's deepest metal: a Warden's pit may lie lower than the way
+            //* down. What is left to the last row has to do then.
+            let metal = self
+                .molten
+                .iter()
+                .map(|m| m.max().y)
+                .fold(f32::MIN, f32::max);
+            let from = (h.aabb.max().y + TILE_SIZE / 2.0).max(metal);
+            ramp((y - from) / span.min((self.bottom() - from).max(1.0)))
+        });
         let above = self
             .mouth
             .map_or(0.0, |_| 1.0 - ramp((y - self.top - 4.0 * TILE_SIZE) / span));
@@ -730,6 +748,27 @@ impl Level {
         let next = checkpoint.map_or(0, |i| i + 1);
         let on = self.bells.get(next).map_or(self.exit_spawn.x, |b| b.x);
         ((on - here).abs() > 2.0).then_some(on > here)
+    }
+
+    //? The standing metal under a point: its left, right and surface.
+    pub fn pool_under(&self, at: Vec2) -> Option<(f32, f32, f32)> {
+        let cell = |x: f32| {
+            self.molten
+                .iter()
+                .filter(|m| (m.center.x - x).abs() <= TILE_SIZE / 2.0)
+                .filter(|m| (0.0..64.0).contains(&(m.center.y - at.y)))
+                .min_by(|a, b| a.center.y.total_cmp(&b.center.y))
+        };
+        let here = cell(at.x)?;
+        let row = |x: f32| cell(x).is_some_and(|m| m.center.y == here.center.y);
+        let end = |way: f32| {
+            (1..400)
+                .map(|k| here.center.x + way * k as f32 * TILE_SIZE)
+                .find(|x| !row(*x))
+                .unwrap_or(at.x)
+                - way * TILE_SIZE / 2.0
+        };
+        Some((end(-1.0), end(1.0), here.min().y - 4.0))
     }
 
     //? Whether a body is in molten metal.
@@ -774,6 +813,9 @@ impl Level {
             for (area, lip, _) in &mut self.pours {
                 area.center.y += dy;
                 lip.y += dy;
+            }
+            if let Some(at) = &mut self.offering {
+                at.y += dy;
             }
             for vent in &mut self.vents {
                 vent.y += dy;
@@ -1013,7 +1055,7 @@ mod tests {
     //? Which way the level goes on from its start and from each shrine, read off the maps.
     #[test]
     fn she_faces_the_way_on_from_every_start() {
-        let ways = ["RRLR", "LLRLRR", "LLLLLRRRLL"];
+        let ways = ["RRLR", "LLRLRR", "LLLLLRRRLL", "RRRRLLLRRR"];
         for (f, ways) in ways.iter().enumerate() {
             let level = Level::load(640.0, 360.0, f);
             assert_eq!(level.bells.len() + 1, ways.len(), "floor {}", f + 1);
@@ -1042,11 +1084,37 @@ mod tests {
                 let mut e = crate::enemy::Enemy::new(at, kind);
                 e.bind_to_platform(level.all_aabbs());
                 let wide = e.spawn_platform.map_or(0.0, |p| p.size.x);
+                //* The furnaces have islands, and a Warden who needs no ledge.
+                let cells = if f == 3 { 6.0 } else { 14.0 };
+                let hangs = hangs || kind == EnemyType::Warden && f == 3;
                 assert!(
-                    hangs || wide >= 14.0 * 16.0,
+                    hangs || wide >= cells * 16.0,
                     "{kind:?} on floor {}: {wide}",
                     f + 1
                 );
+            }
+        }
+    }
+
+    //? Coming back at a shrine of the furnaces, nobody is throwing at her already.
+    #[test]
+    fn no_caster_reaches_a_shrine_in_the_furnaces() {
+        let level = Level::load(640.0, 360.0, 3);
+        let casters = level.enemy_spawns.iter();
+        for (at, _) in casters.filter(|s| s.1 == EnemyType::Caster) {
+            for bell in &level.bells {
+                let d = (*bell - *at).abs();
+                assert!(d.x > 216.0 || d.y > 150.0, "{at} is {d} from {bell}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_dark_below_a_floor_leaves_its_metal_lit() {
+        for f in 0..FLOORS.len() {
+            let level = Level::load(640.0, 360.0, f);
+            for m in &level.molten {
+                assert!(level.dark(m.center.y) < 0.01, "floor {}", f + 1);
             }
         }
     }

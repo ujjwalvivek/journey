@@ -40,3 +40,25 @@ Only bosses get a bar; Ringers die to one strike and show none. Once a Warden st
 ## Moving in menus
 
 The stick, the d-pad and the keys all move and change values; the stick repeats while held. B, Esc or right-click goes back, so no screen has a BACK plate. A stick still held from running does nothing in a menu that opens over play until it is let go.
+
+## Later: a full-screen game UI (asked for 2026-12-16, not built)
+
+Vivek: the game will get a codex or bestiary, and the skill tree (PROGRESSION.md), so the UI has to grow from plates over a dimmed world into a full-screen game UI. Draft of what that means:
+
+- **One screen, several pages.** Opened with one button in play, or at a shrine. Pages side by side, turned with the shoulder buttons or Q and E: the tree, the bestiary, the map of the descent if there is one, the settings. The world is hidden behind it and the fight stands still.
+- **Pause stays small.** Resume, settings and quit keep the plates on chains. The full screen is for looking things up, not for stopping.
+- **Same making as the rest:** cast bronze, stamped letters, drawn in code, square corners. The tree is a bell in section with its five rings; the bestiary could be the foundry's pattern book, each worker drawn as a working drawing.
+- **It has to work at** 640 x 360 for the pixels, on the Steam Deck's 1280 x 800, and with the pad, the keys and the mouse alike. The menus now are lists of plates; pages, a grid and a detail panel are new parts to build once and use for both.
+- **What is saved:** who has been met, and what is tuned.
+
+### The bestiary
+
+- A worker's page appears once she has met it, and fills in as she does more with it: its drawing first, then its name, then how many were spared and how many killed. Wardens get a page when they are beaten.
+- It does not say how to beat anything. No weaknesses, no tips: no hand holding.
+
+### To decide
+
+1. LORE.md says "no opening text, no codex, no dialogue". A codex with story text breaks that. Claude's suggestion: a bestiary of drawings, names and counts, with no story told in words, so the rule stands. Or the rule is changed on purpose.
+2. Counting spared and killed on the page comes close to telling the player that it matters, which the game is meant never to say (LORE.md, the ending). Show only how many were met, or both?
+
+When: with the skill tree, after floor 5.

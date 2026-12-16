@@ -6,9 +6,10 @@ Started 2026-12-16. As with floor 3, the move and the hazards come first, in a b
 
 - **The down strike** staggers and bounces, and never kills: crossing on workers' heads must not cost their lives.
 - **The floor's idea is the pour**: a ladle tips, the channel fills, stands full and drains, always the same. Steam is only a lift, not a second hazard on a timer.
-- **The Warden stands in the melt.** Armoured from the front; his run is parried, then his helm is cracked from above. Not built.
-- White heat and black iron, not more red rock. Not built; the test room borrows the shafts' look.
-- The tower's dented bell goes into the melt while she watches. Not built.
+- **The Warden stands in the melt.** Armoured from the front; his run is parried, then his helm is cracked from above.
+- White heat and black iron, not more red rock.
+- The tower's dented bell goes into the melt while she watches.
+- A new enemy, the Stoker. Vivek asked whether this floor had none; the roadmap promises one a floor.
 - "Two beats layered" is dropped: nothing in a fight waits for a beat, and none is heard. The pressure comes from mixed groups, three at most at once, and no pour starts out of sight.
 
 The test room passed on 2026-12-16 ("chef's kiss" for the down strike on bells: hard, and done).
@@ -31,6 +32,49 @@ Vivek on the first version: "very rectangle and looks like a bar". The stream is
 
 A vent takes her twelve cells up: slow off the grate, gathering speed for half a second, then it lets go. Her steering comes back as she rises. (The first version kicked like a jump; too fast.) It keeps her way through the air and gives back her dash. Covered by metal, it does nothing. Pressing into a wall on the way up makes her grab it, as with any jump, so a ledge over a vent needs a few cells of room.
 
+## The Stoker
+
+Vivek's question, Claude's enemy. It walks up slowly to seven cells, plants its feet for 42 ticks or so while the grate goes white, and lets out a sheet of fire that runs thirteen cells along the floor (surge.rs). There is nothing to parry: jump it, with a third of a second to do it in. Its stove turns a blade from both sides. A down strike slams the lid: 84 ticks stunned, 36 of them spent in the air. The first one stands alone, right after the pauldron.
+
+## The floor
+
+124 x 116 cells, built by tools/ldtk/floor4_furnaces.py; the .ldtk file is the source now. 11 workers and the Warden, 9 shrines. Floor 3 got a hole under its exit.
+
+| Part | What |
+| ---- | ---- |
+| Landing | A shrine, the pauldron, and a ledge too high to jump to with a bell under it to bounce from; its face is bronze, nothing to climb |
+| Along the top | A Stoker alone, then two ladles with a Caster and a Ringer on the islands |
+| The standing pit | The tower's dented bell goes in. Then a long drop |
+| Three at once | Stoker, Ringer, Bearer |
+| Four bells | As in the test room, the other way round |
+| Steam | A vent up to a Stoker and a Rigger |
+| Ladles again | Two, a Bearer between them, a Caster beyond |
+| The Warden's pit | A shrine, iron plates over the metal, his ladle, the exit (no shaft yet) |
+
+Pits are 13 cells wide: a plain jump falls short, a jump and a dash makes it. A test crosses every one on the real physics, and the four bells, where 13 of 20 strike heights work.
+
+## The Furnace Warden
+
+wader.rs, art/wader.rs. He wades after her to a hammer's length, waist deep, and rises and sinks with the metal.
+
+- Phrases of three blows, then four, then five as his helm cracks, with long and uneven waits between them.
+- A whole phrase answered bows him over for 112 ticks, helm out in front, low over the metal. A down strike on it cracks it. Nothing else bites him, and the hook finds no hold. Upright, the helm only rings, but she can bounce off it.
+- After every second phrase, and as he comes up from a crack, he brings both fists down: waves run out both ways and go over the low plates. Jump. Two of them one after the other from the second crack on.
+- Out of his reach she gets balls of metal. Sent back, they do nothing to him.
+- His ladle floods the low plates every round. The two high ones stay clear, and then they are in his reach.
+
+A scripted player answered a phrase, cracked the helm and landed back on the plate. The whole fight has not been won by hand or by script.
+
+## The look
+
+The shafts turned inside out: the light stands behind everything and iron is black against it. Rows of blast furnaces in the glare, brick fronts with their doors open on white, girders, pipes, riveted posts; iron plate underfoot and gratings over the Warden's pit. A first pass in sand colours looked like a desert; it was pushed to orange.
+
+The first shrine in the tower now has a dent in its bell, so that the frame going into the metal here is known again. Those few pixels are the only change to floor 1's look.
+
+## The music
+
+100 BPM, F minor: short cries on a few notes over chords that do not rest. It shares its tempo with floor 1, against the rule that each floor has its own. The tempos left that divide into whole ticks are either too slow for these fights or put blows closer together than a parry.
+
 ## Test room
 
 Test_Strike in game/assets/levels/dev.ldtk, made by tools/ldtk/test_strike.py: a Ringer alone; four bells over standing metal; three pits with a ladle each, 13 cells wide, with a Ringer and a Caster on the islands between; a vent; a Ringer, a Bearer and a Caster at once.
@@ -43,5 +87,6 @@ Test_Strike in game/assets/levels/dev.ldtk, made by tools/ldtk/test_strike.py: a
 
 ## Not checked
 
-- How it sounds. The bounce, pour and steam borrow existing sounds.
-- The web build in a browser.
+- The Furnace Warden fought to the end by hand. Vivek played the floor down to his pit on 2026-12-16 and passed it ("all good"); by the log about 49 of 54 deaths were at the four bells, four in the Warden's pit, and none of his phrases was answered.
+- How the music sounds, and the sounds borrowed for the bounce, pour, steam, fire and waves.
+- The web build in a browser; it now paints a fourth floor before it is needed.

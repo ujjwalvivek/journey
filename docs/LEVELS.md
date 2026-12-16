@@ -24,13 +24,13 @@ Rules:
 | 1. Bell tower | Open arches, wind, the great bells hanging over the drop | Run, jump, strike, parry; grapple to bells | Ringers | Grapple to staggered enemies (midway) |
 | 2. Tuning hall | Rows of bells on lathes, galleries above | Deflecting drops; breaking a Bearer | Ringers, Casters, Bearers | Dash |
 | 3. Chain shafts | Deep vertical shafts, chains, drop hammers | Swinging anchors; falling while fighting | Riggers, Ringers | Swing |
-| 4. Furnaces | Ladles that fill the pits, steam vents, heat haze | Bouncing off what is below her; crossing between pours; mixed groups | All | Down strike |
+| 4. Furnaces | Ladles that fill the pits, steam vents, heat haze | Bouncing off what is below her; crossing between pours; mixed groups | All, and the Stoker | Down strike |
 | 5. Casting floor | The great bell hanging over the pit | Everything, at the hardest | All, then the floor's Warden | The way down |
 | 6. The pit | Under the great bell | The founder | The founder | The end |
 
 The starting move set is smaller than today's; moves unlock as above.
 
-Wardens differ by floor: the tower's plays phrases of three blows, the hall's of four, and the shafts' Warden swings on a chain, in runs that grow from three passes to five.
+Wardens differ by floor: the tower's plays phrases of three blows, the hall's of four, the shafts' Warden swings on a chain, in runs that grow from three passes to five, and the furnaces' stands in the metal and can only be cracked from above.
 
 ## Open: how levels are made
 
@@ -54,6 +54,15 @@ A fight on its own after floor 5, under the great bell. Sketch, to be designed i
 1. **The rim.** The founder fights with a bell on a chain, in long phrases on the foundry's beat. The drop hammers around the pit keep the beat.
 2. **The bell.** He climbs onto the great bell and it swings over the pit. The arena moves; you grapple to the bell and to him as it swings.
 3. **The rope.** Beaten, he holds on. You cut the rope. The bell falls and rings once (LORE.md).
+
+## Entrances: a scene for every Warden (asked for 2026-12-16, not built)
+
+Vivek: every boss gets a cinematic intro scene. All five Wardens and the founder. Draft of how:
+
+- Drawn and played in the game itself, with the same figures, by moving the camera: bars slide in, the view leaves her and goes to him, and comes back as the fight starts. Three to five seconds. His name is stamped in bronze at the end of it. No other words.
+- The first time only. Dying and coming back goes straight to the fight; any button skips it.
+- Each shows what is his and nothing about how to beat him: the tower's lifts his bell off its hook; the hall's walks out from between the lathes; the shafts' comes down out of the dark on his chain; the furnaces' rises out of the metal under an empty surface; the casting floor's is to be designed with him; the founder has his back to her and does not turn, because he cannot hear her.
+- Her face is not shown in them either.
 
 ## The great bell (floor 1, the Warden's hall)
 

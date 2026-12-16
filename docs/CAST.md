@@ -43,6 +43,7 @@ No loot system. Each floor's new move comes with a piece of kit that shows on he
 | Caster | Ranged, ladle of molten bronze | Ladle dips into a glowing pot | Droplet goes back and staggers the caster | Same as Ringer |
 | Bearer | Heavy, a small bell as a shield | Plants feet, shield lowers | Needs three parries in one phrase to break; its back is bare (steps/11) | Doesn't move: launches you straight up |
 | Rigger | Hangs from chains, swings across shafts | Swing slows at the top | Staggers mid-air | A moving anchor: you swing with it |
+| Stoker | A lit stove strapped to its chest; a sheet of fire along the floor that no parry answers | Feet planted, the grate goes white, the lid rattles | Nothing to parry; too hot to strike until a blow from above slams the lid | Same as Ringer, once its lid is down |
 | Warden | One per floor, a bell on a chain as a flail | The bell rings before each phrase | Parry a whole phrase to crack the bell | — |
 
 Not enemies, but part of the fights: drop hammers that fall on the beat and can't be parried, ladles that fill their pits with metal and let them drain, steam vents that carry her up, and hanging bells that ring when you grapple, pass or strike them.

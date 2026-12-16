@@ -1381,7 +1381,7 @@ dependencies = [
 
 [[package]]
 name = "journey-engine"
-version = "1.5.0"
+version = "1.5.1"
 dependencies = [
  "bytemuck",
  "console_error_panic_hook",
@@ -1407,7 +1407,7 @@ dependencies = [
 
 [[package]]
 name = "journey-game"
-version = "1.5.0"
+version = "1.5.1"
 dependencies = [
  "env_logger",
  "getrandom 0.2.17",
@@ -1426,11 +1426,11 @@ dependencies = [
 
 [[package]]
 name = "journey-sequencer"
-version = "1.5.0"
+version = "1.5.1"
 
 [[package]]
 name = "journey-sound"
-version = "1.5.0"
+version = "1.5.1"
 
 [[package]]
 name = "js-sys"

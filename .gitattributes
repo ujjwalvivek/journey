@@ -1,1 +1,4 @@
 Makefile linguist-vendored
+*.mkv binary
+*.mp4 binary
+*.wv binary

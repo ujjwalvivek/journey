@@ -202,12 +202,13 @@ pub enum LevelSource {
 
 pub const FOUNDRY_PATH: &str = "game/assets/levels/foundry.ldtk";
 //? The floors built so far, top to bottom (LEVELS.md).
-pub const FLOORS: [&str; 5] = [
+pub const FLOORS: [&str; 6] = [
     "Floor1_BellTower",
     "Floor2_TuningHall",
     "Floor3_ChainShafts",
     "Floor4_Furnaces",
     "Floor5_CastingFloor",
+    "Floor6_Pit",
 ];
 
 //? Cells over which a shaft's light gives out, from the opening into the dark.
@@ -484,7 +485,7 @@ impl Level {
                 }
                 "Exit" => self.exit_spawn = Vec2::new(pivot.x, pivot.y - half_tile),
                 //* Decor, painted with the level by the world art.
-                "GreatBell" | "Column" | "Lathe" | "Cart" | "Ladle" => {}
+                "GreatBell" | "SwingBell" | "Column" | "Lathe" | "Cart" | "Ladle" => {}
                 other => log::warn!("Level {}: unknown entity {other}", source.identifier),
             }
         }
@@ -1052,8 +1053,8 @@ mod tests {
                 at
             };
             let mut level = Level::load(640.0, 360.0, n);
-            //* The last floor gives her nothing new.
-            assert!(n == 4 || !level.unlocks.is_empty());
+            //* The last floors give her nothing new.
+            assert!(n >= 4 || !level.unlocks.is_empty());
             let before = placed(&level);
             level.shift(448.0);
             for (a, b) in before.iter().zip(placed(&level)) {
@@ -1065,7 +1066,14 @@ mod tests {
     //? Which way the level goes on from its start and from each shrine, read off the maps.
     #[test]
     fn she_faces_the_way_on_from_every_start() {
-        let ways = ["RRLR", "LLRLRR", "LLLLLRRRLL", "RRRRLLLRRR", "LLRRLLR"];
+        let ways = [
+            "RRLR",
+            "LLRLRR",
+            "LLLLLRRRLL",
+            "RRRRLLLRRR",
+            "LLRRLLR",
+            "LL",
+        ];
         for (f, ways) in ways.iter().enumerate() {
             let level = Level::load(640.0, 360.0, f);
             assert_eq!(level.bells.len() + 1, ways.len(), "floor {}", f + 1);

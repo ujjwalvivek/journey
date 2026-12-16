@@ -305,6 +305,7 @@ def add_decor_defs(project):
     """Add decor entities, painted with the level and never solid.
 
     GreatBell: a great bell hanging on chains from the ceiling above; placed by its crown.
+    SwingBell: the bell over the founder's pit, on a rod from the ceiling above; placed by its crown, which she stands on.
     Column: a column standing back from the play plane, from the stone above it down to the floor.
     DropHammer: a drop hammer over the floor it stands on; turn is the third of the bar it falls on.
     Counterweight: two bells ten cells apart on one chain over wheels in the stone above; placed between them, at the height they hang when level.
@@ -351,6 +352,7 @@ def add_decor_defs(project):
         ("Ladle", "#A06040", 64, 48, (0.5, 0)),
         ("Vent", "#D0D8D8", 32, 16, (0.5, 1)),
         ("Offering", "#E8C060", 32, 32, (0.5, 0)),
+        ("SwingBell", "#D09040", 264, 208, (0.5, 0)),
     ):
         if name not in names:
             entity = _entity_def(project, name, color, w, h, pivot)

@@ -137,21 +137,21 @@ impl Enemy {
         self.hit_in().is_some_and(|t| t <= GLINT)
     }
 
-    fn raise(&mut self, beat: &Beat, lead: u64, feints: u8) {
+    pub(crate) fn raise(&mut self, beat: &Beat, lead: u64, feints: u8) {
         let extra = u64::from(feints) * FALSE_GAP;
         self.feints = feints;
         self.last_hit_tick = next_hit_tick(beat, lead + extra);
         self.wind(beat);
     }
 
-    fn wind(&mut self, beat: &Beat) {
+    pub(crate) fn wind(&mut self, beat: &Beat) {
         let timer = self.last_hit_tick.saturating_sub(beat.tick()).max(1) as u16;
         self.windup_total = timer;
         self.state = EnemyState::MeleeWindup { timer };
     }
 
     //? One tick of a tell. True as the blow lands. Held moments do not put it off.
-    fn falls(&mut self, beat: &Beat, timer: u16, reach: Vec2, size: Vec2) -> bool {
+    pub(crate) fn falls(&mut self, beat: &Beat, timer: u16, reach: Vec2, size: Vec2) -> bool {
         let left = (self.last_hit_tick + 1).saturating_sub(beat.tick()) as u16;
         let timer = timer.min(left);
         if timer > 1 {
@@ -174,7 +174,7 @@ impl Enemy {
     }
 
     //? One tick of a blow. True as it ends.
-    fn lands(&mut self) -> bool {
+    pub(crate) fn lands(&mut self) -> bool {
         self.out = self.out.saturating_sub(1);
         if self.out > 0 {
             return false;
@@ -185,7 +185,7 @@ impl Enemy {
         true
     }
 
-    fn turns(&self) -> bool {
+    pub(crate) fn turns(&self) -> bool {
         match self.state {
             EnemyState::Attacking => false,
             EnemyState::MeleeWindup { timer } => timer > COMMIT,

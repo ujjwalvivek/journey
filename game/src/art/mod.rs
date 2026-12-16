@@ -2,11 +2,13 @@
 pub mod canvas;
 pub mod casting;
 pub mod font;
+pub mod founder;
 mod furnace;
 mod hall;
 pub mod hammer;
 pub mod hangings;
 pub mod logo;
+mod pit;
 pub mod pour;
 pub mod ringer;
 pub mod shaft;

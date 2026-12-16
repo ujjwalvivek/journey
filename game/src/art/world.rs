@@ -53,6 +53,7 @@ enum Place {
     Shafts,
     Furnaces,
     Casting,
+    Pit,
 }
 
 //? The colours a floor's stone and light come in.
@@ -129,12 +130,25 @@ const CASTING: Tone = Tone {
     below_k: 0.0,
 };
 
+//? The founder's pit: baked clay, a little lamplight, and one fall of it from above.
+const PIT: Tone = Tone {
+    place: Place::Pit,
+    stone: rgb(112, 80, 60),
+    mortar: rgb(38, 25, 21),
+    brick: rgb(104, 62, 42),
+    rim: rgb(250, 216, 164),
+    air: rgb(24, 17, 17),
+    below: rgb(90, 60, 44),
+    below_k: 0.0,
+};
+
 fn tone_of(level: &LdtkLevel) -> &'static Tone {
     match level.identifier.as_str() {
         "Floor2_TuningHall" => &HALL,
         "Floor3_ChainShafts" | "Test_Hammers" | "Test_Rigger" | "Test_Strike" => &SHAFTS,
         "Floor4_Furnaces" => &FURNACES,
         "Floor5_CastingFloor" | "Test_Listener" => &CASTING,
+        "Floor6_Pit" => &PIT,
         _ => &TOWER,
     }
 }
@@ -316,6 +330,10 @@ impl Painted {
             Place::Casting => (
                 casting::paint_far(fw, fh, seed),
                 (casting::paint_back(bw, bh, seed), dark()),
+            ),
+            Place::Pit => (
+                super::pit::paint_far(fw, fh, seed),
+                (super::pit::paint_back(bw, bh, seed), dark()),
             ),
             Place::Tower => {
                 let windows = window_rects(bw, bh);
@@ -2281,6 +2299,7 @@ fn paint_solid_cell(c: &mut Canvas, level: &LdtkLevel, cx: i32, cy: i32, m: Mate
                 Material::Bronze => bronze_pattern(x, y, s),
                 _ if tone.place == Place::Furnaces => furnace::plate(x, y, s),
                 _ if tone.place == Place::Casting => casting::flags(x, y, s),
+                _ if tone.place == Place::Pit => super::pit::masonry(x, y, s),
                 _ if tone.place == Place::Shafts => shafts::rock(x, y, s, tone.stone, tone.mortar),
                 _ => stone_pattern(x, y, s, tone),
             };

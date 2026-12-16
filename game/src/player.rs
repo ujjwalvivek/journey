@@ -259,6 +259,9 @@ pub struct Player {
     //? The same, for the bells at fixed anchors: which she is on or aims at, and the last.
     pub grapple_bell: Option<usize>,
     pub last_bell: Option<usize>,
+    //? The same, for where the hook holds on the bell over the pit.
+    pub grapple_great: Option<usize>,
+    pub last_great: Option<usize>,
     pub grapple_worker: Option<usize>,
     pub last_worker: Option<usize>,
     //? The worker on the hook hangs from a chain itself: she can swing from it.
@@ -341,6 +344,8 @@ impl Player {
             last_anchor: None,
             grapple_bell: None,
             last_bell: None,
+            grapple_great: None,
+            last_great: None,
             grapple_worker: None,
             last_worker: None,
             worker_hangs: false,
@@ -482,6 +487,7 @@ impl Player {
         self.state = PlayerState::Jump;
         self.last_worker = None;
         self.last_bell = None;
+        self.last_great = None;
         self.last_anchor = None;
     }
 
@@ -923,6 +929,7 @@ impl Player {
         if self.entity.is_grounded {
             self.last_anchor = None;
             self.last_bell = None;
+            self.last_great = None;
             self.last_worker = None;
         }
         if matches!(
@@ -1294,12 +1301,28 @@ impl Player {
                     self.entity.combat = crate::combat::CombatState::default();
                     entity::despawn_hitbox(&mut self.entity);
                     self.state = PlayerState::ChainHang;
+                } else if self.grapple_great == Some(crate::great_swing::CROWN) {
+                    //? Up on the crown: she comes down on it, not past it.
+                    self.last_great = self.grapple_great;
+                    self.exit_grapple();
+                    self.entity.velocity = Vec2::new(0.0, -90.0);
                 } else {
                     //? Static node. The throw keeps the pull's direction, but held input
                     //? picks the side, so she can carry on to the next anchor.
-                    self.entity.velocity = self.slingshot_dir() * slingshot_force;
+                    //* Off the lip of the bell over the pit it is always up its side: the crown is
+                    //* in reach from there, and the way she came may well be down.
+                    let dir = if self.grapple_great.is_some() {
+                        //* The whole height of it, whether she holds jump or not.
+                        self.launched = true;
+                        self.ended_jump_early = false;
+                        Vec2::new(self.frame_input.move_x * 0.3, -1.25)
+                    } else {
+                        self.slingshot_dir()
+                    };
+                    self.entity.velocity = dir * slingshot_force;
                     self.last_anchor = Some(target);
                     self.last_bell = self.grapple_bell;
+                    self.last_great = self.grapple_great;
                     self.grapple_target = None;
                     self.grapple_slingshot_timer = slingshot_ticks;
                     self.entity.combat = crate::combat::CombatState::default();
@@ -1329,6 +1352,7 @@ impl Player {
             || !self.abilities.swing
             || (self.grapple_is_enemy_target && !self.worker_hangs)
             || self.grapple_chain.is_some()
+            || self.grapple_great == Some(crate::great_swing::CROWN)
         {
             self.grapple_hold = u16::MAX; //* a tap: this throw stays a pull
             return Hold::No;
@@ -1441,6 +1465,7 @@ impl Player {
     fn drop_rope(&mut self) {
         self.last_anchor = self.grapple_target.take();
         self.last_bell = self.grapple_bell;
+        self.last_great = self.grapple_great;
         self.last_worker = self.grapple_worker;
         self.grapple_is_enemy_target = false;
         self.grapple_hold = 0;
@@ -1624,6 +1649,42 @@ impl Player {
 
     pub fn interpolated_position(&self, alpha: f32) -> Vec2 {
         self.prev_position + (self.entity.position - self.prev_position) * alpha
+    }
+
+    //? On the hook or thrown by it: nothing she passes is ground to her.
+    pub fn hangs_or_flies(&self) -> bool {
+        matches!(
+            self.state,
+            PlayerState::GrapplePull
+                | PlayerState::GrappleSlingshot
+                | PlayerState::ChainHang
+                | PlayerState::Swing
+        )
+    }
+
+    //? What she stood on was moving: she has its speed as well as her own. It never takes
+    //? from the height of her jump.
+    pub fn thrown_by(&mut self, v: Vec2) {
+        self.entity.velocity += Vec2::new(v.x, v.y.min(0.0));
+        self.carry = self.entity.velocity.x.abs();
+    }
+
+    //? Flung into the air by what she stood on, whatever she was doing.
+    pub fn thrown_off(&mut self, v: Vec2) {
+        self.entity.combat = crate::combat::CombatState::default();
+        entity::despawn_hitbox(&mut self.entity);
+        self.entity.velocity = v;
+        self.entity.is_grounded = false;
+        self.carry = v.x.abs();
+        self.launched = true;
+        self.coyote_usable = false;
+        self.has_air_dashed = false;
+        self.state = PlayerState::Jump;
+    }
+
+    //? Carried by what she stands on: drawn from where she was before it moved.
+    pub fn came_from(&mut self, p: Vec2) {
+        self.prev_position = p;
     }
 
     pub fn shift_prev_position_y(&mut self, dy: f32) {

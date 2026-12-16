@@ -73,7 +73,7 @@ pub struct Font {
 }
 
 //? Whether a letter has a dot there, for casting words into things.
-pub(super) fn dot(c: char, x: i32, y: i32) -> bool {
+pub(crate) fn dot(c: char, x: i32, y: i32) -> bool {
     glyph_index(c).is_some_and(|i| {
         let row = GLYPHS[i].1.get(y as usize);
         row.and_then(|r| r.as_bytes().get(x as usize))

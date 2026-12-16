@@ -60,6 +60,10 @@ pub enum AudioEvent {
     Turned,
     //? A drop hammer landing.
     Hammer,
+    //? The great bell: tolled by the founder, ringing once as it lands, cracking.
+    Toll,
+    GreatBell,
+    Crack,
 }
 
 pub struct AudioAssets {
@@ -94,6 +98,9 @@ pub struct AudioAssets {
     pub sfx_splash: Option<StaticSoundData>,
     pub sfx_turned: Option<StaticSoundData>,
     pub sfx_hammer: Option<StaticSoundData>,
+    pub sfx_toll: Option<StaticSoundData>,
+    pub sfx_great_bell: Option<StaticSoundData>,
+    pub sfx_crack: Option<StaticSoundData>,
     //* One per floor's piece, like `bell_notes`.
     pub drones: Vec<Option<StaticSoundData>>,
     //? Which floor's piece is playing.
@@ -134,6 +141,9 @@ impl AudioAssets {
             sfx_splash: rendered(foley::splash()),
             sfx_turned: rendered(foley::turned()),
             sfx_hammer: rendered(foley::hammer()),
+            sfx_toll: rendered(foley::toll()),
+            sfx_great_bell: rendered(foley::great_bell()),
+            sfx_crack: rendered(foley::crack()),
             sfx_grapple_static: rendered(foley::grapple_anchor()),
             sfx_grapple_enemy: rendered(foley::grapple_worker()),
 
@@ -205,6 +215,9 @@ impl AudioAssets {
             AudioEvent::Fling => (&self.sfx_fling, AudioTrack::Sfx),
             AudioEvent::Splash => (&self.sfx_splash, AudioTrack::Sfx),
             AudioEvent::Hammer => (&self.sfx_hammer, AudioTrack::Sfx),
+            AudioEvent::Toll => (&self.sfx_toll, AudioTrack::Sfx),
+            AudioEvent::GreatBell => (&self.sfx_great_bell, AudioTrack::Sfx),
+            AudioEvent::Crack => (&self.sfx_crack, AudioTrack::Sfx),
             AudioEvent::Turned => (&self.sfx_turned, AudioTrack::Sfx),
             AudioEvent::Projectile => (&self.sfx_projectile, AudioTrack::Sfx),
             AudioEvent::ProjectileBounce => (&self.sfx_projectile_bounce, AudioTrack::Sfx),

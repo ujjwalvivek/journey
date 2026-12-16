@@ -388,6 +388,8 @@ pub struct Enemy {
     pub sees_parry: bool,
     //? Floor 5's Warden: the state of the duel.
     pub duel: Option<Duel>,
+    //? The last fight (founder.rs).
+    pub founder: Option<crate::founder::Founder>,
     //? Warden: its bell rang this tick (the tell before a phrase).
     pub rang_this_tick: bool,
     //? Patrol: ticks left to stand at the end of a walk.
@@ -468,6 +470,7 @@ impl Enemy {
             checked: u64::MAX,
             sees_parry: false,
             duel: None,
+            founder: None,
             rang_this_tick: false,
             patrol_wait: 0,
             stagger_total: 1,
@@ -577,6 +580,27 @@ impl Enemy {
         self.tick_rate = tick_rate;
         if self.state == EnemyState::Dead {
             self.death_flash_timer = self.death_flash_timer.saturating_sub(1);
+            return None;
+        }
+        if self.founder.is_some() {
+            self.struck_this_tick = false;
+            self.rang_this_tick = false;
+            self.loosed.clear();
+            self.rung_for = self.rung_for.saturating_add(1);
+            self.update_founder(player_pos, dt);
+            //* On the great bell he is where it carries him: the game puts him there.
+            if self
+                .founder
+                .is_some_and(|f| f.stage == crate::founder::Stage::Rim)
+            {
+                entity::fixed_update_physics(
+                    &mut self.entity,
+                    platforms,
+                    dt,
+                    gravity,
+                    max_fall_speed,
+                );
+            }
             return None;
         }
         if self.state == EnemyState::Kneeling
@@ -1734,6 +1758,9 @@ impl Enemy {
     pub fn on_parried(&mut self) -> Parried {
         self.answered = true;
         self.rung_for = 0;
+        if self.founder.is_some() {
+            return self.met_founder();
+        }
         if self.duel.is_some() {
             return self.met_blow();
         }
@@ -1822,10 +1849,20 @@ impl Enemy {
     pub fn body_width(&self) -> f32 {
         match self.enemy_type {
             EnemyType::Warden if self.duel.is_some() => 20.0,
+            EnemyType::Warden if self.founder.is_some() => 40.0,
             EnemyType::Warden => 28.0,
             EnemyType::Bearer | EnemyType::Stoker => 24.0,
             EnemyType::Moulder if self.mould => 30.0,
             _ => 20.0,
+        }
+    }
+
+    //? Blows it takes to beat a Warden, or the founder.
+    pub fn blows(&self) -> u8 {
+        if self.founder.is_some() {
+            crate::founder::BLOWS
+        } else {
+            WARDEN_BLOWS
         }
     }
 
@@ -1844,6 +1881,9 @@ impl Enemy {
     //? A strike that bites. A Ringer falls; a Warden takes a crack and is back on guard,
     //? until the last one brings it to its knees. Returns whether that ended it.
     pub fn take_strike(&mut self) -> bool {
+        if self.founder.is_some() {
+            return self.strike_founder();
+        }
         if self.enemy_type == EnemyType::Warden && self.cracks + 1 < WARDEN_BLOWS {
             self.cracks += 1;
             self.state = EnemyState::Cooldown {

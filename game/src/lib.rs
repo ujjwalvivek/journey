@@ -16,6 +16,8 @@ pub mod duel;
 pub mod enemy;
 pub mod entity;
 pub mod foley;
+pub mod founder;
+pub mod great_swing;
 pub mod hammer;
 pub mod hanging_bell;
 pub mod input;
@@ -84,9 +86,24 @@ fn floor_name(level_id: &str) -> Option<&'static str> {
         "Floor3_ChainShafts" => Some("THE CHAIN SHAFTS"),
         "Floor4_Furnaces" => Some("THE FURNACES"),
         "Floor5_CastingFloor" => Some("THE CASTING FLOOR"),
+        "Floor6_Pit" => Some("THE PIT"),
         _ => None,
     }
 }
+
+//? Ticks since the rope parted, and since the bell landed.
+#[derive(Debug, Clone, Copy, Default)]
+struct Ending {
+    t: u16,
+    landed: Option<u16>,
+}
+
+//? From the bell landing: when it cracks, how long that takes, when the dark comes down, and
+//? when it is all over. The note is nine seconds long and nothing talks over it.
+const CRACKS: u16 = 210;
+const CRACKING: u16 = 80;
+const DARKENS: u16 = 400;
+const OVER: u16 = 520;
 
 #[derive(Default)]
 struct FrameLog {
@@ -310,6 +327,15 @@ pub struct JourneyGame {
     title_art: art::title::TitleArt,
     //? Great bells on chains that can be cut down (the Warden's hall).
     great_bells: Vec<hanging_bell::HangingBell>,
+    //? The one over the founder's pit that she stands on, and whether she is on it or over it.
+    great_swing: Option<great_swing::GreatSwing>,
+    riding: bool,
+    over_swing: bool,
+    //* Ticks left in which she cannot land on it again, having just left it.
+    off_swing: u16,
+    bell_struck: bool,
+    //? The rope is cut: the bell falls, rings and cracks.
+    ending: Option<Ending>,
     //? Chains moving in the depth of the tower, and how far each anchor's bell has swung
     //? (angle, angular speed).
     hangings: Option<art::hangings::Hangings>,
@@ -618,6 +644,7 @@ impl JourneyGame {
         self.enemies = Self::build_enemies(&self.level, &self.met);
         self.returning.clear();
         self.great_bells = Self::build_great_bells(&self.level);
+        self.great_swing = Self::build_great_swing(&self.level);
         self.hangings = Self::build_hangings(&self.level);
         self.rigging = rigging::Rigging::default();
         self.hammers.clear();
@@ -772,6 +799,14 @@ impl JourneyGame {
                     enemy.wade = Some(wader::Wade::new(lo, hi, surface));
                     enemy.entity.position.y = surface - wader::CHEST;
                 }
+                //* The last of them is the founder, and he is never found already beaten.
+                if kind == enemy::EnemyType::Warden && level.floor == Some(5) {
+                    enemy.founder = Some(founder::Founder::new(pos));
+                    enemy.entity.facing_right = false;
+                    enemy.entity.hurtbox_size = engine::Vec2::new(36.0, 60.0);
+                    Self::founder_from(&mut enemy);
+                    return enemy;
+                }
                 //* The casting floor's has ears.
                 if kind == enemy::EnemyType::Warden
                     && (level.floor == Some(4) || level.is_test("Test_Listener"))
@@ -792,6 +827,26 @@ impl JourneyGame {
             })
             .collect()
     }
+
+    //? JOURNEY_FOUNDER=n starts him n blows in, for testing: 2 on the bell, 5 on the rope.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn founder_from(enemy: &mut Enemy) {
+        let n = std::env::var("JOURNEY_FOUNDER").ok();
+        if let (Some(n), Some(f)) = (n.and_then(|n| n.parse().ok()), &mut enemy.founder) {
+            enemy.cracks = n;
+            f.awake = n > 0;
+            if n >= founder::ON_RIM {
+                f.stage = founder::Stage::Bell;
+                enemy.state = enemy::EnemyState::Approach;
+            }
+            if n >= founder::BLOWS {
+                f.stage = founder::Stage::Rope;
+                enemy.state = enemy::EnemyState::Kneeling;
+            }
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    fn founder_from(_: &mut Enemy) {}
 
     //? She has rung a shrine: the fallen get up again, each once its place is out of sight.
     fn bring_back(&mut self, ctx: &Context<JourneyAction>) {
@@ -824,7 +879,8 @@ impl JourneyGame {
 
     //? A place in the tower for every worker there is, and who has come.
     fn tower_places(&self) -> Vec<art::tower::Place> {
-        (0..level::FLOORS.len())
+        //* Not the last: the founder goes down with his bell.
+        (0..level::FLOORS.len() - 1)
             .filter_map(|f| Some((f, Level::read_floor(f)?)))
             .flat_map(|(f, source)| {
                 let workers = source.entities.iter().filter(|e| e.identifier == "Enemy");
@@ -920,7 +976,299 @@ impl JourneyGame {
             .collect()
     }
 
+    fn build_great_swing(level: &Level) -> Option<great_swing::GreatSwing> {
+        let source = level.materials.as_ref()?;
+        let mut all = source.entities.iter();
+        let e = all.find(|e| e.identifier == "SwingBell")?;
+        let crown = engine::Vec2::new(e.px[0], e.px[1]);
+        let bolt = art::world::chain_top(source, crown) + level.top;
+        let crown = crown + engine::Vec2::new(0.0, level.top);
+        Some(great_swing::GreatSwing::new(crown, bolt))
+    }
+
+    //? The bell over the pit swings, and takes her with it if she stands on it. Gives the
+    //? ground it makes under her, for the physics to land her on.
+    fn swing_bell(&mut self, dt: f32) -> Option<engine::AABB> {
+        let bell = self.great_swing.as_mut()?;
+        let feet = engine::Vec2::new(0.0, config::PLAYER_HEIGHT / 2.0);
+        let her = self.player.position();
+        let stood = bell.local(her + feet);
+        bell.step(dt, self.riding.then_some(her + feet), f32::MAX);
+        if self.player.hangs_or_flies() {
+            (self.riding, self.over_swing) = (false, false);
+            return None;
+        }
+        self.off_swing = self.off_swing.saturating_sub(1);
+        if self.off_swing > 0 {
+            return None;
+        }
+        let p = &mut self.player.entity;
+        if self.riding {
+            p.position = bell.at(stood) - feet;
+            if let Some(g) = bell.ground(p.position.x) {
+                p.position.x += great_swing::GreatSwing::slide(g.slope) * dt;
+            }
+        }
+        let g = bell.ground(p.position.x)?;
+        let sole = p.position.y + feet.y;
+        let closing = p.velocity.y - bell.velocity(p.position + feet).y;
+        //* It came up into her feet, or she stands on it: she is on it, however it moves.
+        if self.riding || (self.over_swing && sole >= g.y && closing >= 0.0) {
+            p.position.y = g.y - feet.y;
+            p.velocity.y = p.velocity.y.max(config::GROUNDING_FORCE);
+        } else if sole > g.y + 1.0 {
+            return None;
+        }
+        let top = engine::Vec2::new(p.position.x - 24.0, g.y);
+        Some(engine::AABB::from_top_left(
+            top,
+            engine::Vec2::new(48.0, 12.0),
+        ))
+    }
+
+    //? After her own step: she has landed on it, runs over its curve, or has left it with the
+    //? speed it had.
+    fn ride_bell(&mut self, came_from: engine::Vec2) {
+        let Some(bell) = self.great_swing.as_mut() else {
+            return;
+        };
+        let feet = engine::Vec2::new(0.0, config::PLAYER_HEIGHT / 2.0);
+        let was = std::mem::take(&mut self.riding);
+        if self.player.hangs_or_flies() || self.player.is_dead {
+            return;
+        }
+        let at = self.player.position() + feet;
+        let ground = bell.ground(at.x);
+        //* As far as the curve can fall away under a dash in one tick.
+        let near = |g: &great_swing::Ground| (at.y - g.y).abs() < if was { 14.0 } else { 3.0 };
+        match ground.filter(near) {
+            Some(g) if self.player.is_grounded() => {
+                self.riding = true;
+                self.player.entity.position.y = g.y - feet.y;
+                if !was {
+                    log::debug!("PLAY on the bell, angle {:.2}", bell.angle);
+                }
+                let x = bell.local(at).x;
+                if bell.tolls_at(x) {
+                    //* It jumps under her and throws her clear: off it, not dead.
+                    let way = if x >= bell.tolled_from() { 1.0 } else { -1.0 };
+                    self.player
+                        .thrown_off(engine::Vec2::new(way * 350.0, -470.0));
+                    self.riding = false;
+                    self.off_swing = 24;
+                    log::debug!("PLAY tolled off the bell at {x:.0}");
+                    return;
+                }
+            }
+            _ if was => {
+                let v = bell.velocity(at);
+                self.player.thrown_by(v);
+                self.off_swing = 10;
+                log::debug!("PLAY off the bell with {v}, angle {:.2}", bell.angle);
+            }
+            _ => {}
+        }
+        if was {
+            self.player.came_from(came_from);
+        }
+        let at = self.player.position() + feet;
+        //* Running up the curve of a shoulder, it is higher than her feet for a moment.
+        let under = if self.over_swing { 12.0 } else { 1.0 };
+        self.over_swing = self.riding || ground.is_some_and(|g| at.y <= g.y + under);
+    }
+
+    //? The founder is where the great bell carries him, and tells the machine how high to
+    //? swing it.
+    fn seat_founder(&mut self, ctx: &mut Context<JourneyAction>) {
+        use founder::Stage;
+        let Some(bell) = self.great_swing.as_mut() else {
+            return;
+        };
+        let feet = engine::Vec2::new(0.0, 16.0);
+        for e in &mut self.enemies {
+            let cracks = e.cracks;
+            let Some(f) = &mut e.founder else {
+                continue;
+            };
+            f.she_rides = self.riding || self.over_swing;
+            match f.stage {
+                Stage::Rim => {}
+                Stage::Leap { t, from } => {
+                    let k = f32::from(t + 1) / f32::from(founder::LEAP);
+                    let to = bell.at(engine::Vec2::ZERO) - feet;
+                    let up = engine::Vec2::new(0.0, -150.0 * 4.0 * k * (1.0 - k));
+                    e.entity.position = from + (to - from) * k + up;
+                    e.entity.velocity = engine::Vec2::ZERO;
+                    e.entity.facing_right = to.x > from.x;
+                    f.stage = Stage::Leap { t: t + 1, from };
+                    if t + 1 >= founder::LEAP {
+                        f.stage = Stage::Bell;
+                        f.along = 0.0;
+                        bell.since_struck = 0;
+                        log::debug!("PLAY the founder is on the bell");
+                        self.pending_game_audio.push(AudioEvent::Toll);
+                        self.pending_game_audio.push(AudioEvent::Hammer);
+                        if self.menus.settings.shake {
+                            ctx.trigger_shake(7.0, 0.35);
+                        }
+                    }
+                }
+                Stage::Bell | Stage::Rope => {
+                    let x = bell.at(engine::Vec2::new(f.along, 0.0)).x;
+                    if let Some(g) = bell.ground(x) {
+                        e.entity.position = engine::Vec2::new(x, g.y) - feet;
+                        e.entity.velocity = engine::Vec2::ZERO;
+                        f.slope = g.slope;
+                    }
+                }
+            }
+            bell.drive = match f.stage {
+                Stage::Bell => {
+                    let n = usize::from(cracks.saturating_sub(founder::ON_RIM));
+                    founder::SWINGS[n.min(founder::SWINGS.len() - 1)]
+                }
+                _ => 0.0,
+            };
+        }
+    }
+
+    //? The last of it, with nothing left to press: she hangs on what is left of the rope, the
+    //? bell goes down into the pit with the founder on it, rings its one note, and cracks.
+    fn play_ending(&mut self, ctx: &mut Context<JourneyAction>) {
+        let (Some(mut end), Some(bell)) = (self.ending, self.great_swing.as_mut()) else {
+            return;
+        };
+        end.t += 1;
+        let floor = self.level.materials.as_ref().map_or(f32::MAX, |m| {
+            let under = bell.at(engine::Vec2::new(0.0, great_swing::TALL - 4.0));
+            art::world::floor_below(m, under - engine::Vec2::new(0.0, self.level.top))
+                + self.level.top
+        });
+        let landed = bell.step(ctx.delta_time, None, floor);
+        let feet = engine::Vec2::new(0.0, 16.0);
+        for e in self.enemies.iter_mut().filter(|e| e.founder.is_some()) {
+            e.entity.position = bell.at(engine::Vec2::ZERO) - feet;
+        }
+        if let Some(rope) = bell.end_of_rope() {
+            let was = self.player.position();
+            let hold = rope + engine::Vec2::new(0.0, 6.0);
+            self.player.state = player::PlayerState::ChainHang;
+            self.player.entity.velocity = engine::Vec2::ZERO;
+            self.player.entity.combat = combat::CombatState::default();
+            self.player.set_position(was + (hold - was) * 0.22);
+            self.player.came_from(was);
+        }
+        if landed {
+            end.landed = Some(0);
+            log::debug!("PLAY the great bell rings");
+            bell.since_struck = 0;
+            self.pending_game_audio.push(AudioEvent::GreatBell);
+            self.pending_game_audio.push(AudioEvent::Hammer);
+            if self.menus.settings.shake {
+                ctx.trigger_shake(13.0, 1.1);
+            }
+        } else if let Some(since) = &mut end.landed {
+            *since += 1;
+            if *since == CRACKS {
+                self.pending_game_audio.push(AudioEvent::Crack);
+                if self.menus.settings.shake {
+                    ctx.trigger_shake(4.0, 0.3);
+                }
+            }
+            bell.crack = (f32::from(since.saturating_sub(CRACKS)) / f32::from(CRACKING)).min(1.0);
+        }
+        self.prev_camera_x = self.camera_x;
+        self.prev_camera_y = self.camera_y;
+        if end.t > 10 {
+            //* Down after it, and there it stays.
+            let on = bell.at(engine::Vec2::new(0.0, great_swing::TALL * 0.204));
+            let x = on.x - ctx.screen_width / 2.0;
+            let y = on.y - ctx.screen_height / 2.0;
+            let x = self.level.clamp_camera_x(x, ctx.screen_width);
+            let y = self.level.clamp_camera_y(y, ctx.screen_height);
+            self.camera_x += (x - self.camera_x) * 0.10;
+            self.camera_y += (y - self.camera_y) * 0.14;
+        }
+        self.ending = Some(end);
+        if end.landed.is_some_and(|s| s >= OVER) {
+            self.ending = None;
+            self.finish(ctx);
+        }
+    }
+
+    //? Rings of it going out through the pit, the flash of it, and the dark coming down.
+    fn draw_ending(&self, ctx: &mut Context<JourneyAction>) {
+        let (Some(end), Some(bell)) = (self.ending, &self.great_swing) else {
+            return;
+        };
+        let Some(since) = end.landed else {
+            return;
+        };
+        let (cam, size) = (
+            engine::Vec2::new(ctx.camera_offset_x, ctx.camera_offset_y),
+            engine::Vec2::new(ctx.screen_width, ctx.screen_height),
+        );
+        let t = f32::from(since);
+        let from = bell.at(engine::Vec2::new(0.0, great_swing::TALL));
+        for k in 0..5 {
+            let age = t - k as f32 * 26.0;
+            let r = age * 7.0;
+            if !(0.0..900.0).contains(&r) {
+                continue;
+            }
+            let n = (r * 1.6) as i32 + 8;
+            let a = 0.5 * (1.0 - r / 900.0) * (1.0 - 0.15 * k as f32);
+            for i in 0..n {
+                let turn = std::f32::consts::PI * (1.0 + i as f32 / n as f32);
+                let q = from + engine::Vec2::new(turn.cos(), turn.sin()) * r;
+                let off = q - cam;
+                if off.x > 0.0 && off.y > 0.0 && off.x < size.x && off.y < size.y {
+                    ctx.draw_rect_additive_layer(
+                        engine::RenderLayer::Effects,
+                        q.round(),
+                        engine::Vec2::splat(2.0),
+                        [1.0, 0.82, 0.52, a],
+                    );
+                }
+            }
+        }
+        let flash = (1.0 - t / 22.0).max(0.0);
+        if flash > 0.0 {
+            ctx.draw_rect_additive_layer(
+                engine::RenderLayer::Effects,
+                cam,
+                size,
+                [1.0, 0.86, 0.62, 0.55 * flash * flash],
+            );
+        }
+        let dark = (t - f32::from(DARKENS)) / f32::from(OVER - DARKENS - 20);
+        if dark > 0.0 {
+            ctx.draw_rect_layer(
+                engine::RenderLayer::Debug,
+                cam - engine::Vec2::splat(20.0),
+                size + engine::Vec2::splat(40.0),
+                [0.0, 0.0, 0.0, dark.min(1.0)],
+            );
+        }
+    }
+
+    //? The descent is over: the credits, over the tower and whoever has come up into it.
+    fn finish(&mut self, ctx: &mut Context<JourneyAction>) {
+        let done = self.level.floor.map_or(0, |f| f as u8 + 1);
+        self.menus.finished = self.menus.finished.max(done);
+        self.run = None;
+        self.menus.can_continue = false;
+        self.save();
+        self.menus.index = 0;
+        self.menus.ignore_held_stick();
+        let places = self.tower_places();
+        log::debug!("the tower: {places:?}");
+        self.tower = Some(art::tower::Tower::new(ctx, places));
+        self.state = GameState::End;
+    }
+
     fn reset_run(&mut self) {
+        self.ending = None;
         self.met = met::Met::default();
         self.tally = save::Tally::default();
         self.tower = None;
@@ -1148,6 +1496,7 @@ impl JourneyGame {
         self.enemies = Self::build_enemies(&self.level, &self.met);
         self.returning.clear();
         self.great_bells = Self::build_great_bells(&self.level);
+        self.great_swing = Self::build_great_swing(&self.level);
         self.molten = molten::Molten::default();
     }
 
@@ -1382,6 +1731,10 @@ impl JourneyGame {
     }
 
     fn play_score(&mut self, ctx: &mut Context<JourneyAction>) {
+        //* Nothing plays over the great bell's one note.
+        if self.ending.is_some() {
+            self.score_notes.clear();
+        }
         for note in self.score_notes.drain(..) {
             log::debug!("score {:?} {:.2}", note.voice, note.gain);
             self.audio_assets.play_note(note, &mut ctx.audio);
@@ -1400,7 +1753,9 @@ impl JourneyGame {
             self.drone_level = -1.0;
         }
         //? The drone rises for a fight and sinks behind the menus.
-        let part = if self.state == GameState::InGame {
+        let part = if self.ending.is_some() {
+            0.0
+        } else if self.state == GameState::InGame {
             self.score.drone()
         } else if self.tower.as_ref().is_some_and(|t| t.is_empty()) {
             //* Nobody came up: not a sound.
@@ -1460,6 +1815,7 @@ impl GameApp for JourneyGame {
         let level = Level::load(ctx.screen_width, ctx.screen_height, floor);
         let world_art = Self::build_world_art(&level, ctx);
         let great_bells = Self::build_great_bells(&level);
+        let great_swing = Self::build_great_swing(&level);
         let hangings = Self::build_hangings(&level);
         Self::apply_settings(&saved.settings, ctx);
 
@@ -1535,6 +1891,12 @@ impl GameApp for JourneyGame {
             font: art::font::Font::new(ctx),
             title_art: art::title::TitleArt::new(ctx, art::title::TitleStyle::from_env()),
             great_bells,
+            great_swing,
+            riding: false,
+            over_swing: false,
+            off_swing: 0,
+            bell_struck: false,
+            ending: None,
             hangings,
             rigging: rigging::Rigging::default(),
             hammers: Vec::new(),
@@ -1673,6 +2035,11 @@ impl GameApp for JourneyGame {
             return;
         }
 
+        if self.ending.is_some() {
+            self.play_ending(ctx);
+            return;
+        }
+
         //? Without the hook, or with no throw left, there is nothing to grapple.
         let can_throw = self.player.abilities.hook && self.player.grapple_charges.ready > 0;
         let on_the_hook = matches!(
@@ -1751,6 +2118,44 @@ impl GameApp for JourneyGame {
                 self.player.grapple_worker = None;
                 self.player.worker_hangs = false;
             }
+            //? The bell over the pit, if it is nearer.
+            self.player.grapple_great = None;
+            if let Some(bell) = self
+                .great_swing
+                .as_ref()
+                .filter(|_| dynamic_target.is_none())
+            {
+                let far = |at: engine::Vec2| (at - player_pos).length();
+                let nearest = (0..3)
+                    .filter(|i| self.player.last_great != Some(*i))
+                    .filter(|i| !(self.riding && *i == great_swing::CROWN))
+                    .map(|i| (i, bell.hook(i)))
+                    .filter(|(i, at)| {
+                        //* The crown from as far as a great bell's chain, and from further
+                        //* on the way up from the lip.
+                        let climbing = self.player.last_great.is_some();
+                        far(*at)
+                            <= match (*i == great_swing::CROWN, climbing) {
+                                (true, true) => great_swing::CLIMB,
+                                (true, false) => config::GRAPPLE_CHAIN_RANGE,
+                                _ => range,
+                            }
+                    })
+                    .filter(|(_, at)| self.player.grapple_target.is_none_or(|t| far(*at) < far(t)))
+                    .min_by(|a, b| far(a.1).total_cmp(&far(b.1)));
+                if let Some((i, at)) = nearest {
+                    self.player.grapple_target = Some(at);
+                    self.player.grapple_great = Some(i);
+                    self.player.grapple_bell = None;
+                    self.player.grapple_chain = None;
+                }
+            }
+        }
+        if on_the_hook
+            && let (Some(bell), Some(i)) = (self.great_swing.as_mut(), self.player.grapple_great)
+        {
+            let at = bell.hook(i);
+            self.player.follow_hook(at);
         }
         //? A stunned worker moves too: thrown back a step, or swinging on its chain.
         if on_the_hook && self.player.grapple_is_enemy_target {
@@ -1844,6 +2249,8 @@ impl GameApp for JourneyGame {
             }
         }
 
+        let came_from = self.player.position();
+        let bell_top = self.swing_bell(ctx.delta_time);
         {
             //? Movement stays on merged AABB slices for now. The resolver is
             //? order-sensitive, so broadphase is only used on low-risk query paths.
@@ -1856,7 +2263,14 @@ impl GameApp for JourneyGame {
                 with_heads = [self.level.solid_aabbs(), &heads].concat();
                 &with_heads
             };
-            let one_way_aabbs = self.level.one_way_aabbs();
+            let with_bell;
+            let one_way_aabbs = match bell_top {
+                Some(top) => {
+                    with_bell = [self.level.one_way_aabbs(), &[top]].concat();
+                    &with_bell
+                }
+                None => self.level.one_way_aabbs(),
+            };
             let wall_aabbs = self.level.wall_aabbs();
             self.player.fixed_update(
                 ctx.delta_time,
@@ -1868,6 +2282,7 @@ impl GameApp for JourneyGame {
                 &self.physics_config,
             );
         }
+        self.ride_bell(came_from);
 
         //? Steam takes her up, unless metal stands over the vent.
         let feet = self.player.position() + engine::Vec2::new(0.0, config::PLAYER_HEIGHT / 2.0);
@@ -2013,6 +2428,16 @@ impl GameApp for JourneyGame {
             }
         }
 
+        //? Past the lip of the great bell there is only the pit.
+        if !self.player.is_dead
+            && let Some(bell) = &self.great_swing
+            && self.player.position().y > bell.lost_below()
+        {
+            self.note_death("the pit");
+            self.player.enter_death();
+            self.death_respawn_timer = config::scale_ticks(50, fixed_time.tick_rate()) as u32;
+        }
+
         //? An enter_death() here starts the normal death -> respawn timer pipeline.
         if !self.player.is_dead
             && self.level.hatch.is_none()
@@ -2039,9 +2464,23 @@ impl GameApp for JourneyGame {
                 self.player.respawn(self.respawn_point());
                 self.face_onward();
                 self.death_counted = false;
+                let beaten = self
+                    .enemies
+                    .iter()
+                    .any(|e| e.founder.is_some_and(|f| f.stage == founder::Stage::Rope));
                 self.enemies = Self::build_enemies(&self.level, &self.met);
+                //* Once he is beaten he stays beaten; only the rope is left to do.
+                for e in self.enemies.iter_mut().filter(|_| beaten) {
+                    if let Some(f) = &mut e.founder {
+                        f.stage = founder::Stage::Rope;
+                        f.awake = true;
+                        e.cracks = founder::BLOWS;
+                        e.state = enemy::EnemyState::Kneeling;
+                    }
+                }
                 self.returning.clear();
                 self.great_bells = Self::build_great_bells(&self.level);
+                self.great_swing = Self::build_great_swing(&self.level);
                 self.projectiles = ProjectilePool::new();
                 self.molten = molten::Molten::default();
                 self.surges.clear();
@@ -2145,6 +2584,7 @@ impl GameApp for JourneyGame {
         }
 
         self.show_flinch();
+        self.seat_founder(ctx);
 
         //? Freeze stagger timer for the enemy the player is grappling toward
         {
@@ -2210,7 +2650,7 @@ impl GameApp for JourneyGame {
                     self.surges.push(surge::Surge::new(kind, at, side, lo, hi));
                     self.pending_game_audio.push(match kind {
                         surge::Kind::Fire => AudioEvent::Fling,
-                        surge::Kind::Wave => AudioEvent::Hammer,
+                        surge::Kind::Wave | surge::Kind::Shock => AudioEvent::Hammer,
                     });
                 }
                 if enemy.struck_this_tick {
@@ -2231,6 +2671,18 @@ impl GameApp for JourneyGame {
         }
 
         self.burst_moulds(ctx, fixed_time.tick_rate());
+
+        let tolled = self
+            .enemies
+            .iter()
+            .find_map(|e| e.founder.filter(|f| f.tolled));
+        if let (Some(f), Some(bell)) = (tolled, self.great_swing.as_mut()) {
+            bell.toll(f.along);
+            self.pending_game_audio.push(AudioEvent::Toll);
+            if self.menus.settings.shake {
+                ctx.trigger_shake(5.0, 0.25);
+            }
+        }
 
         //? The Listener needs no light. Twice cracked, they fight in none.
         let dark = self
@@ -2288,6 +2740,44 @@ impl GameApp for JourneyGame {
             } else {
                 self.player.leave_chain();
             }
+        }
+        //? Beaten, the founder is holding on to the rope, and it is the rope she strikes. On the
+        //? side of the bell a blow only rings, and it gives a hair.
+        let beaten = self
+            .enemies
+            .iter()
+            .any(|e| e.founder.is_some_and(|f| f.stage == founder::Stage::Rope));
+        if strike.is_none() {
+            self.bell_struck = false;
+        } else if beaten
+            && !self.bell_struck
+            && let (Some(hit), Some(bell)) = (&strike, self.great_swing.as_mut())
+            && bell.cut(hit)
+        {
+            self.bell_struck = true;
+            log::debug!("PLAY rope cut {}", bell.cuts);
+            self.clock.hitstop(if bell.parted() { 16 } else { 7 });
+            self.pending_game_audio.push(AudioEvent::Hit);
+            self.pending_game_audio
+                .push(AudioEvent::ParryNote(great_swing::STRANDS - bell.cuts));
+            if self.menus.settings.shake {
+                ctx.trigger_shake(4.0, 0.2);
+            }
+            if bell.parted() {
+                self.ending = Some(Ending::default());
+                self.pending_game_audio.push(AudioEvent::Crack);
+                self.surges.clear();
+            }
+        } else if let (Some(hit), Some(bell)) = (&strike, self.great_swing.as_mut())
+            && !self.riding
+            && !self.bell_struck
+            && self.player.state != player::PlayerState::AttackDown
+            && bell.struck(hit, self.player.position())
+        {
+            self.bell_struck = true;
+            self.clock.hitstop(3);
+            self.pending_game_audio.push(AudioEvent::ParryNote(0));
+            log::debug!("PLAY struck the bell, speed {:.2}", bell.speed);
         }
         for bell in &mut self.great_bells {
             if let Some(hit) = strike
@@ -2612,6 +3102,7 @@ impl GameApp for JourneyGame {
                 self.note_death(match kind {
                     surge::Kind::Fire => "fire",
                     surge::Kind::Wave => "wave",
+                    surge::Kind::Shock => "slam",
                 });
                 self.player.enter_death();
                 self.death_respawn_timer = config::scale_ticks(60, fixed_time.tick_rate()) as u32;
@@ -2748,17 +3239,7 @@ impl GameApp for JourneyGame {
             && !warden_standing
             && (self.player.position() - self.level.exit_spawn).length() < 16.0
         {
-            let done = self.level.floor.map_or(0, |f| f as u8 + 1);
-            self.menus.finished = self.menus.finished.max(done);
-            self.run = None;
-            self.menus.can_continue = false;
-            self.save();
-            self.menus.index = 0;
-            self.menus.ignore_held_stick();
-            let places = self.tower_places();
-            log::debug!("the tower: {places:?}");
-            self.tower = Some(art::tower::Tower::new(ctx, places));
-            self.state = GameState::End;
+            self.finish(ctx);
             return;
         }
 
@@ -2781,7 +3262,21 @@ impl GameApp for JourneyGame {
             .player
             .grapple_target
             .filter(|_| self.player.state == player::PlayerState::Swing);
+        //* On the great bell the view holds on the whole top of it, as far as she is up there.
+        let crown = self
+            .great_swing
+            .as_ref()
+            .map(|b| b.at(engine::Vec2::ZERO))
+            .filter(|c| {
+                let d = player_pos - *c;
+                let up = self
+                    .enemies
+                    .iter()
+                    .any(|e| e.founder.is_some_and(|f| f.on_bell()));
+                up && d.x.abs() < 320.0 && d.y < 80.0
+            });
         let tracked_x = match swing {
+            _ if crown.is_some() => crown.map_or(0.0, |c| c.x + (player_pos.x - c.x) * 0.35),
             Some(anchor) => anchor.x + (player_pos.x - anchor.x) * 0.5,
             None => player_pos.x + lookahead_dir * camera.lookahead_x,
         };
@@ -2798,6 +3293,7 @@ impl GameApp for JourneyGame {
         self.camera_x += (target_camera_x - self.camera_x) * blend;
 
         let tracked_y = match swing {
+            _ if crown.is_some() => crown.map_or(0.0, |c| c.y - 24.0),
             Some(anchor) => anchor.y + self.player.rope,
             None => player_pos.y + camera.vertical_bias,
         };
@@ -3236,10 +3732,11 @@ impl GameApp for JourneyGame {
                     Some(2) => "THE SHAFT WARDEN",
                     Some(3) => "THE FURNACE WARDEN",
                     Some(4) => "THE LISTENER",
+                    Some(5) => "THE FOUNDER",
                     _ => "THE TOWER WARDEN",
                 },
-                enemy::WARDEN_BLOWS.saturating_sub(w.cracks),
-                enemy::WARDEN_BLOWS,
+                w.blows().saturating_sub(w.cracks),
+                w.blows(),
                 1.0,
             );
         }
@@ -3461,6 +3958,10 @@ impl GameApp for JourneyGame {
             );
         }
 
+        //? The bell over the pit, under her feet.
+        if let Some(bell) = &self.great_swing {
+            bell.draw(ctx);
+        }
         {
             //? The tuner, drawn in code (step 4).
             let pos = self.player.interp_position(ctx.interpolation_alpha);
@@ -3528,6 +4029,8 @@ impl GameApp for JourneyGame {
         for enemy in &self.enemies {
             if enemy.wade.is_some() && art_active {
                 //* Drawn with the metal he stands in.
+            } else if let Some(f) = &enemy.founder {
+                art::founder::draw(ctx, enemy, f, self.art_time);
             } else if enemy.duel.is_some() {
                 let look = art::tuner::Look::from_listener(enemy);
                 self.listener.draw(ctx, &look, self.art_time);
@@ -3549,6 +4052,7 @@ impl GameApp for JourneyGame {
         }
 
         self.draw_hush(ctx);
+        self.draw_ending(ctx);
 
         //? Render projectiles
         projectile::render_projectiles(ctx, &self.projectiles);

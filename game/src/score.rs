@@ -443,7 +443,54 @@ static CASTING: Piece = Piece {
     drone: [(31, 1.0), (38, 0.40), (43, 0.45)],
 };
 
-static PIECES: [&Piece; 5] = [&TOWER, &HALL, &SHAFTS, &FURNACES, &CASTING];
+//? Floor 6, the pit: C minor, and the tower's own tune again, as far down as she has come,
+//? over the heaviest drums in the foundry.
+static PIT: Piece = Piece {
+    bpm: 100,
+    bells: [
+        (60, false),
+        (63, true),
+        (65, false),
+        (67, false),
+        (70, true),
+        (72, false),
+        (75, true),
+        (77, false),
+    ],
+    bars: [48, 50, 51, 53, 55, 56, 58, 60, 62, 63, 65, 67, 68, 70, 72],
+    chords: [
+        (36, 0), //* C minor
+        (36, 0), //* C minor
+        (44, 5), //* A flat
+        (44, 5), //* A flat
+        (41, 3), //* F minor
+        (34, 6), //* B flat
+        (43, 4), //* G minor
+        (36, 0), //* C minor
+    ],
+    tune: TOWER.tune,
+    under: [
+        &[(0, 0), (32, 2), (64, 4), (96, 6)],
+        &[(0, 0), (32, 2), (64, 4), (80, 6), (96, 0)],
+    ],
+    spread: [0, 4, 7, 9, 2, 7, 4, 11],
+    low: [[0, 3, 6, 10], [0, 4, 7, 13]],
+    high: [[5, 9, 12, 14], [2, 10, 11, 15]],
+    peal: &[
+        (0, 7),
+        (6, 5),
+        (12, 4),
+        (20, 5),
+        (32, 3),
+        (38, 2),
+        (48, 1),
+        (56, 0),
+    ],
+    toll: 36,
+    drone: [(24, 1.0), (31, 0.5), (36, 0.5)],
+};
+
+static PIECES: [&Piece; 6] = [&TOWER, &HALL, &SHAFTS, &FURNACES, &CASTING, &PIT];
 
 //? The music of a floor; test rooms and anything past the last floor with music get floor 1's.
 pub fn piece(floor: Option<usize>) -> &'static Piece {

@@ -12,6 +12,8 @@ const DT: f32 = 1.0 / 60.0;
 pub enum Kind {
     Fire,
     Wave,
+    //? The founder's bell slammed into the floor: a jolt that runs out both ways.
+    Shock,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -34,6 +36,8 @@ impl Surge {
     pub const WAVE_HIGH: f32 = 54.0;
     const FIRE_SPEED: f32 = 205.0;
     const WAVE_SPEED: f32 = 140.0;
+    pub const SHOCK_HIGH: f32 = 20.0;
+    const SHOCK_SPEED: f32 = 250.0;
     const FIRE_FAR: f32 = 216.0;
     //? How long the floor burns behind the head.
     pub const TAIL: u16 = 18;
@@ -42,7 +46,7 @@ impl Surge {
     pub fn new(kind: Kind, at: Vec2, dir: f32, lo: f32, hi: f32) -> Self {
         let far = match kind {
             Kind::Fire => Self::FIRE_FAR,
-            Kind::Wave => f32::INFINITY,
+            Kind::Wave | Kind::Shock => f32::INFINITY,
         };
         Self {
             kind,
@@ -60,6 +64,7 @@ impl Surge {
         match self.kind {
             Kind::Fire => Self::FIRE_SPEED,
             Kind::Wave => Self::WAVE_SPEED,
+            Kind::Shock => Self::SHOCK_SPEED,
         }
     }
 
@@ -72,7 +77,7 @@ impl Surge {
         }
         self.head += self.dir * self.speed() * DT;
         let nose = AABB::new(Vec2::new(self.head, self.base - 8.0), Vec2::new(4.0, 8.0));
-        let wall = self.kind == Kind::Fire && solids.iter().any(|s| s.check_collision(&nose));
+        let wall = self.kind != Kind::Wave && solids.iter().any(|s| s.check_collision(&nose));
         if (self.head - self.end) * self.dir >= 0.0 || wall {
             self.spent = 1;
         }
@@ -93,6 +98,11 @@ impl Surge {
                     0.0
                 }
             }
+            Kind::Shock => {
+                let left = 1.0 - f32::from(self.spent) / f32::from(Self::TAIL);
+                let wide = if behind < 0.0 { 5.0 } else { 20.0 };
+                (-(behind / wide).powi(2)).exp() * left
+            }
             Kind::Wave => {
                 let left = 1.0 - f32::from(self.spent) / f32::from(Self::TAIL);
                 let grown = (f32::from(self.age) / 14.0).min(1.0);
@@ -107,6 +117,7 @@ impl Surge {
         let (high, inset) = match self.kind {
             Kind::Fire => (Self::FIRE_HIGH, 2.0),
             Kind::Wave => (Self::WAVE_HIGH, 0.0),
+            Kind::Shock => (Self::SHOCK_HIGH, 1.0),
         };
         let feet = self.base - body.max().y;
         let under = body.min().y < self.base + 4.0;
@@ -149,7 +160,7 @@ mod tests {
 
     #[test]
     fn it_kills_who_stands_and_a_jump_in_time_clears_it() {
-        for kind in [Kind::Fire, Kind::Wave] {
+        for kind in [Kind::Fire, Kind::Wave, Kind::Shock] {
             assert!(!survives(kind, None), "{kind:?}");
             let ways = (0..70).filter(|t| survives(kind, Some(*t))).count();
             println!("{kind:?}: {ways} ticks to jump in");

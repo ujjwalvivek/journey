@@ -17,6 +17,10 @@ const HEATS: [Rgb; 4] = [
 ];
 
 pub fn draw(ctx: &mut Context<JourneyAction>, s: &Surge, time: f32, world: &WorldArt) {
+    if s.kind == Kind::Shock {
+        shock(ctx, s, time);
+        return;
+    }
     if s.kind != Kind::Fire {
         return;
     }
@@ -64,5 +68,45 @@ pub fn draw(ctx: &mut Context<JourneyAction>, s: &Surge, time: f32, world: &Worl
     for (back, r, a) in [(6.0, 40.0, 0.55), (34.0, 34.0, 0.32)] {
         let at = Vec2::new(s.head - s.dir * back, s.base - 8.0);
         world.glow(ctx, at, r, [1.0, 0.45, 0.12, a * left]);
+    }
+}
+
+//? The jolt under the floor: slabs jump as it passes, dust stands up behind it, grit flies.
+fn shock(ctx: &mut Context<JourneyAction>, s: &Surge, time: f32) {
+    let rect =
+        |ctx: &mut Context<JourneyAction>, x: f32, y: f32, w: f32, h: f32, c: Rgb, a: f32| {
+            let at = Vec2::new(x.round(), y.round());
+            ctx.draw_rect_layer(RenderLayer::World, at, Vec2::new(w, h), linear(c, a));
+        };
+    for k in 0..34 {
+        let x = s.head - s.dir * (k as f32 * 2.0 - 8.0);
+        let up = s.at(x);
+        if up < 0.06 || (x - s.from) * s.dir < 0.0 {
+            continue;
+        }
+        let rough = value_noise(x * 0.31, s.from, 871);
+        let high = (Surge::SHOCK_HIGH * up * (0.55 + 0.7 * rough)).round();
+        rect(ctx, x, s.base - high, 2.0, high, rgb(126, 100, 72), 0.9);
+        rect(
+            ctx,
+            x,
+            s.base - high * 0.6,
+            2.0,
+            high * 0.6,
+            rgb(196, 160, 110),
+            0.95,
+        );
+        if k < 7 {
+            rect(ctx, x, s.base - high, 2.0, 2.0, HEATS[3], 1.0);
+        }
+    }
+    let left = 1.0 - f32::from(s.spent) / f32::from(Surge::TAIL);
+    for k in 0..9 {
+        let t = (time * 3.1 + rand01(k, 4, 872)).fract();
+        let x = s.head - s.dir * (rand01(k, 5, 872) * 40.0);
+        let y = s.base - 8.0 - 60.0 * t * (1.0 - t) - 10.0 * rand01(k, 6, 872);
+        if (x - s.from) * s.dir > 0.0 {
+            rect(ctx, x, y, 2.0, 2.0, rgb(150, 124, 92), left);
+        }
     }
 }

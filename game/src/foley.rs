@@ -208,6 +208,50 @@ pub fn hammer() -> Vec<Frame> {
     placed(&out, 0.45, 0.42)
 }
 
+//? The founder strikes the great bell under their feet: felt more than heard.
+pub fn toll() -> Vec<Frame> {
+    let mut out = silence(3.2);
+    lay(&mut out, 0.0, &inst::drum(RATE, 36.7, 1.4, 0.8), 0.8);
+    lay(
+        &mut out,
+        0.0,
+        &inst::bell(RATE, 65.41, 3.0, inst::Tierce::Minor, 0.6),
+        0.7,
+    );
+    lay(&mut out, 0.0, &inst::anvil(RATE, 130.81, 0.5), 0.25);
+    placed(&out, 0.5, 0.42)
+}
+
+//? Its one note, when it lands: every octave of it at once, and the ground giving way.
+pub fn great_bell() -> Vec<Frame> {
+    let mut out = silence(9.0);
+    lay(&mut out, 0.0, &inst::drum(RATE, 32.7, 2.4, 0.9), 0.9);
+    lay(&mut out, 0.0, &grit(0.8, 1800.0, 120.0, 0.25, 0x3e11), 0.6);
+    for (hz, gain) in [(65.41, 0.9), (130.81, 0.55), (196.0, 0.22), (261.63, 0.2)] {
+        let one = inst::bell(RATE, hz, 8.6, inst::Tierce::Minor, 0.7);
+        lay(&mut out, 0.0, &one, gain);
+        //* A hair off itself, so that it beats as it dies.
+        let two = inst::bell(RATE, hz * 1.0035, 8.6, inst::Tierce::Minor, 0.4);
+        lay(&mut out, 0.0, &two, gain * 0.5);
+    }
+    placed(&out, 0.6, 0.85)
+}
+
+//? And the crack going through it.
+pub fn crack() -> Vec<Frame> {
+    let mut out = silence(1.6);
+    for (at, hz) in [(0.0, 246.9), (0.07, 311.1), (0.19, 185.0), (0.42, 146.8)] {
+        lay(&mut out, at, &inst::anvil(RATE, hz, 0.3), 0.5);
+        lay(
+            &mut out,
+            at,
+            &grit(0.2, 3200.0, 500.0, 0.05, 0x77 + at.to_bits()),
+            0.6,
+        );
+    }
+    placed(&out, 0.5, 0.4)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +274,8 @@ mod tests {
             ("splash", splash()),
             ("turned", turned()),
             ("hammer", hammer()),
+            ("toll", toll()),
+            ("crack", crack()),
         ] {
             let level = start(s);
             assert!(level > 0.01, "{name} is silent");

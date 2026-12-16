@@ -1,0 +1,80 @@
+<!doctype html>
+<meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+  .card { border-color: #3d5a80; background: #101722; }
+  .pic { border-color: #3d5a80; background: #0a0f17; }
+  h2 { color: #cfe4ff; }
+  p { color: #9fb2c9; }
+  .box { position: absolute; border: 2px solid var(--blue); }
+  .box.hit { border-color: var(--fire); }
+  .key { position: absolute; border: 2px solid var(--blue); background: #1a2638; color: #cfe4ff; text-align: center; height: 33px; line-height: 28px; }
+  .key.on { background: var(--blue); color: #0a0f17; }
+  .film { display: flex; gap: 4px; padding: 14px 0 0 6px; }
+  .film img { width: 116px; height: 66px; }
+  .film i { position: absolute; left: 0; right: 0; height: 6px; background: repeating-linear-gradient(90deg, #4a678c 0 6px, transparent 6px 13px); }
+  .tab { height: 18px; background: #1a2638; display: flex; gap: 5px; padding: 6px 8px; }
+  .tab b { width: 6px; height: 6px; background: var(--blue); }
+</style>
+<div class="two">
+  <div class="card"><div class="pic"><svg id="ticks" width="186" height="110" shape-rendering="crispEdges"></svg></div>
+    <div class="say"><h2>timing</h2><p>60 ticks a second, at any frame rate</p></div></div>
+  <div class="card"><div class="pic"><img src="frames/layers.png"></div>
+    <div class="say"><h2>rendering</h2><p>layers, light, hard pixels scaled whole</p></div></div>
+  <div class="card"><div class="pic"><canvas id="made" width="186" height="110"></canvas></div>
+    <div class="say"><h2>textures</h2><p>from PNGs, or made of raw pixels while it runs</p></div></div>
+  <div class="card"><div class="pic"><img src="frames/boxes.png">
+      <span class="box" style="left:52px;top:33px;width:24px;height:42px"></span>
+      <span class="box hit" style="left:79px;top:26px;width:30px;height:49px"></span>
+      <span class="box" style="left:-4px;top:73px;width:200px;height:50px"></span></div>
+    <div class="say"><h2>collision</h2><p>swept boxes on a grid: exact, not realistic</p></div></div>
+  <div class="card"><div class="pic">
+      <span class="key" style="left:50px;top:20px;width:33px">W</span>
+      <span class="key" style="left:14px;top:57px;width:33px">A</span>
+      <span class="key" style="left:50px;top:57px;width:33px">S</span>
+      <span class="key on" style="left:86px;top:57px;width:33px">D</span>
+      <span class="key" style="left:132px;top:20px;width:40px">LB</span>
+      <span class="key on" style="left:132px;top:57px;width:40px">RB</span></div>
+    <div class="say"><h2>input</h2><p>keys, mouse, pads, and bots that play</p></div></div>
+  <div class="card"><div class="pic"><svg id="tracks" width="186" height="110" shape-rendering="crispEdges"></svg></div>
+    <div class="say"><h2>audio</h2><p>four tracks, through Kira</p></div></div>
+  <div class="card"><div class="pic"><div class="film"><img src="frames/film1.png" style="margin-left:-26px"><img src="frames/film2.png"><img src="frames/film3.png"></div>
+      <i style="position:absolute;left:0;right:0;top:4px;height:6px;background:repeating-linear-gradient(90deg,#4a678c 0 6px,transparent 6px 13px)"></i>
+      <i style="position:absolute;left:0;right:0;top:84px;height:6px;background:repeating-linear-gradient(90deg,#4a678c 0 6px,transparent 6px 13px)"></i></div>
+    <div class="say"><h2>recording</h2><p>every frame, just as it was drawn</p></div></div>
+  <div class="card"><div class="pic"><div class="tab"><b></b><b></b><b></b></div><img src="frames/page.png" style="width:193px;height:110px"></div>
+    <div class="say"><h2>web</h2><p>the same game, as WebAssembly</p></div></div>
+</div>
+<script>
+  const R = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+  // Ticks evenly, and under them the frames of a screen that cannot keep an even pace.
+  let t = "";
+  for (let i = 0; i < 12; i++) t += R(12 + i * 14, 22, 4, 28, i % 4 ? "#5f87b8" : "#cfe4ff");
+  for (const x of [12, 21, 38, 46, 71, 80, 96, 119, 127, 140, 163]) t += R(x, 64, 4, 22, "#ff8c30");
+  document.getElementById("ticks").innerHTML = t;
+  // Four tracks.
+  let a = "";
+  ["#d9a052", "#5f87b8", "#ff8c30", "#cfe4ff"].forEach((c, n) => {
+    for (let x = 0; x < 41; x++) {
+      const v = [Math.abs(Math.sin(x * .5)) * .6 + .35, .28 + .12 * Math.sin(x * .3), x % 13 < 4 ? 1 - (x % 13) * .24 : .06, x % 19 === 5 ? .8 : .06][n];
+      const h = Math.max(2, Math.round(v * 10) * 2);
+      a += R(12 + x * 4, 22 + n * 23 - h / 2, 2, h, c);
+    }
+  });
+  document.getElementById("tracks").innerHTML = a;
+  // The icon, half of it still to be put down.
+  const c = document.getElementById("made").getContext("2d"), img = new Image();
+  img.onload = () => {
+    const o = document.createElement("canvas"); o.width = o.height = 32;
+    const q = o.getContext("2d"); q.drawImage(img, 0, 0);
+    const d = q.getImageData(0, 0, 32, 32).data;
+    let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+      const k = (y * 32 + x) * 4, far = (x - 14) / 13, off = rnd();
+      if (off < far) continue;
+      const fly = x > 13 && off < far + .22 ? Math.round(rnd() * 26) * 3 : 0;
+      c.fillStyle = `rgb(${d[k]},${d[k + 1]},${d[k + 2]})`;
+      c.fillRect(18 + x * 3 + fly, 7 + y * 3, 3, 3);
+    }
+  };
+  img.src = "../../../web/public/favicon-32.png";
+</script>

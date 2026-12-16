@@ -1,0 +1,14 @@
+/* What the README's drawings share. The font is a grid of 11: 16.5 and 33 are whole pixels at
+   twice the size, which is how shoot.sh takes them. Pictures of the game are 1.5 to a pixel. */
+:root { --line: #555; --ink: #e8e8e8; --dim: #a39d97; --bronze: #d9a052; --gold: #f0c98c; --fire: #ff8c30; --blue: #8fbcf5; }
+* { box-sizing: border-box; margin: 0; }
+body { width: 1000px; background: #0b0a0c; color: var(--ink); padding: 16px; font: 16.5px/23px "DepartureMono Nerd Font", monospace; }
+h2 { font-size: 33px; line-height: 36px; font-weight: 400; }
+p { color: var(--dim); }
+img, .pic { image-rendering: pixelated; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.card { display: flex; border: 2px solid var(--line); background: #141315; height: 114px; overflow: hidden; }
+.pic { position: relative; flex: 0 0 188px; height: 110px; border-right: 2px solid var(--line); background: #0d0907; overflow: hidden; }
+.pic > img { display: block; width: 193px; height: 110px; object-fit: cover; }
+.pic > svg { display: block; }
+.say { padding: 11px 16px; }

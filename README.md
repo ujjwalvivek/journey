@@ -12,25 +12,9 @@ A 2D game engine written from scratch in Rust on wgpu. One codebase runs nativel
 
 ## What it does
 
-| | |
-| --- | --- |
-| **Timing** | Fixed 60 Hz ticks with interpolation for drawing, so the game plays the same at any frame rate. Freezes for hits are counted in ticks, not frames. |
-| **Rendering** | Instanced sprites and rectangles in layers, normal and additive. A fixed internal resolution (640 x 360 unless you say otherwise), letterboxed and scaled with hard pixels. Camera zoom and shake. Skies and fog. |
-| **Textures** | From PNGs, or from raw pixels made or changed at any time, which is how a game can draw all its art in code. |
-| **Physics** | Boxes with swept collision, collision layers and a spatial grid. No rigid bodies: it is for platformers that have to feel exact. |
-| **Input** | Your own actions, bound to keys, mouse buttons and gamepads. Virtual input, so scripts and bots can play. |
-| **Audio** | Music, ambience, effects and interface on their own tracks, through Kira. Two crates of our own for making the sound itself (below). |
-| **Tools** | egui for debug panels. Any frame saved as a PNG, or every frame of a run recorded exactly, one tick to a frame. |
-| **Web** | The same game as WebAssembly. Without egui, audio and image the build is less than half the size. |
+<img src="docs/assets/features.png" width="100%" alt="Timing: 60 ticks a second at any frame rate. Rendering: layers and light, hard pixels scaled whole, 640 by 360 unless you say otherwise. Textures: from PNGs, or made of raw pixels while it runs. Collision: swept boxes on a grid. Input: keys, mouse, gamepads, and bots that play. Audio: music, ambience, effects and interface on four tracks, through Kira. Recording: every frame, just as it was drawn. Web: the same game, as WebAssembly.">
 
 ## The crates
-
-| Crate | Folder | What it is |
-| --- | --- | --- |
-| [`journey-engine`](https://crates.io/crates/journey-engine) | `engine/` | The engine. Knows nothing about any game. |
-| [`journey-sound`](https://crates.io/crates/journey-sound) | `resonance/` | Sound synthesis: a `no_std` core with no dependencies and no allocation, and modelled bells, bars, drums, strings and halls on top of it. |
-| [`journey-sequencer`](https://crates.io/crates/journey-sequencer) | `cadence/` | When notes fall: a sample-accurate clock, Euclidean rhythms, Markov chains. The same seed gives the same music everywhere. |
-| `journey-game` | `game/` | Strike A Note. Not published as a crate. |
 
 <img src="docs/assets/architecture.png" width="100%" alt="The crates as a stack. The game stands on the engine, resonance and cadence. The engine stands on wgpu, winit, gilrs, kira and egui. Resonance and cadence have no dependencies.">
 
@@ -143,18 +127,9 @@ A foundry has cast bells for its city for longer than anyone remembers, and ever
 
 It is a hard action platformer about parrying. A parry rings an enemy's armour and leaves them open, and somebody who is open is also something to swing from. Six floors, six bosses, start to credits. All of its art is drawn in code and its score is played note by note as you fight; there are no sprite sheets.
 
-| | Keyboard and mouse | Gamepad |
-| --- | --- | --- |
-| Move | A, D or the arrows | D-pad or left stick |
-| Jump | Space | A |
-| Strike | Left mouse | X |
-| Parry | Right mouse | LB |
-| Dash | Shift | RT |
-| Hook, held to swing | Alt | RB |
-| The long note | E | Y |
-| Skills, book, floors, settings | Tab | View |
+<img src="docs/assets/controls.png" width="100%" alt="Move: A and D, or the stick. Jump: Space, or A on the gamepad. Strike: left mouse, or X. Parry: right mouse, or LB. Dash: Shift, or RT. Hook, held to swing: Alt, or RB. The long note: E, or Y. Book and skills: Tab, or View.">
 
-Dash, hook and the long note come on the way down. Gamepads work in the downloaded version, not yet in the browser.
+Grey is the keyboard and mouse, blue the gamepad; the arrows and the D-pad move her too. Dash, hook and the long note come on the way down. Gamepads work in the downloaded version, not yet in the browser.
 
 **Download:** [the latest release](https://github.com/ujjwalvivek/journey/releases/latest). From the next release on there is a macOS app too, and an `install.sh` in the Linux archive that puts the game in your menu. The app is not signed by Apple, so macOS will ask you to allow it the first time, under Privacy & Security. Until then the browser has the newest version.
 
@@ -171,6 +146,6 @@ The design is written down as it was made: [the plan](docs/VISION.md), [the deci
 
 ## Why
 
-To find out what it takes to make the whole thing, from the GPU to the last boss, and to show the work. It is also a living proof of work for a technical program manager. The games that shaped it are Sekiro, Nine Sols, Hollow Knight, Katana Zero and Ghostrunner.
+<img src="docs/assets/why.png" width="100%" alt="From the GPU to the last boss. Made to find out what it takes to make the whole thing, and to show the work. A living proof of work for a technical program manager. The games that shaped it: Sekiro, the clash. Nine Sols, parry in 2D. Hollow Knight, the way down. Katana Zero, one hit, again. Ghostrunner, momentum.">
 
-[MIT](LICENSE)
+Licensed under [MIT](LICENSE).

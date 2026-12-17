@@ -71,211 +71,510 @@ pub enum AudioEvent {
     Boom,
 }
 
-pub struct AudioAssets {
-    pub start_audio: Option<StaticSoundData>,
-    pub bg_music: Option<StaticSoundData>,
-    pub ambient_audio: Option<StaticSoundData>,
-    pub ui_hover: Option<StaticSoundData>,
-    pub ui_click: Option<StaticSoundData>,
-    pub ui_tab_change: Option<StaticSoundData>,
-    pub ui_checkbox_on: Option<StaticSoundData>,
-    pub ui_checkbox_off: Option<StaticSoundData>,
-    pub sfx_jump: Option<StaticSoundData>,
-    pub sfx_land: Option<StaticSoundData>,
-    pub sfx_dash: Option<StaticSoundData>,
-    pub sfx_run: Option<StaticSoundData>,
-    pub sfx_wall_grab: Option<StaticSoundData>,
-    pub sfx_wall_slide: Option<StaticSoundData>,
-    pub sfx_swing: Option<StaticSoundData>,
-    pub sfx_hit: Option<StaticSoundData>,
-    pub sfx_parry: Option<StaticSoundData>,
-    pub sfx_stagger: Option<StaticSoundData>,
-    pub sfx_death: Option<StaticSoundData>,
-    pub sfx_respawn: Option<StaticSoundData>,
-    pub sfx_grapple_static: Option<StaticSoundData>,
-    pub sfx_grapple_enemy: Option<StaticSoundData>,
-    pub sfx_projectile: Option<StaticSoundData>,
-    pub sfx_projectile_bounce: Option<StaticSoundData>,
-    //? Bell notes for parries, one per step of the floor's scale.
-    pub bell_notes: Vec<Vec<Option<StaticSoundData>>>,
-    //? The score (score.rs): its drone, and a sound for every note it can ask for.
-    pub sfx_fling: Option<StaticSoundData>,
-    pub sfx_splash: Option<StaticSoundData>,
-    pub sfx_wings: Option<StaticSoundData>,
-    pub sfx_leather: Option<StaticSoundData>,
-    pub sfx_squeak: Option<StaticSoundData>,
-    pub sfx_turned: Option<StaticSoundData>,
-    pub sfx_hammer: Option<StaticSoundData>,
-    pub sfx_toll: Option<StaticSoundData>,
-    pub sfx_great_bell: Option<StaticSoundData>,
-    pub sfx_crack: Option<StaticSoundData>,
-    pub sfx_boom: Option<StaticSoundData>,
-    //* One per floor's piece, like `bell_notes`.
-    pub drones: Vec<Option<StaticSoundData>>,
-    //? Which floor's piece is playing.
-    pub piece: usize,
-    pub score_voices: std::collections::HashMap<score::Voice, StaticSoundData>,
-    pub sfx_strike: Option<StaticSoundData>,
-    pub sfx_beat: Option<StaticSoundData>,
+//? A sound, made or still to be made. Native makes them all at once on its threads; the web
+//? build has none, so it makes at boot what the splash plays and the rest a piece at a time
+//? between frames (`AudioAssets::work`). One wanted before its turn is made there and then.
+pub struct Sound(Stage);
+
+enum Stage {
+    Made(Option<StaticSoundData>),
+    Score(score::Making),
+    Layers(foley::Layers),
+    Whole(fn() -> Option<StaticSoundData>),
 }
 
-impl AudioAssets {
-    pub fn load() -> Self {
-        Self {
-            start_audio: render_menu_loop(),
-            bg_music: render_gameplay_loop(),
-            ambient_audio: load_sound_data(include_bytes!("../assets/audio/ambient_audio.ogg")),
+impl Sound {
+    fn made(data: Option<StaticSoundData>) -> Self {
+        Self(Stage::Made(data))
+    }
 
-            ui_hover: render_ui_sound(ui_hover_spec()),
-            ui_click: render_ui_sound(ui_click_spec()),
-            ui_tab_change: render_ui_sound(ui_tab_change_spec()),
-            ui_checkbox_on: render_ui_sound(ui_checkbox_on_spec()),
-            ui_checkbox_off: render_ui_sound(ui_checkbox_off_spec()),
-
-            sfx_jump: load_sound_data(include_bytes!("../assets/audio/sfx_jump.ogg")),
-            sfx_land: rendered(foley::land()),
-            sfx_dash: load_sound_data(include_bytes!("../assets/audio/sfx_dash.ogg")),
-            sfx_run: load_sound_data(include_bytes!("../assets/audio/sfx_run.ogg")),
-            sfx_wall_grab: rendered(foley::wall_grab()),
-            sfx_wall_slide: rendered(foley::wall_slide()),
-
-            sfx_swing: load_sound_data(include_bytes!("../assets/audio/sfx_swing.ogg")),
-            sfx_hit: rendered(foley::hit()),
-            sfx_parry: load_sound_data(include_bytes!("../assets/audio/sfx_parry.ogg")),
-            sfx_stagger: load_sound_data(include_bytes!("../assets/audio/sfx_stagger.ogg")),
-            sfx_death: render_sfx_sound(sfx_death_spec()),
-            sfx_respawn: load_sound_data(include_bytes!("../assets/audio/sfx_respawn.ogg")),
-
-            sfx_fling: rendered(foley::fling()),
-            sfx_splash: rendered(foley::splash()),
-            sfx_wings: rendered(foley::wings()),
-            sfx_leather: rendered(foley::leather()),
-            sfx_squeak: rendered(foley::squeak()),
-            sfx_turned: rendered(foley::turned()),
-            sfx_hammer: rendered(foley::hammer()),
-            sfx_toll: rendered(foley::toll()),
-            sfx_great_bell: rendered(foley::great_bell()),
-            sfx_crack: rendered(foley::crack()),
-            sfx_boom: rendered(foley::boom()),
-            sfx_grapple_static: rendered(foley::grapple_anchor()),
-            sfx_grapple_enemy: rendered(foley::grapple_worker()),
-
-            sfx_projectile: load_sound_data(include_bytes!("../assets/audio/sfx_projectile.ogg")),
-            sfx_projectile_bounce: load_sound_data(include_bytes!(
-                "../assets/audio/sfx_projectile_bounce.ogg"
-            )),
-            bell_notes: score::pieces()
-                .iter()
-                .map(|p| score::parry_bells(p).into_iter().map(rendered).collect())
-                .collect(),
-            drones: score::together(score::pieces(), |p| rendered(score::drone(p))),
-            piece: 0,
-            score_voices: score::instruments()
-                .into_iter()
-                .filter_map(|(v, f)| Some((v, sound_data_from_stereo_frames(score::RATE, &f)?)))
-                .collect(),
-            sfx_strike: sound_data_from_mono_samples(BELL_RATE, &strike_samples()),
-            sfx_beat: sound_data_from_mono_samples(BELL_RATE, &beat_samples()),
+    //? Made on the web build when its turn comes, at once on native.
+    fn whole(make: fn() -> Option<StaticSoundData>) -> Self {
+        if cfg!(target_arch = "wasm32") {
+            Self(Stage::Whole(make))
+        } else {
+            Self::made(make())
         }
     }
 
-    //? Dispatch a game-specific `AudioEvent` to the appropriate sound data.
-    pub fn dispatch(&self, event: AudioEvent, audio: &mut AudioManager) {
-        match event {
-            AudioEvent::Run => {
-                log::debug!("running sound on");
-                if let Some(ref data) = self.sfx_run {
-                    audio.play_loop_sfx(data);
-                }
-                return;
-            }
-            AudioEvent::RunStop => {
-                log::debug!("running sound off");
-                audio.stop_loop_sfx(0.1);
-                return;
-            }
-            AudioEvent::ParryNote(n) => {
-                if let Some(Some(sound)) = self.bell_notes[self.piece].get(n as usize) {
-                    audio.play_oneshot(sound, AudioTrack::Sfx);
-                }
-                return;
-            }
-            AudioEvent::MenuNote(n) => {
-                if let Some(Some(sound)) = self.bell_notes[0].get(n as usize) {
-                    audio.play_oneshot_at(sound, AudioTrack::Ui, 0.4, 0.0);
-                }
-                return;
-            }
-            _ => {}
-        }
+    fn score(making: score::Making) -> Self {
+        Self(Stage::Score(making))
+    }
 
-        let (data, track): (&Option<StaticSoundData>, AudioTrack) = match event {
-            AudioEvent::Jump => (&self.sfx_jump, AudioTrack::Sfx),
-            AudioEvent::Land => (&self.sfx_land, AudioTrack::Sfx),
-            AudioEvent::Dash => (&self.sfx_dash, AudioTrack::Sfx),
-            AudioEvent::WallGrab => (&self.sfx_wall_grab, AudioTrack::Sfx),
-            AudioEvent::Swing => (&self.sfx_swing, AudioTrack::Sfx),
-            AudioEvent::Hit => (&self.sfx_hit, AudioTrack::Sfx),
-            AudioEvent::Parry => (&self.sfx_parry, AudioTrack::Sfx),
-            AudioEvent::Stagger => (&self.sfx_stagger, AudioTrack::Sfx),
-            AudioEvent::Death => (&self.sfx_death, AudioTrack::Sfx),
-            AudioEvent::Respawn => (&self.sfx_respawn, AudioTrack::Sfx),
-            AudioEvent::GrappleStatic => (&self.sfx_grapple_static, AudioTrack::Sfx),
-            AudioEvent::GrappleEnemy => (&self.sfx_grapple_enemy, AudioTrack::Sfx),
-            AudioEvent::Fling => (&self.sfx_fling, AudioTrack::Sfx),
-            AudioEvent::Splash => (&self.sfx_splash, AudioTrack::Sfx),
-            AudioEvent::Wings => (&self.sfx_wings, AudioTrack::Sfx),
-            AudioEvent::Leather => (&self.sfx_leather, AudioTrack::Sfx),
-            AudioEvent::Squeak => (&self.sfx_squeak, AudioTrack::Sfx),
-            AudioEvent::Hammer => (&self.sfx_hammer, AudioTrack::Sfx),
-            AudioEvent::Toll => (&self.sfx_toll, AudioTrack::Sfx),
-            AudioEvent::GreatBell => (&self.sfx_great_bell, AudioTrack::Sfx),
-            AudioEvent::Crack => (&self.sfx_crack, AudioTrack::Sfx),
-            AudioEvent::Boom => (&self.sfx_boom, AudioTrack::Sfx),
-            AudioEvent::Turned => (&self.sfx_turned, AudioTrack::Sfx),
-            AudioEvent::Projectile => (&self.sfx_projectile, AudioTrack::Sfx),
-            AudioEvent::ProjectileBounce => (&self.sfx_projectile_bounce, AudioTrack::Sfx),
-            AudioEvent::Strike => (&self.sfx_strike, AudioTrack::Sfx),
-            AudioEvent::Beat => (&self.sfx_beat, AudioTrack::Sfx),
-            AudioEvent::Run
-            | AudioEvent::RunStop
-            | AudioEvent::ParryNote(_)
-            | AudioEvent::MenuNote(_) => return,
+    fn layers(layers: foley::Layers) -> Self {
+        Self(Stage::Layers(layers))
+    }
+
+    //? A piece of the work; whether it is made now.
+    fn step(&mut self) -> bool {
+        let done = match &mut self.0 {
+            Stage::Made(_) => return true,
+            Stage::Score(m) => m.step(),
+            Stage::Layers(l) => l.step(),
+            Stage::Whole(_) => true,
         };
-        if let Some(sound) = data {
+        if done {
+            self.finish();
+        }
+        done
+    }
+
+    fn finish(&mut self) {
+        let stage = std::mem::replace(&mut self.0, Stage::Made(None));
+        self.0 = Stage::Made(match stage {
+            Stage::Made(data) => data,
+            Stage::Score(m) => rendered(m.finish()),
+            Stage::Layers(l) => rendered(l.finish()),
+            Stage::Whole(make) => make(),
+        });
+    }
+
+    //? The sound, made now if it was not yet.
+    pub fn get(&mut self) -> Option<&StaticSoundData> {
+        if !matches!(self.0, Stage::Made(_)) {
+            log::debug!("a sound was wanted before its turn: made now");
+            self.finish();
+        }
+        match &self.0 {
+            Stage::Made(data) => data.as_ref(),
+            _ => None,
+        }
+    }
+}
+
+//? Which sound: what `work` keeps its list of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Slot {
+    Event(AudioEvent),
+    Ui(UiAudioEvent),
+    WallSlide,
+    Ambient,
+    Start,
+    Music,
+    Bell(usize, usize),
+    Drone(usize),
+    Voice(score::Voice),
+}
+
+pub struct AudioAssets {
+    pub start_audio: Sound,
+    pub bg_music: Sound,
+    pub ambient_audio: Sound,
+    pub ui_hover: Sound,
+    pub ui_click: Sound,
+    pub ui_tab_change: Sound,
+    pub ui_checkbox_on: Sound,
+    pub ui_checkbox_off: Sound,
+    pub sfx_jump: Sound,
+    pub sfx_land: Sound,
+    pub sfx_dash: Sound,
+    pub sfx_run: Sound,
+    pub sfx_wall_grab: Sound,
+    pub sfx_wall_slide: Sound,
+    pub sfx_swing: Sound,
+    pub sfx_hit: Sound,
+    pub sfx_parry: Sound,
+    pub sfx_stagger: Sound,
+    pub sfx_death: Sound,
+    pub sfx_respawn: Sound,
+    pub sfx_grapple_static: Sound,
+    pub sfx_grapple_enemy: Sound,
+    pub sfx_projectile: Sound,
+    pub sfx_projectile_bounce: Sound,
+    //? Bell notes for parries, one per step of the floor's scale.
+    pub bell_notes: Vec<Vec<Sound>>,
+    //? The score (score.rs): its drone, and a sound for every note it can ask for.
+    pub sfx_fling: Sound,
+    pub sfx_splash: Sound,
+    pub sfx_wings: Sound,
+    pub sfx_leather: Sound,
+    pub sfx_squeak: Sound,
+    pub sfx_turned: Sound,
+    pub sfx_hammer: Sound,
+    pub sfx_toll: Sound,
+    pub sfx_great_bell: Sound,
+    pub sfx_crack: Sound,
+    pub sfx_boom: Sound,
+    //* One per floor's piece, like `bell_notes`.
+    pub drones: Vec<Sound>,
+    //? Which floor's piece is playing.
+    pub piece: usize,
+    pub score_voices: std::collections::HashMap<score::Voice, Sound>,
+    pub sfx_strike: Sound,
+    pub sfx_beat: Sound,
+    //? What is still to be made, in the order it is made (the web build).
+    later: std::collections::VecDeque<Slot>,
+    //* The title's tune: made before anything else, painting included.
+    tune: Vec<score::Voice>,
+}
+
+fn ogg(bytes: &'static [u8]) -> Option<StaticSoundData> {
+    load_sound_data(bytes)
+}
+
+impl AudioAssets {
+    //? Everything made now: native, with a thread for each core.
+    pub fn load() -> Self {
+        let mut me = Self::unmade();
+        me.bell_notes = score::pieces()
+            .iter()
+            .map(|p| {
+                let bells = score::parry_bells(p).into_iter().map(rendered);
+                bells.map(Sound::made).collect()
+            })
+            .collect();
+        me.drones = score::together(score::pieces(), |p| rendered(score::drone(p)))
+            .into_iter()
+            .map(Sound::made)
+            .collect();
+        me.score_voices = score::instruments()
+            .into_iter()
+            .map(|(v, f)| (v, Sound::made(rendered(f))))
+            .collect();
+        me.sfx_great_bell = Sound::made(rendered(foley::great_bell()));
+        me.sfx_boom = Sound::made(rendered(foley::boom()));
+        me
+    }
+
+    //? The web build: what the splash plays now, the rest in turn (`work`). `floor` is the
+    //? one she will start on, so its sounds come first after the overture's.
+    pub fn boot(floor: Option<usize>) -> Self {
+        let pieces = score::pieces();
+        let mut me = Self::unmade();
+        me.bell_notes = pieces
+            .iter()
+            .map(|p| {
+                let bells = p.bells.iter().map(|&b| score::Making::parry_bell(b));
+                bells.map(Sound::score).collect()
+            })
+            .collect();
+        me.drones = pieces
+            .iter()
+            .map(|p| Sound::score(score::Making::drone(p)))
+            .collect();
+        me.score_voices = score::voices()
+            .into_iter()
+            .map(|v| (v, Sound::score(score::Making::voice(v))))
+            .collect();
+        me.sfx_great_bell = Sound::layers(foley::great_bell_layers());
+        me.sfx_boom = Sound::layers(foley::boom_layers());
+
+        let overture: Vec<_> = crate::overture::voices();
+        let mut later = Vec::new();
+        //* The splash: the tower's drone and its two low notes, at once.
+        let now = [
+            Slot::Ambient,
+            Slot::Drone(0),
+            Slot::Voice(overture[0]),
+            Slot::Voice(overture[1]),
+        ];
+        //? Then the rest of the overture, in the order it plays, and the title's bells.
+        later.extend(overture.iter().map(|&v| Slot::Voice(v)));
+        later.extend((0..pieces[0].bells.len()).map(|i| Slot::Bell(0, i)));
+        //? What she hears as soon as she plays.
+        use AudioEvent as E;
+        later.extend(
+            [
+                E::Land,
+                E::WallGrab,
+                E::Hit,
+                E::Death,
+                E::GrappleStatic,
+                E::GrappleEnemy,
+                E::Swing,
+                E::Jump,
+                E::Dash,
+                E::Run,
+                E::Parry,
+                E::Stagger,
+                E::Respawn,
+                E::Projectile,
+                E::ProjectileBounce,
+                E::Strike,
+                E::Beat,
+            ]
+            .map(Slot::Event),
+        );
+        later.push(Slot::WallSlide);
+        let drums = [
+            score::Voice::LowDrum,
+            score::Voice::HighDrum,
+            score::Voice::Anvil(0),
+            score::Voice::Anvil(1),
+        ];
+        later.extend(drums.map(Slot::Voice));
+        //? Her floor's piece, then everyone's in floor order, then what is heard rarely.
+        let first = floor.map_or(0, piece_of);
+        let order = std::iter::once(first).chain((0..pieces.len()).filter(|&p| p != first));
+        for (n, p) in order.enumerate() {
+            later.push(Slot::Drone(p));
+            later.extend((0..pieces[p].bells.len()).map(|i| Slot::Bell(p, i)));
+            later.extend(score::voices_of(pieces[p]).into_iter().map(Slot::Voice));
+            if n == 0 {
+                later.extend(
+                    [
+                        E::Fling,
+                        E::Splash,
+                        E::Wings,
+                        E::Leather,
+                        E::Squeak,
+                        E::Turned,
+                    ]
+                    .map(Slot::Event),
+                );
+                later.extend([E::Hammer, E::Toll, E::Crack].map(Slot::Event));
+            }
+        }
+        later.extend([E::GreatBell, E::Boom].map(Slot::Event));
+        later.extend([Slot::Start, Slot::Music]);
+        later.extend(
+            [
+                UiAudioEvent::Hover,
+                UiAudioEvent::Click,
+                UiAudioEvent::TabChange,
+                UiAudioEvent::CheckboxOn,
+                UiAudioEvent::CheckboxOff,
+            ]
+            .map(Slot::Ui),
+        );
+        //* Each once: a sound made already is skipped.
+        let mut seen = Vec::new();
+        later.retain(|s| {
+            let fresh = !seen.contains(s);
+            seen.push(*s);
+            fresh
+        });
+        for slot in now {
+            if let Some(s) = me.sound(slot) {
+                s.finish();
+            }
+        }
+        me.later = later.into();
+        me.tune = overture;
+        me
+    }
+
+    //? Every sound as something to make: the score's and the longest foley are filled in
+    //? by `load` or `boot`.
+    fn unmade() -> Self {
+        Self {
+            start_audio: Sound::whole(render_menu_loop),
+            bg_music: Sound::whole(render_gameplay_loop),
+            ambient_audio: Sound::whole(|| {
+                ogg(include_bytes!("../assets/audio/ambient_audio.ogg"))
+            }),
+
+            ui_hover: Sound::whole(|| render_ui_sound(ui_hover_spec())),
+            ui_click: Sound::whole(|| render_ui_sound(ui_click_spec())),
+            ui_tab_change: Sound::whole(|| render_ui_sound(ui_tab_change_spec())),
+            ui_checkbox_on: Sound::whole(|| render_ui_sound(ui_checkbox_on_spec())),
+            ui_checkbox_off: Sound::whole(|| render_ui_sound(ui_checkbox_off_spec())),
+
+            sfx_jump: Sound::whole(|| ogg(include_bytes!("../assets/audio/sfx_jump.ogg"))),
+            sfx_land: Sound::whole(|| rendered(foley::land())),
+            sfx_dash: Sound::whole(|| ogg(include_bytes!("../assets/audio/sfx_dash.ogg"))),
+            sfx_run: Sound::whole(|| ogg(include_bytes!("../assets/audio/sfx_run.ogg"))),
+            sfx_wall_grab: Sound::whole(|| rendered(foley::wall_grab())),
+            sfx_wall_slide: Sound::whole(|| rendered(foley::wall_slide())),
+
+            sfx_swing: Sound::whole(|| ogg(include_bytes!("../assets/audio/sfx_swing.ogg"))),
+            sfx_hit: Sound::whole(|| rendered(foley::hit())),
+            sfx_parry: Sound::whole(|| ogg(include_bytes!("../assets/audio/sfx_parry.ogg"))),
+            sfx_stagger: Sound::whole(|| ogg(include_bytes!("../assets/audio/sfx_stagger.ogg"))),
+            sfx_death: Sound::whole(|| render_sfx_sound(sfx_death_spec())),
+            sfx_respawn: Sound::whole(|| ogg(include_bytes!("../assets/audio/sfx_respawn.ogg"))),
+
+            sfx_fling: Sound::whole(|| rendered(foley::fling())),
+            sfx_splash: Sound::whole(|| rendered(foley::splash())),
+            sfx_wings: Sound::whole(|| rendered(foley::wings())),
+            sfx_leather: Sound::whole(|| rendered(foley::leather())),
+            sfx_squeak: Sound::whole(|| rendered(foley::squeak())),
+            sfx_turned: Sound::whole(|| rendered(foley::turned())),
+            sfx_hammer: Sound::whole(|| rendered(foley::hammer())),
+            sfx_toll: Sound::whole(|| rendered(foley::toll())),
+            sfx_great_bell: Sound::made(None),
+            sfx_crack: Sound::whole(|| rendered(foley::crack())),
+            sfx_boom: Sound::made(None),
+            sfx_grapple_static: Sound::whole(|| rendered(foley::grapple_anchor())),
+            sfx_grapple_enemy: Sound::whole(|| rendered(foley::grapple_worker())),
+
+            sfx_projectile: Sound::whole(|| {
+                ogg(include_bytes!("../assets/audio/sfx_projectile.ogg"))
+            }),
+            sfx_projectile_bounce: Sound::whole(|| {
+                ogg(include_bytes!("../assets/audio/sfx_projectile_bounce.ogg"))
+            }),
+            bell_notes: Vec::new(),
+            drones: Vec::new(),
+            piece: 0,
+            score_voices: Default::default(),
+            sfx_strike: Sound::whole(|| sound_data_from_mono_samples(BELL_RATE, &strike_samples())),
+            sfx_beat: Sound::whole(|| sound_data_from_mono_samples(BELL_RATE, &beat_samples())),
+            later: Default::default(),
+            tune: Vec::new(),
+        }
+    }
+
+    fn sound(&mut self, slot: Slot) -> Option<&mut Sound> {
+        use AudioEvent as E;
+        Some(match slot {
+            Slot::Ambient => &mut self.ambient_audio,
+            Slot::Start => &mut self.start_audio,
+            Slot::Music => &mut self.bg_music,
+            Slot::WallSlide => &mut self.sfx_wall_slide,
+            Slot::Bell(p, i) => self.bell_notes.get_mut(p)?.get_mut(i)?,
+            Slot::Drone(p) => self.drones.get_mut(p)?,
+            Slot::Voice(v) => self.score_voices.get_mut(&v)?,
+            Slot::Ui(e) => match e {
+                UiAudioEvent::Hover => &mut self.ui_hover,
+                UiAudioEvent::Click => &mut self.ui_click,
+                UiAudioEvent::TabChange => &mut self.ui_tab_change,
+                UiAudioEvent::CheckboxOn => &mut self.ui_checkbox_on,
+                UiAudioEvent::CheckboxOff => &mut self.ui_checkbox_off,
+            },
+            Slot::Event(e) => match e {
+                E::Jump => &mut self.sfx_jump,
+                E::Land => &mut self.sfx_land,
+                E::Dash => &mut self.sfx_dash,
+                E::Run => &mut self.sfx_run,
+                E::WallGrab => &mut self.sfx_wall_grab,
+                E::Swing => &mut self.sfx_swing,
+                E::Hit => &mut self.sfx_hit,
+                E::Parry => &mut self.sfx_parry,
+                E::Stagger => &mut self.sfx_stagger,
+                E::Death => &mut self.sfx_death,
+                E::Respawn => &mut self.sfx_respawn,
+                E::GrappleStatic => &mut self.sfx_grapple_static,
+                E::GrappleEnemy => &mut self.sfx_grapple_enemy,
+                E::Projectile => &mut self.sfx_projectile,
+                E::ProjectileBounce => &mut self.sfx_projectile_bounce,
+                E::Fling => &mut self.sfx_fling,
+                E::Splash => &mut self.sfx_splash,
+                E::Wings => &mut self.sfx_wings,
+                E::Leather => &mut self.sfx_leather,
+                E::Squeak => &mut self.sfx_squeak,
+                E::Turned => &mut self.sfx_turned,
+                E::Hammer => &mut self.sfx_hammer,
+                E::Toll => &mut self.sfx_toll,
+                E::GreatBell => &mut self.sfx_great_bell,
+                E::Crack => &mut self.sfx_crack,
+                E::Boom => &mut self.sfx_boom,
+                E::Strike => &mut self.sfx_strike,
+                E::Beat => &mut self.sfx_beat,
+                E::ParryNote(n) => self.bell_notes.get_mut(self.piece)?.get_mut(n as usize)?,
+                E::MenuNote(n) => self.bell_notes.first_mut()?.get_mut(n as usize)?,
+                E::RunStop => return None,
+            },
+        })
+    }
+
+    //? Make what is still to be made until `until`. Whether anything is left.
+    pub fn work(&mut self, until: instant::Instant) -> bool {
+        let mut first = true;
+        while let Some(&slot) = self.later.front() {
+            if !first && instant::Instant::now() >= until {
+                return true;
+            }
+            first = false;
+            if self.sound(slot).is_none_or(Sound::step) {
+                self.later.pop_front();
+            }
+        }
+        false
+    }
+
+    //? A floor's piece is coming: its sounds next.
+    pub fn want_piece(&mut self, piece: usize) {
+        let voices = score::voices_of(score::pieces()[piece]);
+        let mine = |s: &Slot| match *s {
+            Slot::Drone(p) | Slot::Bell(p, _) => p == piece,
+            Slot::Voice(v) => voices.contains(&v),
+            _ => false,
+        };
+        //* Still behind the title's tune, which may be playing.
+        let tune = &self.tune;
+        let (tune, rest): (Vec<Slot>, Vec<Slot>) =
+            self.later.drain(..).partition(|s| tune_slot(tune, s));
+        let (mine, rest): (Vec<Slot>, Vec<Slot>) = rest.into_iter().partition(mine);
+        self.later = tune.into_iter().chain(mine).chain(rest).collect();
+    }
+
+    //? Whether every sound is made.
+    pub fn all_made(&self) -> bool {
+        self.later.is_empty()
+    }
+
+    //? Whether the title's tune and bells come next: the splash ends in them.
+    pub fn tune_next(&self) -> bool {
+        self.later.front().is_some_and(|s| tune_slot(&self.tune, s))
+    }
+
+    fn play(&mut self, slot: Slot, audio: &mut AudioManager, track: AudioTrack) {
+        if let Some(sound) = self.sound(slot).and_then(Sound::get) {
             audio.play_oneshot(sound, track);
         }
     }
 
+    //? Dispatch a game-specific `AudioEvent` to the appropriate sound data.
+    pub fn dispatch(&mut self, event: AudioEvent, audio: &mut AudioManager) {
+        match event {
+            AudioEvent::Run => {
+                log::debug!("running sound on");
+                if let Some(data) = self.sfx_run.get() {
+                    audio.play_loop_sfx(data);
+                }
+            }
+            AudioEvent::RunStop => {
+                log::debug!("running sound off");
+                audio.stop_loop_sfx(0.1);
+            }
+            AudioEvent::MenuNote(_) => {
+                if let Some(sound) = self.sound(Slot::Event(event)).and_then(Sound::get) {
+                    audio.play_oneshot_at(sound, AudioTrack::Ui, 0.4, 0.0);
+                }
+            }
+            _ => self.play(Slot::Event(event), audio, AudioTrack::Sfx),
+        }
+    }
+
     //? Her hand on the wall, for as long as she slides.
-    pub fn wall_slide(&self, sliding: bool, audio: &mut AudioManager) {
+    pub fn wall_slide(&mut self, sliding: bool, audio: &mut AudioManager) {
         log::debug!("wall slide {sliding}");
         if !sliding {
             audio.stop_loop_sfx(0.12);
-        } else if let Some(data) = &self.sfx_wall_slide {
+        } else if let Some(data) = self.sfx_wall_slide.get() {
             audio.play_loop_sfx(data);
         }
     }
 
-    pub fn play_note(&self, note: score::Note, audio: &mut AudioManager) {
-        if let Some(sound) = self.score_voices.get(&note.voice) {
+    pub fn play_note(&mut self, note: score::Note, audio: &mut AudioManager) {
+        if let Some(sound) = self.score_voices.get_mut(&note.voice).and_then(Sound::get) {
             audio.play_oneshot_at(sound, AudioTrack::Music, f64::from(note.gain), note.pan);
         }
     }
 
     //? Dispatch an engine-level `UiAudioEvent` to the appropriate UI sound.
-    pub fn dispatch_ui(&self, event: UiAudioEvent, audio: &mut AudioManager) {
-        let data: &Option<StaticSoundData> = match event {
-            UiAudioEvent::Hover => &self.ui_hover,
-            UiAudioEvent::Click => &self.ui_click,
-            UiAudioEvent::TabChange => &self.ui_tab_change,
-            UiAudioEvent::CheckboxOn => &self.ui_checkbox_on,
-            UiAudioEvent::CheckboxOff => &self.ui_checkbox_off,
-        };
-        if let Some(sound) = data {
-            audio.play_oneshot(sound, AudioTrack::Ui);
-        }
+    pub fn dispatch_ui(&mut self, event: UiAudioEvent, audio: &mut AudioManager) {
+        self.play(Slot::Ui(event), audio, AudioTrack::Ui);
     }
+}
+
+//? Whether a sound is the title's: its tune, or the bells its menu rings.
+fn tune_slot(tune: &[score::Voice], slot: &Slot) -> bool {
+    match slot {
+        Slot::Voice(v) => tune.contains(v),
+        Slot::Bell(piece, _) => *piece == 0,
+        _ => false,
+    }
+}
+
+//? Which of the score's pieces a floor plays.
+fn piece_of(floor: usize) -> usize {
+    let piece = score::piece(Some(floor));
+    score::pieces()
+        .iter()
+        .position(|p| std::ptr::eq(*p, piece))
+        .unwrap_or(0)
 }
 
 struct MenuPatchSlot {

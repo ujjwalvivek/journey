@@ -1,3 +1,5 @@
+# Keep line endings LF everywhere, whatever the editor saves. First, so the lines below win.
+* text=auto eol=lf
 Makefile linguist-vendored
 *.mkv binary
 *.mp4 binary

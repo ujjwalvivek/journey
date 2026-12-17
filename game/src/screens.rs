@@ -375,7 +375,10 @@ impl Menus {
             Item::BeatCue => ("BEAT CUE", on(self.settings.beat_cue)),
             Item::Counter => ("COUNTER", on(self.settings.counter)),
             #[cfg(target_arch = "wasm32")]
-            Item::GamepadXy => ("GAMEPAD X/Y", Some(self.settings.gamepad_xy.label().to_string())),
+            Item::GamepadXy => (
+                "GAMEPAD X/Y",
+                Some(self.settings.gamepad_xy.label().to_string()),
+            ),
         }
     }
 

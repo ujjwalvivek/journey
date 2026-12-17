@@ -535,8 +535,7 @@ impl<A: GameAction> InputState<A> {
     }
 
     pub fn any_gamepad(&self) -> bool {
-        self.gamepad_axes.iter().any(|&a| a != 0.0)
-            || self.gamepad_buttons.iter().any(|&b| b)
+        self.gamepad_axes.iter().any(|&a| a != 0.0) || self.gamepad_buttons.iter().any(|&b| b)
     }
 
     //? Poll connected pads into one frame of state, in portable button names.
@@ -582,8 +581,7 @@ impl<A: GameAction> InputState<A> {
                     reading.buttons[button.index()] = true;
                 }
             }
-            let s =
-                glam::Vec2::new(pad.value(Axis::LeftStickX), -pad.value(Axis::LeftStickY));
+            let s = glam::Vec2::new(pad.value(Axis::LeftStickX), -pad.value(Axis::LeftStickY));
             if s.length() > reading.stick.length() {
                 reading.stick = s;
             }
@@ -625,8 +623,7 @@ impl<A: GameAction> InputState<A> {
                 let Some(state) = value.dyn_ref::<web_sys::GamepadButton>() else {
                     return false;
                 };
-                web_sys::GamepadButton::pressed(state)
-                    || web_sys::GamepadButton::value(state) > 0.5
+                web_sys::GamepadButton::pressed(state) || web_sys::GamepadButton::value(state) > 0.5
             };
             for button in GamepadButton::ALL {
                 if down(button) {

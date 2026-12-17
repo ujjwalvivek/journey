@@ -8,9 +8,9 @@
 use crate::book::Open;
 use crate::met::Met;
 use crate::player::Move;
-use crate::screens::Settings;
 #[cfg(target_arch = "wasm32")]
 use crate::screens::GamepadSwap;
+use crate::screens::Settings;
 
 //? A descent under way: where CONTINUE picks it up.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

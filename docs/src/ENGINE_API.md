@@ -428,7 +428,11 @@ pub fn get_move_y(&self) -> f32
 pub fn any_keyboard_or_mouse(&self) -> bool
 pub fn any_gamepad(&self) -> bool
 
-//? Browser only: force the gamepad X/Y swap on or off; None uses the engine's guess
+//? Raw gamepad buttons on any pad, bound or not (e.g. Start to pause)
+pub fn is_button_pressed(&self, button: GamepadButton) -> bool
+pub fn is_button_just_pressed(&self, button: GamepadButton) -> bool
+
+//? Force the gamepad X/Y swap on or off for every pad; None uses the engine's guess
 pub fn set_gamepad_xy_swap(&mut self, swap: Option<bool>)
 
 //? Access binding configuration

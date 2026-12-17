@@ -8,7 +8,6 @@
 use crate::book::Open;
 use crate::met::Met;
 use crate::player::Move;
-#[cfg(target_arch = "wasm32")]
 use crate::screens::GamepadSwap;
 use crate::screens::Settings;
 
@@ -50,7 +49,7 @@ impl Saved {
     pub fn to_text(&self) -> String {
         let s = &self.settings;
         let mut text = format!(
-            "master={}\nmusic={}\neffects={}\nfullscreen={}\nshake={}\nbeat_cue={}\ncounter={}\nfinished={}\n",
+            "master={}\nmusic={}\neffects={}\nfullscreen={}\nshake={}\nbeat_cue={}\ncounter={}\ngamepad_xy={}\nfinished={}\n",
             s.master,
             s.music,
             s.effects,
@@ -58,12 +57,9 @@ impl Saved {
             s.shake,
             s.beat_cue,
             s.counter,
+            s.gamepad_xy.to_text(),
             self.finished
         );
-        #[cfg(target_arch = "wasm32")]
-        {
-            text += &format!("gamepad_xy={}\n", s.gamepad_xy.to_text());
-        }
         text += &format!("book={}\n", self.book.to_text());
         if let Some(run) = &self.run {
             let list = |v: &[usize]| v.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
@@ -116,7 +112,6 @@ impl Saved {
                 "shake" => s.shake = flag().unwrap_or(s.shake),
                 "beat_cue" => s.beat_cue = flag().unwrap_or(s.beat_cue),
                 "counter" => s.counter = flag().unwrap_or(s.counter),
-                #[cfg(target_arch = "wasm32")]
                 "gamepad_xy" => {
                     if let Some(v) = GamepadSwap::from_text(value) {
                         s.gamepad_xy = v;
@@ -221,6 +216,7 @@ mod tests {
         saved.settings.beat_cue = true;
         saved.settings.counter = false;
         saved.settings.music = 4;
+        saved.settings.gamepad_xy = crate::screens::GamepadSwap::On;
         saved.finished = 1;
         saved.book.open(crate::book::Leaf::Cat);
         assert_eq!(Saved::from_text(&saved.to_text()), saved);
@@ -251,5 +247,14 @@ mod tests {
         assert_eq!(saved.settings.master, 10);
         assert!(saved.settings.shake);
         assert_eq!(saved.finished, 0);
+    }
+
+    #[test]
+    fn saves_from_before_the_gamepad_setting_load() {
+        let saved = Saved::from_text("master=7\nshake=false\nfinished=2\n");
+        assert_eq!(saved.settings.master, 7);
+        assert_eq!(saved.settings.gamepad_xy, crate::screens::GamepadSwap::Auto);
+        let saved = Saved::from_text("gamepad_xy=sideways\n");
+        assert_eq!(saved.settings.gamepad_xy, crate::screens::GamepadSwap::Auto);
     }
 }

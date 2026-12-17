@@ -1,87 +1,122 @@
-# Journey Engine Tools
+# Journey Tools
 
-A collection of internal utilities for the Journey Engine, including Go tooling for release automation and Rust tools for procedural audio.
+The tools that build, test, record and ship Journey and Strike A Note. Each folder stands on its own, and everything runs from the repo root.
 
-## Quick Start
+| Folder | What it is | Language |
+| ------ | ---------- | -------- |
+| [`release`](#release) | The release pipeline, as a terminal UI or headless | Go |
+| [`versioning`](#versioning) | Bumps the workspace version in `Cargo.toml` | Go |
+| [`audio`](#audio) | The sound engine for the web build, and a terminal synth | Rust |
+| [`play`](#play) | Plays the game headless with a script or a bot, and keeps captures | Bash, Python |
+| [`teaser`](#teaser) | Records, cuts and exports the teaser | Bash, Python |
+| [`ldtk`](#ldtk) | Writes and edits the LDtk levels without the LDtk app | Python |
+| [`icon`](#icon) | Draws the game's icon at every size | Python |
 
-From the repo root:
+## Make targets
 
-```makefile
-make release           # TUI interactive release
-make release-dry       # dry-run: show plan, no execution
-make release-skip-ci   # skip CI monitoring after pipeline
-make release-headless  # full headless (CI mode)
-make version           # bump Cargo.toml version
-make audio             # build & run audio tools
+```sh
+make run               # the game, native, release build
+make run-debug         # the game, native, debug build
+make release           # release pipeline, terminal UI
+make release-dry       # show the plan, run nothing
+make release-dirty     # allow a dirty working tree
+make release-skip-ci   # don't wait for CI at the end
+make release-headless  # no UI, for CI and scripts
+make version           # bump the workspace version
+make build             # release and version binaries into tools/builds/
+make build-all         # the same for Windows, Linux and macOS, x64 and arm64
+make clean             # remove tools/builds/
 ```
 
-Or directly:
+## release
 
-```go
-go run ./tools/release [flags]
-go run ./tools/versioning
+The whole release: preflight checks, picking the version, approval mode, the git steps, watching CI, and a summary at the end.
+
+```sh
+go -C tools/release run . [flags]
 ```
 
-## tools/release
+| Flag           | Default | What it does                                               |
+| -------------- | ------- | ---------------------------------------------------------- |
+| `--headless`   | `false` | Run without the terminal UI                                |
+| `--version`    | patch   | Version to publish (headless only)                         |
+| `--mode`       | `zen`   | `zen` approves every step, `prompt` asks at each one       |
+| `--ci-timeout` | `45m`   | How long to wait for the GitHub Actions run                |
+| `--dry-run`    | `false` | Show the plan without running anything                     |
+| `--skip-ci`    | `false` | Don't watch CI after the pipeline                          |
+| `--dirty`      | `false` | Allow a release from a working tree with changes           |
 
-Full release pipeline: preflight checks → version selection → approval mode → git operations → CI monitoring → summary.
+Tests stub every shell command (`stubExecutor` in `testutil_test.go`), so they need no network, git repo or files:
 
-| Flag           | Default | Description                                                      |
-| -------------- | ------- | ---------------------------------------------------------------- |
-| `--headless`   | `false` | Run without TUI (CI/scripting)                                   |
-| `--version`    | auto    | Semver to publish (headless only, defaults to patch bump)        |
-| `--mode`       | `zen`   | Approval mode: `zen` (auto-approve) or `prompt` (step-by-step)   |
-| `--ci-timeout` | `10m`   | Max wait for GitHub Actions workflow                             |
-| `--dry-run`    | `false` | Show pipeline plan without executing any commands                |
-| `--skip-ci`    | `false` | Skip CI monitoring after pipeline completes                      |
-| `--dirty`      | `false` | Allow release from a dirty working tree (skips clean-tree check) |
-
-```cmd
-cd tools/release && go test ./... -count=1
+```sh
+go -C tools/release test ./... -count=1
 ```
 
-Tests use `stubExecutor` (see `testutil_test.go`) to mock all shell commands. No network, no git repo, no filesystem access in tests.
+## versioning
 
-Coverage areas: orchestrator flow, pipeline construction, semver parsing, stats calculation, CI JSON parsing, headless mode.
+Reads `[workspace.package] version` from the root `Cargo.toml`, asks for major, minor or patch, and writes the new version back.
 
-## tools/versioning
-
-Standalone tool. Reads `Cargo.toml`, prompts for bump type (major/minor/patch), writes the new version back.
-
-```cmd
-cd tools/versioning && go test ./... -count=1
+```sh
+go -C tools/versioning run .
+go -C tools/versioning test ./... -count=1
 ```
 
-## tools/audio
+## audio
 
-- **WebAssembly (`web.rs`)**: Exports WASM bindings so the web frontend can load the procedural audio engine into an `AudioWorkletNode`. Built via `wasm-pack`.
-- **Terminal UI (`cli.rs`)**: A `ratatui` + `cpal` based native application (`resonance-cli`) for real-time, zero-dependency audio synthesis and sequencing directly in the terminal.
+A standalone crate on top of [journey-sound](https://crates.io/crates/journey-sound) and [journey-sequencer](https://crates.io/crates/journey-sequencer), with two builds:
 
-```bash
-# Run the terminal synthesizer natively
-cargo run -p journey-sound
+- **`resonance-wasm`** (`src/web.rs`): the WebAssembly the web build loads into an `AudioWorkletNode`. `npm run build:resonance` in `web/` builds it into `tools/audio/pkg`.
+- **`resonance-cli`** (`src/cli.rs`): a terminal synth and sequencer on `ratatui` and `cpal`.
+
+```sh
+cargo run --release --manifest-path tools/audio/Cargo.toml   # the terminal synth
 ```
 
-## Dependencies
+## play
 
-### release
+Plays the game headless and silent, with a script, a bot or both, for testing levels and fights. Linux only, needs `gamescope`, `bwrap` and `pactl`.
 
-- `github.com/charmbracelet/bubbletea`: TUI framework
-- `github.com/charmbracelet/bubbles`: spinner, textinput components
-- `github.com/charmbracelet/lipgloss`: terminal styling
-- `golang.org/x/mod/semver`: semver validation
+```sh
+tools/play/build.sh                             # the game with its bots, in target/play/build
+tools/play/script.sh 600 120 300 | tools/play/play.sh NAME 12 JOURNEY_LEVEL_ID=Floor1_BellTower
+python3 tools/play/look.py NAME out.png 2 1 120 300   # captures side by side
+tools/play/entrances.sh [FLOOR ...]             # the boss entrances, one window each
+```
 
-### versioning
+Script lines are those of `game/src/autoplay.rs` (`60 hold MoveRight`, `300 capture c0300`, `600 quit`). Each run writes its log, captures and save to `target/play/NAME`.
 
-- `github.com/pelletier/go-toml/v2`: TOML read/write
+## teaser
 
-### audio (Rust)
+How the [teaser](https://github.com/ujjwalvivek/journey/blob/main/media/teaser/teaser.mp4) is made, from the game playing itself to the GIF. Same needs as `play`, plus `ffmpeg` and `numpy`.
 
-- `resonance`, `cadence`: Core primitive crates
-- `cpal`: Native cross-platform audio driver
-- `ratatui`, `crossterm`: Terminal UI framework
-- `wasm-bindgen`: WebAssembly interface
+```sh
+tools/teaser/takes.sh            # records every take, about six minutes (play/build.sh first)
+python3 tools/teaser/edit.py     # cuts media/teaser/teaser.mp4 to the music
+tools/teaser/stills.sh           # the stills in media/teaser/stills and docs/assets/teaser.gif
+```
+
+`record.sh` records one take, frame by frame at 640x360, and `fit.py` lines its sound up with its frames.
+
+## ldtk
+
+`ldtk.py` reads, builds and edits LDtk 1.5.3 projects with the standard library alone (Pillow only for previews), and the files still open in LDtk. The other scripts use it:
+
+- `floor*_*.py` build each floor of `game/assets/levels/foundry.ldtk`. The `.ldtk` file is the source after that, so running one again needs `--force` and drops edits to that floor.
+- `animals.py` places the small animals on every floor, and can run again any time.
+- `test_*.py` build the test rooms in `game/assets/levels/dev.ldtk`.
+
+```sh
+python3 tools/ldtk/animals.py
+```
+
+## icon
+
+Draws Strike A Note's icon, each size on its own pixel grid, into `web/public` and `packaging/icon`. Needs Pillow.
+
+```sh
+python3 tools/icon/make_icon.py
+```
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+MIT. See [LICENSE](LICENSE).

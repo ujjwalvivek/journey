@@ -33,6 +33,60 @@ pub fn add(a: Rgb, b: Rgb) -> Rgb {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
+//? Painting a piece at a time. A painter asks `take` before each piece of work (a row, a
+//? cell row, one bell) and skips the piece when told no. It is called again and again with
+//? the same Steps: each call skips the pieces earlier calls did and stops at the deadline, so
+//? every piece is done once and in order, and the picture is the same as painting it at once.
+pub struct Steps {
+    at: u32,
+    done: u32,
+    ran: u32,
+    out: bool,
+    until: Option<instant::Instant>,
+}
+
+impl Steps {
+    //? No deadline: one call paints it all.
+    pub fn all() -> Self {
+        Self {
+            at: 0,
+            done: 0,
+            ran: 0,
+            out: false,
+            until: None,
+        }
+    }
+
+    //? Before each call: start from the first piece again, and stop at `until`.
+    pub fn start(&mut self, until: Option<instant::Instant>) {
+        self.at = 0;
+        self.ran = 0;
+        self.out = false;
+        self.until = until;
+    }
+
+    //* At least one piece a call, so a piece longer than the time it has still gets done.
+    pub fn take(&mut self) -> bool {
+        let i = self.at;
+        self.at += 1;
+        if i < self.done || self.out {
+            return false;
+        }
+        if self.ran > 0 && self.until.is_some_and(|t| instant::Instant::now() >= t) {
+            self.out = true;
+            return false;
+        }
+        self.ran += 1;
+        self.done = i + 1;
+        true
+    }
+
+    //? Whether the last call got to the end.
+    pub fn finished(&self) -> bool {
+        !self.out
+    }
+}
+
 #[derive(Clone)]
 pub struct Canvas {
     pub w: u32,

@@ -8,7 +8,7 @@
  *?  them, a gallery fallen in, a hoop parted and hanging, runs under the ledges, cracks.
  *?  Painted once into the same layers as the other floors (world.rs).
  *--------------------------------------------------------------------------------**/
-use super::canvas::{Canvas, Rgb, add, fbm, hash, mix, rand01, rgb, scale, value_noise};
+use super::canvas::{Canvas, Rgb, Steps, add, fbm, hash, mix, rand01, rgb, scale, value_noise};
 use super::shafts::cracked;
 use super::world::ramp;
 
@@ -61,11 +61,14 @@ fn gone(col: i32, row: i32, s: u32) -> bool {
     value_noise(col as f32 * 0.37, row as f32 * 0.31, s + 11) > 0.825
 }
 
-pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
+pub(super) fn paint_far(c: &mut Canvas, seed: u32, st: &mut Steps) {
     let s = seed.wrapping_add(211);
-    let mut c = Canvas::new(w, h);
+    let (w, h) = (c.w, c.h);
     let (wide, high) = (w as f32, h as f32);
     for y in 0..h as i32 {
+        if !st.take() {
+            continue;
+        }
         let deep = y as f32 / high;
         for x in 0..w as i32 {
             let n = (x as f32 + 0.5) / wide * 2.0 - 1.0;
@@ -156,14 +159,16 @@ pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
             c.set(x, y, px, 1.0);
         }
     }
-    cracks(&mut c, s);
-    c
+    cracks(c, s, st);
 }
 
 //? Long thin cracks down the lining, where the whole ring has moved.
-fn cracks(c: &mut Canvas, s: u32) {
+fn cracks(c: &mut Canvas, s: u32, st: &mut Steps) {
     let (w, h) = (c.w as f32, c.h as f32);
     for k in 0..11 {
+        if !st.take() {
+            continue;
+        }
         let mut x = (k as f32 + rand01(k, 1, s + 51)) / 11.0 * w;
         let mut y = rand01(k, 2, s + 51) * h * 0.8;
         let long = 60 + (rand01(k, 3, s + 51) * 110.0) as i32;
@@ -342,10 +347,9 @@ fn lamplight(c: &mut Canvas, x: i32, y: i32, r: i32) {
 
 //? The timbers the bell was lowered from, at the sides. The middle is the bell's, and the
 //? chain that did it runs over the wheel (great_swing.rs).
-pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
+pub(super) fn paint_back(c: &mut Canvas, seed: u32, st: &mut Steps) {
     let s = seed.wrapping_add(212);
-    let mut c = Canvas::new(w, h);
-    let (wi, hi) = (w as i32, h as i32);
+    let (wi, hi) = (c.w as i32, c.h as i32);
     let fade = |y: i32| 1.0 - 0.5 * y as f32 / hi as f32;
     let mut beam = |x0: f32, y0: f32, x1: f32, y1: f32, thick: f32, k: f32| {
         let (dx, dy) = (x1 - x0, y1 - y0);
@@ -383,6 +387,9 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
             let (a, b) = (pair[0] * wi as f32, pair[1] * wi as f32);
             let (from, to) = if k % 2 == 0 { (a, b) } else { (b, a) };
             //* Braces, each lift the other way; here and there one has come away at an end.
+            if !st.take() {
+                continue;
+            }
             if hash(k, n as i32, s + 7).is_multiple_of(4) {
                 beam(
                     from,
@@ -399,13 +406,16 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
         }
     }
     for p in posts {
+        if !st.take() {
+            continue;
+        }
         let x = p * wi as f32;
         beam(x, 0.0, x, hi as f32, 11.0, 0.78);
     }
     //? Lamps hung from the cross beams, not from every one.
     for k in 0..floors {
         for (n, pair) in posts.chunks(2).enumerate() {
-            if hash(k, n as i32, s).is_multiple_of(3) {
+            if hash(k, n as i32, s).is_multiple_of(3) || !st.take() {
                 continue;
             }
             let t = 0.3 + 0.4 * rand01(k, n as i32, s + 4);
@@ -421,10 +431,9 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
                     c.set(x + dx, y + 26 + dy, col, 1.0);
                 }
             }
-            lamplight(&mut c, x, y + 32, 84);
+            lamplight(c, x, y + 32, 84);
         }
     }
-    c
 }
 
 //? The rims and walls she walks by: long even blocks, like the other floors'. Once in a while

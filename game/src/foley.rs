@@ -282,40 +282,117 @@ pub fn toll() -> Vec<Frame> {
     placed(&out, 0.5, 0.42)
 }
 
+//? A sound laid up a part at a time, then the near walls put round it a slice at a time,
+//? so the web build can spread the longest foley over frames. Made whole it is the same.
+//* One layer, laid into the whole.
+type Part = Box<dyn FnOnce(&mut [f32])>;
+
+pub struct Layers {
+    out: Vec<f32>,
+    parts: std::collections::VecDeque<Part>,
+    wet: f32,
+    peak: f32,
+    placing: Option<inst::Placing<Vec<f32>>>,
+}
+
+impl Layers {
+    fn new(seconds: f32, wet: f32, peak: f32) -> Self {
+        Self {
+            out: silence(seconds),
+            parts: Default::default(),
+            wet,
+            peak,
+            placing: None,
+        }
+    }
+
+    fn then(&mut self, part: impl FnOnce(&mut [f32]) + 'static) {
+        self.parts.push_back(Box::new(part));
+    }
+
+    //? Lay `sound()` in at `at` seconds, when its turn comes.
+    fn lay(&mut self, at: f32, sound: impl FnOnce() -> Vec<f32> + 'static, gain: f32) {
+        self.then(move |out| lay(out, at, &sound(), gain));
+    }
+
+    //? Make the next part, or slice of the hall. True once the sound is made.
+    pub fn step(&mut self) -> bool {
+        if let Some(part) = self.parts.pop_front() {
+            part(&mut self.out);
+            return false;
+        }
+        match &mut self.placing {
+            None => {
+                let dry = std::mem::take(&mut self.out);
+                self.placing = Some(inst::Placing::new(NEAR, RATE, dry, 0.0, self.wet));
+                false
+            }
+            Some(placing) => placing.step(),
+        }
+    }
+
+    pub fn finish(mut self) -> Vec<Frame> {
+        while !self.step() {}
+        let mut out = self
+            .placing
+            .take()
+            .map(inst::Placing::finish)
+            .unwrap_or_default();
+        inst::normalize(&mut out, self.peak);
+        out
+    }
+}
+
 //? Its one note, when it lands: every octave of it at once, and the ground giving way.
 pub fn great_bell() -> Vec<Frame> {
-    let mut out = silence(9.0);
-    lay(&mut out, 0.0, &inst::drum(RATE, 32.7, 2.4, 0.9), 0.9);
-    lay(&mut out, 0.0, &grit(0.8, 1800.0, 120.0, 0.25, 0x3e11), 0.6);
+    great_bell_layers().finish()
+}
+
+pub fn great_bell_layers() -> Layers {
+    let mut out = Layers::new(9.0, 0.6, 0.85);
+    out.lay(0.0, || inst::drum(RATE, 32.7, 2.4, 0.9), 0.9);
+    out.lay(0.0, || grit(0.8, 1800.0, 120.0, 0.25, 0x3e11), 0.6);
     for (hz, gain) in [(65.41, 0.9), (130.81, 0.55), (196.0, 0.22), (261.63, 0.2)] {
-        let one = inst::bell(RATE, hz, 8.6, inst::Tierce::Minor, 0.7);
-        lay(&mut out, 0.0, &one, gain);
+        out.lay(
+            0.0,
+            move || inst::bell(RATE, hz, 8.6, inst::Tierce::Minor, 0.7),
+            gain,
+        );
         //* A hair off itself, so that it beats as it dies.
-        let two = inst::bell(RATE, hz * 1.0035, 8.6, inst::Tierce::Minor, 0.4);
-        lay(&mut out, 0.0, &two, gain * 0.5);
+        let two = move || inst::bell(RATE, hz * 1.0035, 8.6, inst::Tierce::Minor, 0.4);
+        out.lay(0.0, two, gain * 0.5);
     }
-    placed(&out, 0.6, 0.85)
+    out
 }
 
 //? The long note let go: the floor drops out from under it, then bronze, then the room.
 pub fn boom() -> Vec<Frame> {
-    let mut out = silence(3.6);
-    let mut phase = 0.0f32;
-    for (i, s) in out.iter_mut().enumerate() {
-        let t = i as f32 / RATE as f32;
-        //* A low tone falling as it goes.
-        let hz = 30.0 + 96.0 * (-t * 9.0).exp();
-        phase += std::f32::consts::TAU * hz / RATE as f32;
-        *s += (phase.sin() * 1.6).tanh() * (-t * 2.1).exp() * 0.9;
-    }
-    lay(&mut out, 0.0, &inst::drum(RATE, 41.2, 1.8, 1.0), 0.9);
-    lay(&mut out, 0.0, &grit(1.1, 5200.0, 90.0, 0.30, 0x7b21), 0.75);
-    lay(&mut out, 0.02, &inst::anvil(RATE, 98.0, 0.9), 0.45);
+    boom_layers().finish()
+}
+
+pub fn boom_layers() -> Layers {
+    let mut out = Layers::new(3.6, 0.55, 0.92);
+    out.then(|out| {
+        let mut phase = 0.0f32;
+        for (i, s) in out.iter_mut().enumerate() {
+            let t = i as f32 / RATE as f32;
+            //* A low tone falling as it goes.
+            let hz = 30.0 + 96.0 * (-t * 9.0).exp();
+            phase += std::f32::consts::TAU * hz / RATE as f32;
+            *s += (phase.sin() * 1.6).tanh() * (-t * 2.1).exp() * 0.9;
+        }
+    });
+    out.lay(0.0, || inst::drum(RATE, 41.2, 1.8, 1.0), 0.9);
+    out.lay(0.0, || grit(1.1, 5200.0, 90.0, 0.30, 0x7b21), 0.75);
+    out.lay(0.02, || inst::anvil(RATE, 98.0, 0.9), 0.45);
     for (hz, gain) in [(98.0, 0.5), (196.0, 0.34), (293.7, 0.20), (392.0, 0.16)] {
-        let one = inst::bell(RATE, hz, 3.3, inst::Tierce::Minor, 0.8);
-        lay(&mut out, 0.01, &one, gain);
+        out.lay(
+            0.01,
+            move || inst::bell(RATE, hz, 3.3, inst::Tierce::Minor, 0.8),
+            gain,
+        );
     }
-    placed(&out, 0.55, 0.92)
+    out
 }
 
 //? And the crack going through it.

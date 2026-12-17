@@ -94,11 +94,8 @@ pub(crate) enum Item {
     //? The same from the pause plates.
     ToDesktop,
     Workshop,
-    Editor,
     Benchmark,
-    EngineOptions,
     Synth,
-    DebugPanels,
     Master,
     Music,
     Effects,
@@ -124,11 +121,8 @@ pub enum Choice {
     ToTitle,
     Quit,
     Workshop,
-    OpenEditor,
     Benchmark,
-    EngineOptions,
     Synth,
-    ToggleDebug,
     Back,
     //? A setting changed; apply and save them.
     Changed,
@@ -229,8 +223,6 @@ pub struct Menus {
     pub index: usize,
     pub settings: Settings,
     dev: bool,
-    //? Shown on the Workshop's toggle; the game owns the real flag.
-    pub debug_panels: bool,
     //? How many floors are finished (saved); unlocks the floors list.
     pub finished: u8,
     //? The pages of the Listener's book that are open (saved).
@@ -260,7 +252,6 @@ impl Menus {
             index: 0,
             settings: Settings::default(),
             dev,
-            debug_panels: dev,
             finished: 0,
             book: crate::book::Open::default(),
             can_continue: false,
@@ -316,11 +307,10 @@ impl Menus {
             Screen::Pause => vec![Item::Resume, Item::Settings, Item::ToTitle],
             Screen::End => return vec![Item::ToTitle],
             Screen::Workshop => {
-                let mut v = vec![Item::Editor, Item::Benchmark, Item::EngineOptions];
+                let mut v = vec![Item::Benchmark];
                 if !native {
                     v.push(Item::Synth);
                 }
-                v.push(Item::DebugPanels);
                 return v;
             }
             Screen::Pages { .. } => {
@@ -358,11 +348,8 @@ impl Menus {
             Item::Quit => ("QUIT", None),
             Item::ToDesktop => ("RETURN TO DESKTOP", None),
             Item::Workshop => ("WORKSHOP", None),
-            Item::Editor => ("LEVEL EDITOR", None),
             Item::Benchmark => ("BENCHMARK", None),
-            Item::EngineOptions => ("ENGINE OPTIONS", None),
             Item::Synth => ("SYNTHESIZER", None),
-            Item::DebugPanels => ("DEBUG PANELS", on(self.debug_panels)),
             Item::Master => ("VOLUME", Some(self.settings.master.to_string())),
             Item::Music => ("MUSIC", Some(self.settings.music.to_string())),
             Item::Effects => ("EFFECTS", Some(self.settings.effects.to_string())),
@@ -696,11 +683,8 @@ impl Menus {
                 self.index = 0;
                 Choice::Workshop
             }
-            Item::Editor => Choice::OpenEditor,
             Item::Benchmark => Choice::Benchmark,
-            Item::EngineOptions => Choice::EngineOptions,
             Item::Synth => Choice::Synth,
-            Item::DebugPanels => Choice::ToggleDebug,
             //? The settings are on the full screen (pages.rs).
             Item::Fullscreen
             | Item::Shake
@@ -1706,10 +1690,7 @@ mod tests {
                 .contains(&Item::Workshop)
         );
         assert_eq!(menus.items(Screen::Pause)[0], Item::Resume);
-        assert_eq!(
-            *menus.items(Screen::Workshop).last().unwrap(),
-            Item::DebugPanels
-        );
+        assert_eq!(menus.items(Screen::Workshop)[0], Item::Benchmark);
         assert_eq!(menus.items(Screen::End), vec![Item::ToTitle]);
     }
 

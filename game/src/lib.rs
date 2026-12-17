@@ -8,7 +8,6 @@ pub mod audio;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod autoplay;
 pub mod beat;
-mod benchmark;
 pub mod book;
 #[cfg(feature = "bot")]
 mod bot;
@@ -46,7 +45,6 @@ pub mod tuning;
 pub mod wader;
 pub mod whirl;
 use audio::{AudioAssets, AudioEvent};
-use benchmark::BenchmarkState;
 use combat::moves::MoveDatabase;
 use config::PhysicsConfig;
 use enemy::Enemy;
@@ -266,7 +264,6 @@ pub enum GameState {
     //? Unreachable since step 6: the title and the Workshop replaced it. Kept on purpose, not
     //? deleted (Vivek's call); see docs/steps/06-ui.md.
     StartMenu { animation_progress: f32 },
-    Benchmark,
     InGame,
     Paused,
 }
@@ -407,7 +404,6 @@ pub struct JourneyGame {
     autoplay: Option<autoplay::Autoplay>,
     pending_target_fps: u32,
     death_respawn_timer: u32, //* 0 = Godmode, >0 = counting down to respawn
-    benchmark: BenchmarkState,
     vfx_bursts: Vec<VfxBurst>,
     using_gamepad: bool,
     menu_index: usize,
@@ -523,7 +519,7 @@ impl JourneyGame {
             }
             Choice::Quit => ctx.request_exit = true,
             Choice::Workshop => self.state = GameState::Workshop,
-            Choice::Benchmark => self.state = GameState::Benchmark,
+            Choice::Benchmark => {}
             Choice::Synth => {
                 #[cfg(target_arch = "wasm32")]
                 start_sequence::open_resonance_panel();
@@ -2242,7 +2238,7 @@ impl JourneyGame {
 
     fn update_music_state(&mut self, ctx: &mut Context<JourneyAction>) {
         let desired = match self.state {
-            GameState::StartMenu { .. } | GameState::Benchmark => AudioMusicState::StartScreen,
+            GameState::StartMenu { .. } => AudioMusicState::StartScreen,
             GameState::InGame
             | GameState::Paused
             | GameState::Splash
@@ -2796,7 +2792,6 @@ impl GameApp for JourneyGame {
             autoplay: autoplay::Autoplay::from_env(),
             pending_target_fps: ctx.target_fps,
             death_respawn_timer: 0,
-            benchmark: BenchmarkState::new(),
             vfx_bursts: Vec::new(),
             using_gamepad: false,
             menu_index: 0,
@@ -2896,10 +2891,6 @@ impl GameApp for JourneyGame {
         } else if matches!(self.state, GameState::Title { .. }) {
             self.overture.tick(&mut Vec::new());
         }
-        if self.state == GameState::Benchmark {
-            self.benchmark.fixed_update(ctx, fixed_time);
-            return;
-        }
 
         //? State Machine Handling
         match self.state {
@@ -2909,8 +2900,7 @@ impl GameApp for JourneyGame {
             | GameState::Title { .. }
             | GameState::Pages { .. }
             | GameState::Workshop
-            | GameState::End
-            | GameState::Benchmark => return,
+            | GameState::End => return,
             GameState::InGame => {}
         }
 
@@ -4481,11 +4471,6 @@ impl GameApp for JourneyGame {
                     self.state = GameState::InGame;
                     return;
                 }
-                GameState::Benchmark => {
-                    ctx.target_fps = self.pending_target_fps;
-                    self.state = GameState::Workshop;
-                    return;
-                }
                 _ => {}
             }
         }
@@ -4509,10 +4494,6 @@ impl GameApp for JourneyGame {
             | GameState::Pages { .. }
             | GameState::Workshop
             | GameState::End => return,
-            GameState::Benchmark => {
-                self.benchmark.update(ctx);
-                return;
-            }
             GameState::InGame => {}
         }
 
@@ -4651,11 +4632,6 @@ impl GameApp for JourneyGame {
 
     //? Render the level and player
     fn render(&mut self, ctx: &mut Context<JourneyAction>) {
-        if self.state == GameState::Benchmark {
-            self.benchmark.render(ctx);
-            return;
-        }
-
         if matches!(self.state, GameState::StartMenu { .. }) {
             return;
         }
@@ -5245,14 +5221,6 @@ impl GameApp for JourneyGame {
             | GameState::Pages { .. }
             | GameState::Workshop
             | GameState::End => {}
-            GameState::Benchmark => {
-                let mut benchmark_params = params.clone();
-                benchmark_params.sky.enabled = false;
-                benchmark_params.background_color = [5.0 / 255.0, 5.0 / 255.0, 6.0 / 255.0];
-                benchmark_params.fog_enabled = false;
-                engine_ctx.override_scene_params(benchmark_params);
-                self.benchmark.ui(ctx, engine_ctx);
-            }
             GameState::InGame if !self.debug_panels => {}
             GameState::InGame => {
                 crate::scene::show_ui(crate::scene::DebugUiParams {

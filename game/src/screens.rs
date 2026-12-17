@@ -1041,7 +1041,7 @@ impl Menus {
             //? JOURNEY_BELL_SAYS=a/b casts lines round the bell where the menu goes, for
             //? pictures (tools/teaser/og.sh): the first between the rings under the name,
             //? the second round the sound bow.
-            if let Ok(says) = std::env::var("JOURNEY_BELL_SAYS") {
+            if let Some(says) = bell_says() {
                 for (line, band_y) in says.split('/').zip(BELL_SAYS_Y) {
                     for (ch, at, phi) in Self::bell_glyphs(line, 0.0, BELL_MENU_SCALE, band_y) {
                         letter(ctx, ch, at, phi, BELL_MENU_SCALE, 1.0);
@@ -1083,6 +1083,13 @@ impl Menus {
             alpha * 0.8,
         );
     }
+}
+
+//? JOURNEY_BELL_SAYS, read once.
+fn bell_says() -> Option<&'static str> {
+    static SAYS: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    SAYS.get_or_init(|| std::env::var("JOURNEY_BELL_SAYS").ok())
+        .as_deref()
 }
 
 //? A boss's bar along the bottom of the screen: its name, then one plate for each blow it

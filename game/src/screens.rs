@@ -16,7 +16,7 @@ use crate::art::title::{
 };
 use crate::audio::AudioEvent;
 use crate::input::JourneyAction;
-use engine::{Context, Key, MouseBinding, RenderLayer, Vec2};
+use engine::{Context, GamepadButton, Key, MouseBinding, RenderLayer, Vec2};
 use std::cell::Cell;
 
 const TITLE: &str = "STRIKE A NOTE";
@@ -60,6 +60,8 @@ const WELL_MENU_STEP: f32 = 15.0;
 //? The bell title: the angle between words cast round the sound bow.
 const BELL_STEP: f32 = 0.62;
 const BELL_MENU_SCALE: f32 = 2.0;
+//? Where JOURNEY_BELL_SAYS casts its lines: between the rings under the name, then the bow.
+const BELL_SAYS_Y: [f32; 2] = [187.0, BELL_MENU_Y];
 //? How far the stick is pushed to count, and how it repeats while held (seconds).
 const STICK_PUSH: f32 = 0.5;
 const STICK_FIRST_REPEAT: f32 = 0.4;
@@ -104,8 +106,7 @@ pub(crate) enum Item {
     Shake,
     BeatCue,
     Counter,
-    //? Web only: a gamepad's X and Y buttons, when the browser's guess is wrong.
-    #[cfg(target_arch = "wasm32")]
+    //? A gamepad's X and Y buttons, when the engine's guess is wrong.
     GamepadXy,
 }
 
@@ -133,8 +134,7 @@ pub enum Choice {
     Changed,
 }
 
-//? Web only: swap a gamepad's X and Y buttons, or let the engine guess from the browser.
-#[cfg(target_arch = "wasm32")]
+//? Swap a gamepad's X and Y buttons, or let the engine guess from the pad and what runs it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GamepadSwap {
     #[default]
@@ -143,7 +143,6 @@ pub enum GamepadSwap {
     Off,
 }
 
-#[cfg(target_arch = "wasm32")]
 impl GamepadSwap {
     pub fn forced(self) -> Option<bool> {
         match self {
@@ -198,7 +197,6 @@ pub struct Settings {
     pub beat_cue: bool,
     //* Parries and deaths, bottom right in play.
     pub counter: bool,
-    #[cfg(target_arch = "wasm32")]
     pub gamepad_xy: GamepadSwap,
 }
 
@@ -212,7 +210,6 @@ impl Default for Settings {
             shake: true,
             beat_cue: false,
             counter: true,
-            #[cfg(target_arch = "wasm32")]
             gamepad_xy: GamepadSwap::Auto,
         }
     }
@@ -332,7 +329,6 @@ impl Menus {
                     v.push(Item::Fullscreen);
                 }
                 v.extend([Item::Shake, Item::BeatCue, Item::Counter]);
-                #[cfg(target_arch = "wasm32")]
                 v.push(Item::GamepadXy);
                 return v;
             }
@@ -374,7 +370,6 @@ impl Menus {
             Item::Shake => ("SCREEN SHAKE", on(self.settings.shake)),
             Item::BeatCue => ("BEAT CUE", on(self.settings.beat_cue)),
             Item::Counter => ("COUNTER", on(self.settings.counter)),
-            #[cfg(target_arch = "wasm32")]
             Item::GamepadXy => (
                 "GAMEPAD X/Y",
                 Some(self.settings.gamepad_xy.label().to_string()),
@@ -668,7 +663,7 @@ impl Menus {
         let back = input.is_key_just_pressed(Key::Escape)
             || pressed(JourneyAction::Back)
             || pressed(JourneyAction::Block)
-            || input.is_gamepad_start_just_pressed() && screen == Screen::Pause;
+            || input.is_button_just_pressed(GamepadButton::Start) && screen == Screen::Pause;
         if back && !matches!(screen, Screen::Title | Screen::End) {
             audio.push(AudioEvent::MenuNote(0));
             return Some(Choice::Back);
@@ -714,7 +709,6 @@ impl Menus {
             | Item::Master
             | Item::Music
             | Item::Effects => return None,
-            #[cfg(target_arch = "wasm32")]
             Item::GamepadXy => return None,
         })
     }
@@ -731,7 +725,6 @@ impl Menus {
             Item::Shake => s.shake = !s.shake,
             Item::BeatCue => s.beat_cue = !s.beat_cue,
             Item::Counter => s.counter = !s.counter,
-            #[cfg(target_arch = "wasm32")]
             Item::GamepadXy => s.gamepad_xy = s.gamepad_xy.step(delta),
             _ => return false,
         }
@@ -1045,6 +1038,16 @@ impl Menus {
             |dx| (bell_lit(dx / r, front) * 1.2).max(0.46),
         );
         if crate::bare() {
+            //? JOURNEY_BELL_SAYS=a/b casts lines round the bell where the menu goes, for
+            //? pictures (tools/teaser/og.sh): the first between the rings under the name,
+            //? the second round the sound bow.
+            if let Some(says) = bell_says() {
+                for (line, band_y) in says.split('/').zip(BELL_SAYS_Y) {
+                    for (ch, at, phi) in Self::bell_glyphs(line, 0.0, BELL_MENU_SCALE, band_y) {
+                        letter(ctx, ch, at, phi, BELL_MENU_SCALE, 1.0);
+                    }
+                }
+            }
             return;
         }
         let items = self.items(Screen::Title);
@@ -1080,6 +1083,13 @@ impl Menus {
             alpha * 0.8,
         );
     }
+}
+
+//? JOURNEY_BELL_SAYS, read once.
+fn bell_says() -> Option<&'static str> {
+    static SAYS: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    SAYS.get_or_init(|| std::env::var("JOURNEY_BELL_SAYS").ok())
+        .as_deref()
 }
 
 //? A boss's bar along the bottom of the screen: its name, then one plate for each blow it

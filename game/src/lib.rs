@@ -885,7 +885,6 @@ impl JourneyGame {
         ctx.audio.set_music_volume(s.music as f64 / 10.0);
         ctx.audio.set_sfx_volume(s.effects as f64 / 10.0);
         ctx.set_fullscreen_enabled(s.fullscreen);
-        #[cfg(target_arch = "wasm32")]
         ctx.input.set_gamepad_xy_swap(s.gamepad_xy.forced());
     }
 
@@ -4453,7 +4452,9 @@ impl GameApp for JourneyGame {
             }
         }
         let pause_pressed = ctx.input.is_key_just_pressed(engine::Key::Escape)
-            || ctx.input.is_gamepad_start_just_pressed();
+            || ctx
+                .input
+                .is_button_just_pressed(engine::GamepadButton::Start);
 
         if pause_pressed {
             match self.state {

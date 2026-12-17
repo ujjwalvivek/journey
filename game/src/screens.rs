@@ -104,8 +104,7 @@ pub(crate) enum Item {
     Shake,
     BeatCue,
     Counter,
-    //? Web only: a gamepad's X and Y buttons, when the browser's guess is wrong.
-    #[cfg(target_arch = "wasm32")]
+    //? A gamepad's X and Y buttons, when the engine's guess is wrong.
     GamepadXy,
 }
 
@@ -133,8 +132,7 @@ pub enum Choice {
     Changed,
 }
 
-//? Web only: swap a gamepad's X and Y buttons, or let the engine guess from the browser.
-#[cfg(target_arch = "wasm32")]
+//? Swap a gamepad's X and Y buttons, or let the engine guess from the pad and what runs it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GamepadSwap {
     #[default]
@@ -143,7 +141,6 @@ pub enum GamepadSwap {
     Off,
 }
 
-#[cfg(target_arch = "wasm32")]
 impl GamepadSwap {
     pub fn forced(self) -> Option<bool> {
         match self {
@@ -198,7 +195,6 @@ pub struct Settings {
     pub beat_cue: bool,
     //* Parries and deaths, bottom right in play.
     pub counter: bool,
-    #[cfg(target_arch = "wasm32")]
     pub gamepad_xy: GamepadSwap,
 }
 
@@ -212,7 +208,6 @@ impl Default for Settings {
             shake: true,
             beat_cue: false,
             counter: true,
-            #[cfg(target_arch = "wasm32")]
             gamepad_xy: GamepadSwap::Auto,
         }
     }
@@ -332,7 +327,6 @@ impl Menus {
                     v.push(Item::Fullscreen);
                 }
                 v.extend([Item::Shake, Item::BeatCue, Item::Counter]);
-                #[cfg(target_arch = "wasm32")]
                 v.push(Item::GamepadXy);
                 return v;
             }
@@ -374,7 +368,6 @@ impl Menus {
             Item::Shake => ("SCREEN SHAKE", on(self.settings.shake)),
             Item::BeatCue => ("BEAT CUE", on(self.settings.beat_cue)),
             Item::Counter => ("COUNTER", on(self.settings.counter)),
-            #[cfg(target_arch = "wasm32")]
             Item::GamepadXy => (
                 "GAMEPAD X/Y",
                 Some(self.settings.gamepad_xy.label().to_string()),
@@ -714,7 +707,6 @@ impl Menus {
             | Item::Master
             | Item::Music
             | Item::Effects => return None,
-            #[cfg(target_arch = "wasm32")]
             Item::GamepadXy => return None,
         })
     }
@@ -731,7 +723,6 @@ impl Menus {
             Item::Shake => s.shake = !s.shake,
             Item::BeatCue => s.beat_cue = !s.beat_cue,
             Item::Counter => s.counter = !s.counter,
-            #[cfg(target_arch = "wasm32")]
             Item::GamepadXy => s.gamepad_xy = s.gamepad_xy.step(delta),
             _ => return false,
         }

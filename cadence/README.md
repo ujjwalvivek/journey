@@ -1,14 +1,12 @@
 # Cadence
 
+[![journey-sequencer](https://echopoint.ujjwalvivek.com/svg/badges/cargo?crate=journey-sequencer&leftText=journey-sequencer&logo=rust&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://crates.io/crates/journey-sequencer) [![docs](https://echopoint.ujjwalvivek.com/svg/badges/docs?logo=docs&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://docs.journey.ujjwalvivek.com/AUDIO.html) [![license](https://echopoint.ujjwalvivek.com/svg/badges/custom?leftText=license&rightText=MIT&logo=github&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://github.com/ujjwalvivek/journey/blob/main/LICENSE)
+
 A mathematically driven, zero-allocation procedural sequencing primitive in Rust.
 
 Cadence does not synthesize audio or parse MIDI files. It is a `no_std` state machine that counts audio samples and executes deterministic algorithms (Euclidean rhythms, Markov chains, LFSRs) to trigger events in real-time.
 
-It is designed to sit directly on top of audio synthesis primitives like [Resonance](../resonance).
-
-[![Crates.io](https://img.shields.io/crates/v/journey-sequencer.svg?style=for-the-badge&logo=rust&logoColor=white&label=crate)](https://crates.io/crates/journey-sequencer)
-[![Docs](https://img.shields.io/badge/docs-journey.ujjwalvivek.com-blue?style=for-the-badge&logo=rust&logoColor=white&label=docs)](https://docs.journey.ujjwalvivek.com)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=for-the-badge&logo=github&logoColor=white&label=license)](LICENSE)
+It is designed to sit directly on top of audio synthesis primitives like [Resonance](https://crates.io/crates/journey-sound).
 
 ## Architecture
 

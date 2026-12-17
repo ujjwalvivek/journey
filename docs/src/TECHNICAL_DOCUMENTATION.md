@@ -370,8 +370,10 @@ Both movement and combat inputs support buffering. Movement uses `was_action_pre
 
 ### Platform Support
 
-- **Native**: Keyboard + mouse + gamepad (via `gilrs`)
-- **WASM**: Keyboard + mouse + gamepad (Web Gamepad API, standard mapping). On Linux Firefox, Xbox pads on drivers other than `xpad`/`microsoft` report X/Y swapped; the engine corrects this heuristically, and the web settings page has a GAMEPAD X/Y override (AUTO/SWAPPED/NORMAL) saved with the rest of the settings.
+- **Native**: Keyboard + mouse + gamepad (via `gilrs`). On Linux, Xbox pads whose mapping comes from the driver report X/Y swapped; the engine guesses this per pad.
+- **WASM**: Keyboard + mouse + gamepad (Web Gamepad API, standard mapping only; a pad without it is logged once and ignored). On Linux Firefox, Xbox pads on drivers other than `xpad`/`microsoft` report X/Y swapped; the engine guesses this per pad.
+
+Each backend reads every pad into one `GamepadReading` in portable button names, with its guess at the X/Y swap. `InputState` applies the swap once (the `set_gamepad_xy_swap` override wins over the guess) and merges the pads. The game's settings page has a GAMEPAD X/Y override (AUTO/SWAPPED/NORMAL) on every platform, saved with the rest of the settings. Last frame's reading is kept, so `is_button_just_pressed` works for any button.
 
 ---
 

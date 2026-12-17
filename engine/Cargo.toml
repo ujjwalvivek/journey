@@ -14,7 +14,11 @@ categories = ["game-engines", "game-development", "rendering", "wasm"]
 [features]
 default = ["egui", "audio", "image"]
 egui = ["dep:egui", "dep:egui-wgpu", "dep:egui-winit"]
-audio = ["dep:kira"]
+audio = ["dep:kira", "kira/cpal", "kira/ogg", "kira/vorbis"]
+# load_sound_data decodes Ogg Vorbis. These add kira's other decoders for games that ship them.
+mp3 = ["audio", "kira/mp3"]
+flac = ["audio", "kira/flac"]
+wav = ["audio", "kira/wav", "kira/pcm"]
 image = ["dep:image"]
 
 [lib]
@@ -32,7 +36,7 @@ bytemuck = { version = "1", features = ["derive"] }
 web-time = "1"
 glam = "0.29"
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
-kira = { version = "0.12", optional = true }
+kira = { version = "0.12", default-features = false, optional = true }
 
 # Native-only
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

@@ -836,81 +836,174 @@ const ECHO: Hall = Hall {
     predelay: 0.018,
 };
 
-fn tuned_bell((note, major): (u8, bool), seconds: f32, soft: f32) -> Vec<f32> {
+fn tuned_bell((note, major): (u8, bool), seconds: f32, soft: f32) -> inst::Mono {
     let tierce = if major { Tierce::Major } else { Tierce::Minor };
-    inst::bell(RATE, hz(note), seconds, tierce, soft)
+    inst::Mono::bell(RATE, hz(note), seconds, tierce, soft)
 }
 
-fn placed(dry: &[f32], pan: f32, wet: f32, peak: f32) -> Vec<Frame> {
-    let mut out = ECHO.place(RATE, dry, pan, wet);
-    inst::normalize(&mut out, peak);
-    out
+//? A sound being made a slice at a time, so the web build, which has one thread, can
+//? spread it over frames. Made whole it is the same, sample for sample.
+pub struct Making(Stage);
+
+enum Stage {
+    //* The dry instrument, then the hall around it, then brought to its peak.
+    Dry {
+        dry: inst::Mono,
+        pan: f32,
+        wet: f32,
+        peak: f32,
+    },
+    Hall {
+        placing: Box<inst::Placing<Vec<f32>>>,
+        peak: f32,
+    },
+    Drone(inst::Drone),
+    Made(Vec<Frame>),
+}
+
+impl Making {
+    fn placed(dry: inst::Mono, pan: f32, wet: f32, peak: f32) -> Self {
+        Self(Stage::Dry {
+            dry,
+            pan,
+            wet,
+            peak,
+        })
+    }
+
+    //? One of the score's notes.
+    pub fn voice(voice: Voice) -> Self {
+        let placed = Self::placed;
+        match voice {
+            Voice::Far(note, major) => placed(tuned_bell((note, major), 2.4, 0.75), 0.0, 0.9, 0.5),
+            Voice::Bar(note) => placed(inst::Mono::bar(RATE, hz(note), 1.1), 0.0, 0.22, 0.5),
+            Voice::Bow(note) => {
+                let dry = inst::Mono::bowed(RATE, hz(note), 2.9, 0.12, 0.0);
+                placed(dry, 0.0, 0.2, 0.42)
+            }
+            Voice::Tune(note, long) => {
+                let seconds = if long { 3.4 } else { 1.7 };
+                let dry = inst::Mono::bowed(RATE, hz(note), seconds, 0.35, 0.8);
+                placed(dry, 0.0, 0.7, 0.4)
+            }
+            Voice::LowDrum => placed(inst::Mono::drum(RATE, 62.0, 1.1, 0.5), 0.0, 0.3, 0.75),
+            Voice::HighDrum => placed(inst::Mono::drum(RATE, 147.0, 0.6, 0.8), 0.0, 0.35, 0.5),
+            Voice::Anvil(i) => {
+                let f = if i == 0 { 1318.5 } else { 1760.0 };
+                placed(inst::Mono::anvil(RATE, f, 0.5), 0.0, 0.6, 0.4)
+            }
+            Voice::Toll(note) => {
+                let dry = inst::Mono::bell(RATE, hz(note), 4.0, Tierce::Minor, 0.45);
+                placed(dry, 0.0, 0.5, 0.6)
+            }
+            Voice::Knell(note) => {
+                let dry = inst::Mono::bell(RATE, hz(note), 8.0, Tierce::Minor, 0.7);
+                placed(dry, 0.0, 0.6, 0.6)
+            }
+            Voice::Rod(note) => {
+                let part = |ratio: f32, amp, decay| inst::Partial {
+                    freq: hz(note) * ratio,
+                    amp,
+                    decay,
+                };
+                let dry = inst::Mono::struck(
+                    RATE,
+                    4.0,
+                    &[
+                        part(1.0, 0.8, 1.1),
+                        part(1.003, 0.25, 1.5),
+                        part(2.0, 0.30, 0.8),
+                        part(3.0, 0.12, 0.45),
+                        part(4.02, 0.07, 0.25),
+                        part(6.1, 0.03, 0.08),
+                    ],
+                );
+                placed(dry, 0.0, 0.5, 0.5)
+            }
+            Voice::Held(note, seconds) => {
+                let dry =
+                    inst::Mono::bowed(RATE, hz(note), f32::from(seconds) * 1.35 + 0.8, 0.45, 0.5);
+                placed(dry, 0.0, 0.6, 0.42)
+            }
+        }
+    }
+
+    //? A bell a parry rings on a floor: struck hard, close by.
+    pub fn parry_bell(bell: (u8, bool)) -> Self {
+        Self::placed(tuned_bell(bell, 2.6, 0.1), 0.0, 0.35, 0.55)
+    }
+
+    //? A floor's drone.
+    pub fn drone(piece: &Piece) -> Self {
+        let notes = piece.drone.map(|(n, w)| (hz(n), w));
+        Self(Stage::Drone(inst::Drone::new(RATE, &notes, 16)))
+    }
+
+    //? Make the next slice. True once the sound is made.
+    pub fn step(&mut self) -> bool {
+        let next = match &mut self.0 {
+            Stage::Dry {
+                dry,
+                pan,
+                wet,
+                peak,
+            } => {
+                if !dry.step() {
+                    return false;
+                }
+                let (pan, wet, peak) = (*pan, *wet, *peak);
+                let dry = std::mem::replace(dry, inst::Mono::struck(RATE, 0.0, &[])).finish();
+                Stage::Hall {
+                    placing: Box::new(inst::Placing::new(ECHO, RATE, dry, pan, wet)),
+                    peak,
+                }
+            }
+            Stage::Hall { placing, peak } => {
+                if !placing.step() {
+                    return false;
+                }
+                let peak = *peak;
+                let empty = inst::Placing::new(ECHO, RATE, Vec::new(), 0.0, 0.0);
+                let mut out = (*std::mem::replace(placing, Box::new(empty))).finish();
+                inst::normalize(&mut out, peak);
+                Stage::Made(out)
+            }
+            Stage::Drone(drone) => {
+                if !drone.step() {
+                    return false;
+                }
+                let made = std::mem::replace(drone, inst::Drone::new(RATE, &[], 0));
+                let mut out = made.finish();
+                inst::normalize(&mut out, 0.3);
+                Stage::Made(out)
+            }
+            Stage::Made(_) => return true,
+        };
+        let made = matches!(next, Stage::Made(_));
+        self.0 = next;
+        made
+    }
+
+    pub fn finish(mut self) -> Vec<Frame> {
+        while !self.step() {}
+        match self.0 {
+            Stage::Made(out) => out,
+            _ => unreachable!("a finished sound is made"),
+        }
+    }
 }
 
 //? The bells parries ring on a floor: struck hard, close by.
 pub fn parry_bells(piece: &Piece) -> Vec<Vec<Frame>> {
-    let ring = |&b: &(u8, bool)| placed(&tuned_bell(b, 2.6, 0.1), 0.0, 0.35, 0.55);
-    together(&piece.bells, ring)
+    together(&piece.bells, |&b| Making::parry_bell(b).finish())
 }
 
 pub fn drone(piece: &Piece) -> Vec<Frame> {
-    let mut out = inst::drone(RATE, &piece.drone.map(|(n, w)| (hz(n), w)), 16);
-    inst::normalize(&mut out, 0.3);
-    out
+    Making::drone(piece).finish()
 }
 
 fn render(voice: Voice) -> Vec<Frame> {
-    match voice {
-        Voice::Far(note, major) => placed(&tuned_bell((note, major), 2.4, 0.75), 0.0, 0.9, 0.5),
-        Voice::Bar(note) => placed(&inst::bar(RATE, hz(note), 1.1), 0.0, 0.22, 0.5),
-        Voice::Bow(note) => {
-            let dry = inst::bowed(RATE, hz(note), 2.9, 0.12, 0.0);
-            placed(&dry, 0.0, 0.2, 0.42)
-        }
-        Voice::Tune(note, long) => {
-            let seconds = if long { 3.4 } else { 1.7 };
-            let dry = inst::bowed(RATE, hz(note), seconds, 0.35, 0.8);
-            placed(&dry, 0.0, 0.7, 0.4)
-        }
-        Voice::LowDrum => placed(&inst::drum(RATE, 62.0, 1.1, 0.5), 0.0, 0.3, 0.75),
-        Voice::HighDrum => placed(&inst::drum(RATE, 147.0, 0.6, 0.8), 0.0, 0.35, 0.5),
-        Voice::Anvil(i) => {
-            let f = if i == 0 { 1318.5 } else { 1760.0 };
-            placed(&inst::anvil(RATE, f, 0.5), 0.0, 0.6, 0.4)
-        }
-        Voice::Toll(note) => {
-            let dry = inst::bell(RATE, hz(note), 4.0, Tierce::Minor, 0.45);
-            placed(&dry, 0.0, 0.5, 0.6)
-        }
-        Voice::Knell(note) => {
-            let dry = inst::bell(RATE, hz(note), 8.0, Tierce::Minor, 0.7);
-            placed(&dry, 0.0, 0.6, 0.6)
-        }
-        Voice::Rod(note) => {
-            let part = |ratio: f32, amp, decay| inst::Partial {
-                freq: hz(note) * ratio,
-                amp,
-                decay,
-            };
-            let dry = inst::struck(
-                RATE,
-                4.0,
-                &[
-                    part(1.0, 0.8, 1.1),
-                    part(1.003, 0.25, 1.5),
-                    part(2.0, 0.30, 0.8),
-                    part(3.0, 0.12, 0.45),
-                    part(4.02, 0.07, 0.25),
-                    part(6.1, 0.03, 0.08),
-                ],
-            );
-            placed(&dry, 0.0, 0.5, 0.5)
-        }
-        Voice::Held(note, seconds) => {
-            let dry = inst::bowed(RATE, hz(note), f32::from(seconds) * 1.35 + 0.8, 0.45, 0.5);
-            placed(&dry, 0.0, 0.6, 0.42)
-        }
-    }
+    Making::voice(voice).finish()
 }
 
 //? Work out many sounds at once, as many as there are cores, in the order given.
@@ -944,8 +1037,19 @@ pub fn together<T, R>(of: &[T], make: impl Fn(&T) -> R) -> Vec<R> {
     of.iter().map(make).collect()
 }
 
-//? Every sound the pieces can ask for, each once.
-pub fn instruments() -> Vec<(Voice, Vec<Frame>)> {
+//? The sounds a piece can ask for, many of them shared with other pieces.
+pub fn voices_of(p: &Piece) -> Vec<Voice> {
+    let mut voices: Vec<Voice> = (0..8).map(|i| p.bell(i)).collect();
+    voices.extend(p.bars.map(Voice::Bar));
+    voices.extend(p.chords.map(|(bass, _)| Voice::Bow(bass)));
+    let tune = p.tune.into_iter().flatten();
+    voices.extend(tune.map(|&(_, n, long)| Voice::Tune(p.bars[usize::from(n)], long)));
+    voices.push(Voice::Toll(p.toll));
+    voices
+}
+
+//? Every sound the pieces and the overture can ask for, each once.
+pub fn voices() -> Vec<Voice> {
     let mut voices = vec![
         Voice::LowDrum,
         Voice::HighDrum,
@@ -953,17 +1057,17 @@ pub fn instruments() -> Vec<(Voice, Vec<Frame>)> {
         Voice::Anvil(1),
     ];
     for p in PIECES {
-        voices.extend((0..8).map(|i| p.bell(i)));
-        voices.extend(p.bars.map(Voice::Bar));
-        voices.extend(p.chords.map(|(bass, _)| Voice::Bow(bass)));
-        let tune = p.tune.into_iter().flatten();
-        voices.extend(tune.map(|&(_, n, long)| Voice::Tune(p.bars[usize::from(n)], long)));
-        voices.push(Voice::Toll(p.toll));
+        voices.extend(voices_of(p));
     }
     voices.extend(crate::overture::voices());
     let mut seen = std::collections::HashSet::new();
     voices.retain(|v| seen.insert(*v));
-    together(&voices, |v| (*v, render(*v)))
+    voices
+}
+
+//? Every sound the pieces can ask for, made.
+pub fn instruments() -> Vec<(Voice, Vec<Frame>)> {
+    together(&voices(), |v| (*v, render(*v)))
 }
 
 #[cfg(test)]

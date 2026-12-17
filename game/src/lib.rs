@@ -4313,7 +4313,7 @@ impl GameApp for JourneyGame {
             self.dev_ui = !self.dev_ui;
             self.menus.set_dev(self.dev_ui);
         }
-        ctx.show_perf_hud = self.debug_panels;
+        ctx.show_perf_hud = false;
         //? Which device was used last: prompts show its buttons.
         if ctx.input.any_gamepad() {
             self.using_gamepad = true;
@@ -4630,8 +4630,93 @@ impl GameApp for JourneyGame {
         }
     }
 
-    //? Render the level and player
     fn render(&mut self, ctx: &mut Context<JourneyAction>) {
+        self.render_frame(ctx);
+        if self.menus.settings.fps && self.state != GameState::Splash {
+            let corner = engine::Vec2::new(
+                ctx.camera_offset_x + ctx.screen_width - 6.0,
+                ctx.camera_offset_y + 5.0,
+            );
+            screens::draw_fps(ctx, &self.font, corner, ctx.average_fps());
+        }
+    }
+
+    fn ui(
+        &mut self,
+        ctx: &egui::Context,
+        engine_ctx: &mut Context<JourneyAction>,
+        params: &mut engine::SceneParams,
+    ) {
+        match self.state {
+            GameState::StartMenu { animation_progress } => {
+                self.show_start_menu(ctx, engine_ctx, animation_progress);
+            }
+            //? The game's own menus are drawn in render(), not in egui.
+            GameState::Splash
+            | GameState::Paused
+            | GameState::Title { .. }
+            | GameState::Pages { .. }
+            | GameState::Workshop
+            | GameState::End => {}
+            GameState::InGame if !self.debug_panels => {}
+            GameState::InGame => {
+                crate::scene::show_ui(crate::scene::DebugUiParams {
+                    ctx,
+                    scene: &mut self.scene,
+                    params,
+                    fps: self.cached_fps,
+                    frame_time_ms: self.cached_frame_time_ms,
+                    target_fps: &mut self.pending_target_fps,
+                    combat: &self.player.entity.combat,
+                    input_buffer: &self.player.input_buffer,
+                    enemies: &self.enemies,
+                    player_state: self.player.state,
+                    wall_left: self.player.entity.touching_wall_left,
+                    wall_right: self.player.entity.touching_wall_right,
+                    dash_cooldown: self.player.dash_charge,
+                    has_air_dashed: self.player.has_air_dashed(),
+                    wall_grab_timer: self.player.wall_grab_timer(),
+                    grapple_target: self.player.grapple_target,
+                    anim_name: Some(format!("{:?}", self.player.state)),
+                    collision_stats: self.level.collision_stats(),
+                    physics_config: &mut self.physics_config,
+                    using_gamepad: self.using_gamepad,
+                    pending_audio: &mut engine_ctx.pending_ui_audio,
+                });
+
+                if self.scene.day_night_cycle {
+                    let t = self.scene.day_night_t();
+                    let night_sky = crate::scene::GameScene::night_sky();
+                    let night_fog = crate::scene::GameScene::night_fog_color();
+                    let day = engine::SceneParams::default();
+                    let mut cycle_params = params.clone();
+                    cycle_params.sky = day.sky.lerp(&night_sky, t);
+                    cycle_params.fog_color = [
+                        day.fog_color[0] * (1.0 - t) + night_fog[0] * t,
+                        day.fog_color[1] * (1.0 - t) + night_fog[1] * t,
+                        day.fog_color[2] * (1.0 - t) + night_fog[2] * t,
+                    ];
+                    engine_ctx.override_scene_params(cycle_params);
+                }
+            }
+        }
+    }
+}
+
+//? WASM entry point
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::prelude::*;
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(start)]
+pub fn wasm_main() {
+    log::info!("Target: WASM. Launching Journey Engine...");
+    engine::run_wasm::<JourneyGame>();
+}
+
+impl JourneyGame {
+    //? Render the level and player
+    fn render_frame(&mut self, ctx: &mut Context<JourneyAction>) {
         if matches!(self.state, GameState::StartMenu { .. }) {
             return;
         }
@@ -5203,76 +5288,4 @@ impl GameApp for JourneyGame {
             }
         }
     }
-
-    fn ui(
-        &mut self,
-        ctx: &egui::Context,
-        engine_ctx: &mut Context<JourneyAction>,
-        params: &mut engine::SceneParams,
-    ) {
-        match self.state {
-            GameState::StartMenu { animation_progress } => {
-                self.show_start_menu(ctx, engine_ctx, animation_progress);
-            }
-            //? The game's own menus are drawn in render(), not in egui.
-            GameState::Splash
-            | GameState::Paused
-            | GameState::Title { .. }
-            | GameState::Pages { .. }
-            | GameState::Workshop
-            | GameState::End => {}
-            GameState::InGame if !self.debug_panels => {}
-            GameState::InGame => {
-                crate::scene::show_ui(crate::scene::DebugUiParams {
-                    ctx,
-                    scene: &mut self.scene,
-                    params,
-                    fps: self.cached_fps,
-                    frame_time_ms: self.cached_frame_time_ms,
-                    target_fps: &mut self.pending_target_fps,
-                    combat: &self.player.entity.combat,
-                    input_buffer: &self.player.input_buffer,
-                    enemies: &self.enemies,
-                    player_state: self.player.state,
-                    wall_left: self.player.entity.touching_wall_left,
-                    wall_right: self.player.entity.touching_wall_right,
-                    dash_cooldown: self.player.dash_charge,
-                    has_air_dashed: self.player.has_air_dashed(),
-                    wall_grab_timer: self.player.wall_grab_timer(),
-                    grapple_target: self.player.grapple_target,
-                    anim_name: Some(format!("{:?}", self.player.state)),
-                    collision_stats: self.level.collision_stats(),
-                    physics_config: &mut self.physics_config,
-                    using_gamepad: self.using_gamepad,
-                    pending_audio: &mut engine_ctx.pending_ui_audio,
-                });
-
-                if self.scene.day_night_cycle {
-                    let t = self.scene.day_night_t();
-                    let night_sky = crate::scene::GameScene::night_sky();
-                    let night_fog = crate::scene::GameScene::night_fog_color();
-                    let day = engine::SceneParams::default();
-                    let mut cycle_params = params.clone();
-                    cycle_params.sky = day.sky.lerp(&night_sky, t);
-                    cycle_params.fog_color = [
-                        day.fog_color[0] * (1.0 - t) + night_fog[0] * t,
-                        day.fog_color[1] * (1.0 - t) + night_fog[1] * t,
-                        day.fog_color[2] * (1.0 - t) + night_fog[2] * t,
-                    ];
-                    engine_ctx.override_scene_params(cycle_params);
-                }
-            }
-        }
-    }
-}
-
-//? WASM entry point
-#[cfg(target_arch = "wasm32")]
-use wasm_bindgen::prelude::*;
-
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen(start)]
-pub fn wasm_main() {
-    log::info!("Target: WASM. Launching Journey Engine...");
-    engine::run_wasm::<JourneyGame>();
 }

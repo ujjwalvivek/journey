@@ -49,12 +49,13 @@ impl Saved {
     pub fn to_text(&self) -> String {
         let s = &self.settings;
         let mut text = format!(
-            "master={}\nmusic={}\neffects={}\nfullscreen={}\nshake={}\nbeat_cue={}\ncounter={}\ngamepad_xy={}\nfinished={}\n",
+            "master={}\nmusic={}\neffects={}\nfullscreen={}\nshake={}\nfps={}\nbeat_cue={}\ncounter={}\ngamepad_xy={}\nfinished={}\n",
             s.master,
             s.music,
             s.effects,
             s.fullscreen,
             s.shake,
+            s.fps,
             s.beat_cue,
             s.counter,
             s.gamepad_xy.to_text(),
@@ -110,6 +111,7 @@ impl Saved {
                 "effects" => s.effects = num().map_or(s.effects, |v| v.min(10)),
                 "fullscreen" => s.fullscreen = flag().unwrap_or(s.fullscreen),
                 "shake" => s.shake = flag().unwrap_or(s.shake),
+                "fps" => s.fps = flag().unwrap_or(s.fps),
                 "beat_cue" => s.beat_cue = flag().unwrap_or(s.beat_cue),
                 "counter" => s.counter = flag().unwrap_or(s.counter),
                 "gamepad_xy" => {

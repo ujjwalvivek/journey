@@ -40,8 +40,8 @@ function waitForInput(): Promise<void> {
     const setHint = () => {
         if (!gateHint) return;
         gateHint.textContent = hasConnectedGamepad()
-            ? "Gamepad connected: press a button, any key, or click."
-            : "Press any key, click, or connect a gamepad.";
+            ? "Gamepad connected."
+            : "Gamepads work too.";
     };
     setHint();
 

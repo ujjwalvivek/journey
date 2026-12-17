@@ -6,7 +6,7 @@
  *?  chains as thick as she is tall. Nothing here is brick or lamplight; that is the hall.
  *?  Painted once into the same layers as the other floors (world.rs).
  *--------------------------------------------------------------------------------**/
-use super::canvas::{Canvas, Rgb, fbm, hash, mix, rand01, rgb, scale, value_noise};
+use super::canvas::{Canvas, Rgb, Steps, fbm, hash, mix, rand01, rgb, scale, value_noise};
 use super::world::ramp;
 
 const ROCK: Rgb = rgb(58, 54, 60);
@@ -84,11 +84,13 @@ pub(super) fn cracked(x: f32, y: f32, size: f32, s: u32) -> (f32, u32) {
 }
 
 //? Smoke, and the far shafts' edges and chains standing in it.
-pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
+pub(super) fn paint_far(c: &mut Canvas, seed: u32, st: &mut Steps) {
     let s = seed.wrapping_add(131);
-    let mut c = Canvas::new(w, h);
-    let (wi, hi) = (w as i32, h as i32);
+    let (wi, hi) = (c.w as i32, c.h as i32);
     for y in 0..hi {
+        if !st.take() {
+            continue;
+        }
         let deep = y as f32 / hi as f32;
         for x in 0..wi {
             let (fx, fy) = (x as f32, y as f32);
@@ -124,6 +126,9 @@ pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
     }
     //? Chains hanging in the smoke, dozens of them, and what they carry.
     for (i, x) in (9..wi).step_by(29).enumerate() {
+        if !st.take() {
+            continue;
+        }
         let k = i as i32;
         let x = x + (rand01(k, 4, s) * 14.0) as i32;
         let thick = 1 + i32::from(rand01(k, 5, s) > 0.7);
@@ -157,20 +162,21 @@ pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
             }
         }
     }
-    c
 }
 
 //? What stands close behind her, black against the smoke; the rest is left open.
-pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
+pub(super) fn paint_back(c: &mut Canvas, seed: u32, st: &mut Steps) {
     let s = seed.wrapping_add(132);
-    let mut c = Canvas::new(w, h);
-    let (wi, hi) = (w as i32, h as i32);
+    let (wi, hi) = (c.w as i32, c.h as i32);
     const APART: i32 = 430;
 
     for n in 0..=wi / APART {
         let mid = (n as f32 + 0.5 + 0.34 * (rand01(n, 1, s) - 0.5)) * APART as f32;
         let wide = 52.0 + 44.0 * rand01(n, 2, s);
         for y in 0..hi {
+            if !st.take() {
+                continue;
+            }
             let deep = y as f32 / hi as f32;
             let side = |k: i32| {
                 let slow = fbm(y as f32 * 0.009, (n * 2 + k) as f32 * 9.0, s + 3, 3) - 0.5;
@@ -204,7 +210,7 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
     //? Gantries: bare iron lattice from pillar to pillar.
     for row in 0..=hi / 300 {
         for n in 0..=wi / APART {
-            if rand01(n, row, s + 20) < 0.45 {
+            if rand01(n, row, s + 20) < 0.45 || !st.take() {
                 continue;
             }
             let y = row * 300 + 90 + (rand01(n, row, s + 21) * 120.0) as i32;
@@ -231,6 +237,9 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
     //? What is left of the building overhead: timbers across from pillar to pillar, whole at
     //? first, then snapped, then none.
     for k in 0..(wi / 150) {
+        if !st.take() {
+            continue;
+        }
         let y = 30 + (rand01(k, 1, s + 40) * 430.0) as i32;
         let x0 = (rand01(k, 2, s + 40) * wi as f32) as i32;
         let long = 90 + (rand01(k, 3, s + 40) * 190.0) as i32;
@@ -262,10 +271,12 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
 
     //? The great chains, the whole way down.
     for n in 0..=wi / 350 {
+        if !st.take() {
+            continue;
+        }
         let x = n * 350 + 60 + (rand01(n, 1, s + 30) * 190.0) as i32;
-        great_chain(&mut c, x, hi, s + n as u32);
+        great_chain(c, x, hi, s + n as u32);
     }
-    c
 }
 
 //? Links half as long as she is tall, face-on and edge-on by turns, with the fires on

@@ -6,7 +6,7 @@
  *?  cooled: gold at the crown, hotter all the way down to the lip, and the only light there
  *?  is. Cast round it, one storey apart, what it is for, and that burns brightest.
  *--------------------------------------------------------------------------------**/
-use super::canvas::{Canvas, Rgb, fbm, hash, mix, rand01, rgb, scale, value_noise};
+use super::canvas::{Canvas, Rgb, Steps, fbm, hash, mix, rand01, rgb, scale, value_noise};
 use super::font;
 use super::tuner::{disc, fill_polygon, line};
 use super::world::ramp;
@@ -244,11 +244,14 @@ pub(super) fn scaffold(x: i32, y: i32, s: u32) -> Option<Rgb> {
     None
 }
 
-pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
+pub(super) fn paint_far(c: &mut Canvas, seed: u32, st: &mut Steps) {
     let s = seed.wrapping_add(181);
-    let mut c = Canvas::new(w, h);
+    let (w, h) = (c.w, c.h);
     const ROW: i32 = 150;
     for y in 0..h as i32 {
+        if !st.take() {
+            continue;
+        }
         for x in 0..w as i32 {
             let (fx, fy) = (x as f32, y as f32);
             let deep = fy / h as f32;
@@ -281,17 +284,18 @@ pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
             c.set(x, y, ramp(&ASH, t, x, y), 1.0);
         }
     }
-    c
 }
 
-pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
+pub(super) fn paint_back(c: &mut Canvas, seed: u32, st: &mut Steps) {
     let s = seed.wrapping_add(182);
-    let mut c = Canvas::new(w, h);
-    let (wi, hi) = (w as i32, h as i32);
+    let (wi, hi) = (c.w as i32, c.h as i32);
     //? Brick piers with a round arch between each two, sooted over.
     const BAY: i32 = 330;
     const STOREY: i32 = 340;
     for y in 0..hi {
+        if !st.take() {
+            continue;
+        }
         for x in 0..wi {
             let (n, lx) = (x.div_euclid(BAY), x.rem_euclid(BAY));
             let ly = y.rem_euclid(STOREY);
@@ -337,7 +341,7 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
     //? Stacked flasks: the iron frames a mould is made in, empty.
     for storey in 1..=hi / STOREY + 1 {
         for n in 0..wi / BAY + 1 {
-            if rand01(n, storey, s + 5) < 0.35 {
+            if rand01(n, storey, s + 5) < 0.35 || !st.take() {
                 continue;
             }
             let floor = storey * STOREY - 16;
@@ -365,7 +369,6 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
             }
         }
     }
-    c
 }
 
 //? Ash drifted over the flags: how deep it lies at a column.

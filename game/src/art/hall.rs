@@ -5,7 +5,7 @@
  *?  the line shaft's wheels and belts, stopped. Lathes and carts on the floors are
  *?  decor placed in the level. Painted once into the same layers as floor 1 (world.rs).
  *--------------------------------------------------------------------------------**/
-use super::canvas::{Canvas, Rgb, add, fbm, mix, rand01, rgb, scale, value_noise};
+use super::canvas::{Canvas, Rgb, Steps, add, fbm, mix, rand01, rgb, scale, value_noise};
 use super::world::{BELL_OUTLINE, BRONZE_RAMP, paint_bell, ramp};
 
 const WALL: Rgb = rgb(84, 60, 44);
@@ -60,12 +60,14 @@ fn bay_at(bay: i32, storey: i32, s: u32) -> Bay {
 
 //? The far hall, seen through the arches: floors of benches with bells on them, going
 //? off into the haze. It repeats up and down, so any arch has something behind it.
-pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
+pub(super) fn paint_far(c: &mut Canvas, seed: u32, st: &mut Steps) {
     const FLOOR: i32 = 118;
     let s = seed.wrapping_add(71);
-    let mut c = Canvas::new(w, h);
-    let (w, h) = (w as i32, h as i32);
+    let (w, h) = (c.w as i32, c.h as i32);
     for y in 0..h {
+        if !st.take() {
+            continue;
+        }
         let ly = y.rem_euclid(FLOOR);
         for x in 0..w {
             //? Pools of light under the far lamps, one every 74 px.
@@ -83,6 +85,9 @@ pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
         //? Slim iron columns, the near row darker than the far.
         for (step, half, k) in [(37, 1, 0.75), (74, 2, 0.45)] {
             for x in (step / 2..w).step_by(step as usize) {
+                if !st.take() {
+                    continue;
+                }
                 for y in top + 6..floor {
                     for dx in -half..=half {
                         let base = c.get(x + dx, y).map_or(HAZE[1], |p| p.0);
@@ -94,6 +99,9 @@ pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
         }
         //? Lamps on cords.
         for (i, x) in (37..w).step_by(74).enumerate() {
+            if !st.take() {
+                continue;
+            }
             let drop = 24 + (rand01(i as i32, storey, s) * 12.0) as i32;
             c.fill_rect(x, top + 6, 1, drop, HAZE[0], 1.0);
             c.fill_rect(x - 3, top + 6 + drop, 7, 2, HAZE[0], 1.0);
@@ -111,12 +119,15 @@ pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
         let mut n = 0;
         while x < w {
             let size = 10 + (rand01(n, storey, s + 1) * 17.0) as i32;
-            if rand01(n, storey, s + 2) > 0.2 {
+            if rand01(n, storey, s + 2) > 0.2 && st.take() {
                 let high = (size as f32 * 1.12) as i32;
-                paint_bell(&mut c, x, floor - 9 - high, size, high, 0.40);
+                paint_bell(c, x, floor - 9 - high, size, high, 0.40);
             }
             x += size + 5 + (rand01(n, storey, s + 3) * 9.0) as i32;
             n += 1;
+        }
+        if !st.take() {
+            continue;
         }
         for x in 0..w {
             c.set(x, floor - 9, mix(WOOD_DARK, LAMP, 0.25), 1.0);
@@ -130,7 +141,6 @@ pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
             }
         }
     }
-    c
 }
 
 fn brick(x: i32, y: i32, s: u32) -> Rgb {
@@ -165,11 +175,14 @@ fn arch(lx: i32, ly: i32) -> f32 {
     }
 }
 
-pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
+//* `light` is somewhere to work out the lamps' light in, as big as `c`.
+pub(super) fn paint_back(c: &mut Canvas, light: &mut Canvas, seed: u32, st: &mut Steps) {
     let s = seed.wrapping_add(72);
-    let mut c = Canvas::new(w, h);
-    let (wi, hi) = (w as i32, h as i32);
+    let (wi, hi) = (c.w as i32, c.h as i32);
     for y in 0..hi {
+        if !st.take() {
+            continue;
+        }
         let (storey, ly) = (y.div_euclid(STOREY), y.rem_euclid(STOREY));
         for x in 0..wi {
             let (bay, lx) = (x.div_euclid(BAY), x.rem_euclid(BAY));
@@ -233,17 +246,21 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
         let top = storey * STOREY;
         for bay in 0..=wi / BAY {
             let x = bay * BAY + PIER;
+            if !st.take() {
+                continue;
+            }
             match bay_at(bay, storey, s) {
-                Bay::Rack => paint_rack(&mut c, x + 22, top + 92, storey * 31 + bay, s),
-                Bay::Wheel => paint_wheel(&mut c, x + 90, top + SHAFT_Y, top + LEDGE, s),
+                Bay::Rack => paint_rack(c, x + 22, top + 92, storey * 31 + bay, s),
+                Bay::Wheel => paint_wheel(c, x + 90, top + SHAFT_Y, top + LEDGE, s),
                 Bay::Arch => {}
             }
         }
-        paint_shaft(&mut c, top + SHAFT_Y, s);
+        if st.take() {
+            paint_shaft(c, top + SHAFT_Y, s);
+        }
     }
 
     //? Lamps on the piers, and the light they throw down the wall.
-    let mut light = Canvas::new(w, h);
     let mut lamps = Vec::new();
     for storey in 0..=hi / STOREY {
         for bay in 0..=wi / BAY {
@@ -252,6 +269,9 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
             }
             let (x, y) = (bay * BAY + PIER / 2, storey * STOREY + 108);
             lamps.push((x, y));
+            if !st.take() {
+                continue;
+            }
             const R: i32 = 112;
             for dy in -R..=R {
                 for dx in -R..=R {
@@ -272,6 +292,9 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
     //* Laid into the wall itself: an additive layer is drawn last, and would light the stone
     //* of the floors in front from lamps hidden behind it.
     for y in 0..hi {
+        if !st.take() {
+            continue;
+        }
         for x in 0..wi {
             if let (Some((col, a)), Some((_, l))) = (c.get(x, y), light.get(x, y))
                 && a > 0.0
@@ -287,9 +310,10 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
         }
     }
     for (x, y) in lamps {
-        paint_lamp(&mut c, x, y);
+        if st.take() {
+            paint_lamp(c, x, y);
+        }
     }
-    c
 }
 
 fn paint_lamp(c: &mut Canvas, x: i32, y: i32) {

@@ -138,6 +138,10 @@ img { max-width: 100%; height: auto; }
 .manual .bar-theme .dot { box-shadow: none; border-radius: 50%; background: var(--fg); }
 .bar-menu { display: none; width: 40px; height: 34px; border: 2px solid var(--line); background: var(--bg-2); cursor: pointer; padding: 7px 8px; flex-direction: column; justify-content: space-between; }
 .bar-menu span { display: block; height: 2px; background: var(--fg-dim); }
+.bar-menu span { transition: transform 0.15s ease, opacity 0.15s ease; }
+.rail-open .bar-menu span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+.rail-open .bar-menu span:nth-child(2) { opacity: 0; }
+.rail-open .bar-menu span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
 
 /* Cover, on the first page only */
 .hero { display: none; position: relative; border-bottom: 2px solid var(--line); background: #000; }
@@ -301,8 +305,11 @@ mark { background: var(--mark-bg); color: var(--mark-fg); padding: 0 2px; }
   .bar-search kbd { display: none; }
   .mark-sub { display: none; }
   .frame { display: block; padding: 0 18px; }
-  .rail { position: fixed; z-index: 30; top: 60px; left: 0; bottom: 0; width: min(300px, 84vw); max-height: none; padding: 28px 20px; background: var(--bg); border-right: 2px solid var(--line); transform: translateX(-105%); transition: transform 0.2s ease; }
-  .rail-open .rail { transform: none; box-shadow: 12px 0 0 rgba(0, 0, 0, 0.35); }
+  .rail { position: fixed; z-index: 30; top: 60px; right: 0; bottom: 0; left: 0; width: 100%; height: calc(100vh - 60px); height: calc(100dvh - 60px); max-height: none; padding: 28px 24px 48px; background: var(--bg); overscroll-behavior: contain; visibility: hidden; transform: translateX(-100%); transition: transform 0.2s ease, visibility 0s linear 0.2s; }
+  .rail-open .rail { visibility: visible; transform: none; transition: transform 0.2s ease; }
+  body.rail-open { overflow: hidden; }
+  .rail a { padding-top: 10px; padding-bottom: 10px; font-size: 1.05rem; }
+  .rail a::before { top: 15px; }
   .page { padding-top: 24px; }
   main h1 { font-size: 1.5rem; }
   .manual main h1 { font-size: 1.8rem; }

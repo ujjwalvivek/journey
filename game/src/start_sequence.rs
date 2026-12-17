@@ -73,7 +73,7 @@ impl JourneyGame {
                 let btn_alpha = (t * 2.0 - 1.0).clamp(0.0, 1.0);
 
                 if btn_alpha > 0.0 {
-                    let menu_count: usize = 3;
+                    let menu_count: usize = 2;
 
                     if engine_ctx
                         .input
@@ -123,18 +123,6 @@ impl JourneyGame {
                                     .with_ui_sound(&mut engine_ctx.pending_ui_audio);
                                 if r.clicked() || (self.menu_index == idx && confirmed) {
                                     self.state = GameState::InGame;
-                                }
-                                idx += 1;
-                                ui.add_space(spacing);
-
-                                let r = ui
-                                    .add_sized(
-                                        [btn_w, btn_h],
-                                        menu_btn("Benchmark", self.menu_index == idx),
-                                    )
-                                    .with_ui_sound(&mut engine_ctx.pending_ui_audio);
-                                if r.clicked() || (self.menu_index == idx && confirmed) {
-                                    self.state = GameState::Benchmark;
                                 }
                                 idx += 1;
                                 ui.add_space(spacing);

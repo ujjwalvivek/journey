@@ -93,6 +93,8 @@ fn main() {
 
 Each frame runs `fixed_update` as many times as the clock asks, then `update` and `render`, and `ui` when `egui` is on. Everything the engine holds reaches you through one `Context<A>`, where `A` is your action enum.
 
+To see how many sprites the renderer draws on your machine, run the stress test in its own window: `cargo run -p journey-engine --example stress --release`.
+
 ## Learn more
 
 - [Engine API](https://docs.journey.ujjwalvivek.com/ENGINE_API.html): every public part, with examples

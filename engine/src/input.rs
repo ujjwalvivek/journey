@@ -3,13 +3,43 @@
  *----------------------------------------------------------------------**/
 #[cfg(not(target_arch = "wasm32"))]
 use gilrs::{Axis, Button, Gilrs};
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsCast;
 
 //? Stick travel below this counts as centred: worn sticks rest a little off zero.
-#[cfg(not(target_arch = "wasm32"))]
 const STICK_DEAD_ZONE: f32 = 0.25;
 //? Where a trigger read as an axis (-1 to 1) counts as pulled: a little under halfway.
 #[cfg(not(target_arch = "wasm32"))]
 const TRIGGER_AXIS: f32 = -0.2;
+
+//? Radial dead zone, rescaled so movement starts smoothly past its edge.
+fn dead_zone(stick: glam::Vec2) -> [f32; 2] {
+    let len = stick.length();
+    if len < STICK_DEAD_ZONE {
+        [0.0, 0.0]
+    } else {
+        let scaled = stick / len * ((len - STICK_DEAD_ZONE) / (1.0 - STICK_DEAD_ZONE)).min(1.0);
+        [scaled.x, scaled.y]
+    }
+}
+
+//? Firefox on Linux swaps X and Y for Xbox pads on the xpad and microsoft drivers, but
+//? not for xone (Xbox adapters and wired GIP pads), which also send X as BTN_NORTH and
+//? Y as BTN_WEST. Compensate there so the standard mapping lands on the same buttons.
+#[cfg(target_arch = "wasm32")]
+fn web_x_and_y_swapped(pad: &web_sys::Gamepad) -> bool {
+    let id = web_sys::Gamepad::id(pad).to_ascii_lowercase();
+    if !(id.starts_with("045e-") || id.contains("xbox") || id.contains("microsoft")) {
+        return false;
+    }
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let Ok(ua) = web_sys::Window::navigator(&window).user_agent() else {
+        return false;
+    };
+    ua.contains("Gecko/") && ua.contains("Linux") && !ua.contains("Android")
+}
 
 //? Linux's Xbox drivers (xpad, xone) send X under the code the kernel calls north and Y
 //? under west, and gilrs takes those names at their word unless it has a mapping of its
@@ -53,6 +83,78 @@ pub trait GameAction: Copy + Eq + Debug + 'static {
 
     fn move_positive_y() -> Option<Self> {
         None
+    }
+}
+
+//? Gamepad buttons that can be bound to game actions via `InputMap::bind_button()`.
+//? The names follow the standard layout (gilrs natively, Web Gamepad API in the browser).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GamepadButton {
+    South,
+    East,
+    North,
+    West,
+    LeftTrigger,
+    LeftTrigger2,
+    RightTrigger,
+    RightTrigger2,
+    Select,
+    Start,
+    Mode,
+    LeftThumb,
+    RightThumb,
+    DPadUp,
+    DPadDown,
+    DPadLeft,
+    DPadRight,
+}
+
+impl GamepadButton {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn native(self) -> Button {
+        match self {
+            GamepadButton::South => Button::South,
+            GamepadButton::East => Button::East,
+            GamepadButton::North => Button::North,
+            GamepadButton::West => Button::West,
+            GamepadButton::LeftTrigger => Button::LeftTrigger,
+            GamepadButton::LeftTrigger2 => Button::LeftTrigger2,
+            GamepadButton::RightTrigger => Button::RightTrigger,
+            GamepadButton::RightTrigger2 => Button::RightTrigger2,
+            GamepadButton::Select => Button::Select,
+            GamepadButton::Start => Button::Start,
+            GamepadButton::Mode => Button::Mode,
+            GamepadButton::LeftThumb => Button::LeftThumb,
+            GamepadButton::RightThumb => Button::RightThumb,
+            GamepadButton::DPadUp => Button::DPadUp,
+            GamepadButton::DPadDown => Button::DPadDown,
+            GamepadButton::DPadLeft => Button::DPadLeft,
+            GamepadButton::DPadRight => Button::DPadRight,
+        }
+    }
+
+    //? Indices from the W3C "standard" gamepad mapping.
+    #[cfg(target_arch = "wasm32")]
+    fn web_index(self) -> usize {
+        match self {
+            GamepadButton::South => 0,
+            GamepadButton::East => 1,
+            GamepadButton::West => 2,
+            GamepadButton::North => 3,
+            GamepadButton::LeftTrigger => 4,
+            GamepadButton::RightTrigger => 5,
+            GamepadButton::LeftTrigger2 => 6,
+            GamepadButton::RightTrigger2 => 7,
+            GamepadButton::Select => 8,
+            GamepadButton::Start => 9,
+            GamepadButton::LeftThumb => 10,
+            GamepadButton::RightThumb => 11,
+            GamepadButton::DPadUp => 12,
+            GamepadButton::DPadDown => 13,
+            GamepadButton::DPadLeft => 14,
+            GamepadButton::DPadRight => 15,
+            GamepadButton::Mode => 16,
+        }
     }
 }
 
@@ -120,8 +222,7 @@ impl Key {
 pub struct InputMap<A: GameAction> {
     keyboard_map: HashMap<Key, A>,
     mouse_map: HashMap<MouseBinding, A>,
-    #[cfg(not(target_arch = "wasm32"))]
-    gamepad_map: HashMap<Button, A>,
+    gamepad_map: HashMap<GamepadButton, A>,
 }
 
 impl<A: GameAction> InputMap<A> {
@@ -129,7 +230,6 @@ impl<A: GameAction> InputMap<A> {
         Self {
             keyboard_map: HashMap::new(),
             mouse_map: HashMap::new(),
-            #[cfg(not(target_arch = "wasm32"))]
             gamepad_map: HashMap::new(),
         }
     }
@@ -142,8 +242,7 @@ impl<A: GameAction> InputMap<A> {
         self.mouse_map.insert(button, action);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn bind_button(&mut self, button: Button, action: A) {
+    pub fn bind_button(&mut self, button: GamepadButton, action: A) {
         self.gamepad_map.insert(button, action);
     }
 }
@@ -169,12 +268,8 @@ pub struct InputState<A: GameAction> {
     actions_prev: Vec<bool>,
     mouse_buttons: [bool; 3],
     gamepad_axes: [f32; 2],
-
-    #[cfg(not(target_arch = "wasm32"))]
     gamepad_buttons: Vec<bool>,
-    #[cfg(not(target_arch = "wasm32"))]
     gamepad_start: bool,
-    #[cfg(not(target_arch = "wasm32"))]
     gamepad_start_prev: bool,
     input_map: InputMap<A>,
 
@@ -204,11 +299,8 @@ impl<A: GameAction> InputState<A> {
             actions_prev: vec![false; action_count],
             mouse_buttons: [false; 3],
             gamepad_axes: [0.0; 2],
-            #[cfg(not(target_arch = "wasm32"))]
             gamepad_buttons: vec![false; action_count],
-            #[cfg(not(target_arch = "wasm32"))]
             gamepad_start: false,
-            #[cfg(not(target_arch = "wasm32"))]
             gamepad_start_prev: false,
             input_map: InputMap::new(),
 
@@ -232,14 +324,8 @@ impl<A: GameAction> InputState<A> {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn is_gamepad_start_just_pressed(&self) -> bool {
         self.gamepad_start && !self.gamepad_start_prev
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub fn is_gamepad_start_just_pressed(&self) -> bool {
-        false
     }
 
     //? Hold or release an action from code. It merges with real input from the next frame,
@@ -386,12 +472,8 @@ impl<A: GameAction> InputState<A> {
     }
 
     pub fn any_gamepad(&self) -> bool {
-        let axes = self.gamepad_axes.iter().any(|&a| a != 0.0);
-        #[cfg(not(target_arch = "wasm32"))]
-        let buttons = self.gamepad_buttons.iter().any(|&b| b);
-        #[cfg(target_arch = "wasm32")]
-        let buttons = false;
-        axes || buttons
+        self.gamepad_axes.iter().any(|&a| a != 0.0)
+            || self.gamepad_buttons.iter().any(|&b| b)
     }
 
     //? Called at the start of each frame. Saves previous state, rebuilds
@@ -421,7 +503,7 @@ impl<A: GameAction> InputState<A> {
             }
         }
 
-        //? Poll and apply gamepad events (native only)
+        //? Poll and apply gamepad events: gilrs natively, the Web Gamepad API in the browser.
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(ref mut gilrs) = self.gilrs {
@@ -459,11 +541,11 @@ impl<A: GameAction> InputState<A> {
                         }
                         pad.is_pressed(b) || pad.button_data(b).is_some_and(|d| d.value() > 0.5)
                     };
-                    if down(Button::Start) {
+                    if down(GamepadButton::Start.native()) {
                         self.gamepad_start = true;
                     }
                     for (&button, &action) in &self.input_map.gamepad_map {
-                        if down(button) {
+                        if down(button.native()) {
                             self.gamepad_buttons[action.index()] = true;
                         }
                     }
@@ -473,23 +555,68 @@ impl<A: GameAction> InputState<A> {
                         stick = s;
                     }
                 }
-                //? A radial dead zone, rescaled so movement starts smoothly past its edge.
-                let len = stick.length();
-                self.gamepad_axes = if len < STICK_DEAD_ZONE {
-                    [0.0; 2]
-                } else {
-                    let scaled =
-                        stick / len * ((len - STICK_DEAD_ZONE) / (1.0 - STICK_DEAD_ZONE)).min(1.0);
-                    [scaled.x, scaled.y]
-                };
+                self.gamepad_axes = dead_zone(stick);
             }
+        }
 
-            //? Merge persistent gamepad button state into actions
-            let action_count = A::count();
-            for i in 0..action_count {
-                if self.gamepad_buttons[i] {
-                    self.actions[i] = true;
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.gamepad_buttons.fill(false);
+            self.gamepad_start = false;
+            let mut stick = glam::Vec2::ZERO;
+            if let Some(window) = web_sys::window()
+                && let Ok(pads) = web_sys::Window::navigator(&window).get_gamepads()
+            {
+                for index in 0..pads.length() {
+                    let value = pads.get(index);
+                    let Some(pad) = value.dyn_ref::<web_sys::Gamepad>() else {
+                        continue;
+                    };
+                    if !web_sys::Gamepad::connected(pad)
+                        || web_sys::Gamepad::mapping(pad)
+                            != web_sys::GamepadMappingType::Standard
+                    {
+                        continue;
+                    }
+                    let buttons = web_sys::Gamepad::buttons(pad);
+                    let swap_xy = web_x_and_y_swapped(pad);
+                    let down = |button: GamepadButton| {
+                        let index = match button {
+                            GamepadButton::West if swap_xy => 3,
+                            GamepadButton::North if swap_xy => 2,
+                            other => other.web_index(),
+                        };
+                        let value = buttons.get(index as u32);
+                        let Some(state) = value.dyn_ref::<web_sys::GamepadButton>() else {
+                            return false;
+                        };
+                        web_sys::GamepadButton::pressed(state)
+                            || web_sys::GamepadButton::value(state) > 0.5
+                    };
+                    if down(GamepadButton::Start) {
+                        self.gamepad_start = true;
+                    }
+                    for (&button, &action) in &self.input_map.gamepad_map {
+                        if down(button) {
+                            self.gamepad_buttons[action.index()] = true;
+                        }
+                    }
+                    let axes = web_sys::Gamepad::axes(pad);
+                    let axis = |i: u32| axes.get(i).as_f64().unwrap_or(0.0) as f32;
+                    let s = glam::Vec2::new(axis(0), -axis(1));
+                    if s.length() > stick.length() {
+                        stick = s;
+                    }
                 }
+            }
+            self.gamepad_axes = dead_zone(stick);
+        }
+
+        //? Merge persistent gamepad button state into actions
+        let action_count = A::count();
+        for i in 0..action_count {
+            if self.gamepad_buttons[i] {
+                self.actions[i] = true;
             }
         }
 
@@ -522,10 +649,7 @@ impl<A: GameAction> InputState<A> {
         self.virtual_keys_prev = self.virtual_keys;
         self.mouse_buttons_prev = self.mouse_buttons;
         self.cursor_moved = false;
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.gamepad_start_prev = self.gamepad_start;
-        }
+        self.gamepad_start_prev = self.gamepad_start;
     }
 
     //? Handle winit keyboard events (updates raw key state only).

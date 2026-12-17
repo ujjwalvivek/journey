@@ -53,9 +53,13 @@ web-sys = { version = "0.3", features = [
     "console",
     "Document",
     "Element",
+    "Gamepad",
+    "GamepadButton",
+    "GamepadMappingType",
     "HtmlCanvasElement",
     "HtmlElement",
     "CssStyleDeclaration",
+    "Navigator",
     "Node",
     "Window",
 ] }

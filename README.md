@@ -129,7 +129,7 @@ It is a hard action platformer about parrying. A parry rings an enemy's armour a
 
 <img src="docs/assets/controls.png" width="100%" alt="Move: A and D, or the stick. Jump: Space, or A on the gamepad. Strike: left mouse, or X. Parry: right mouse, or LB. Dash: Shift, or RT. Hook, held to swing: Alt, or RB. The long note: E, or Y. Book and skills: Tab, or View.">
 
-Grey is the keyboard and mouse, blue the gamepad; the arrows and the D-pad move her too. Dash, hook and the long note come on the way down. Gamepads work in the downloaded version, not yet in the browser.
+Grey is the keyboard and mouse, blue the gamepad; the arrows and the D-pad move her too. Dash, hook and the long note come on the way down. Gamepads work in the downloaded version and in the browser (standard Gamepad API layout).
 
 **Download:** [the latest release](https://github.com/ujjwalvivek/journey/releases/latest) has it for Windows, Linux and macOS (both kinds of Mac). On Linux, `install.sh` in the archive puts it in your menu. The macOS app is not signed by Apple, so macOS will ask you to allow it the first time, under Privacy & Security.
 

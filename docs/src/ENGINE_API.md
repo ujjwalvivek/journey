@@ -440,8 +440,7 @@ The engine ships with **no default bindings**. Games register their own during `
 pub fn bind_key(&mut self, key: Key, action: A)
 pub fn bind_mouse(&mut self, button: MouseBinding, action: A)
 
-//? Native only:
-pub fn bind_button(&mut self, button: gilrs::Button, action: A)
+pub fn bind_button(&mut self, button: GamepadButton, action: A)
 ```
 
 ### Setting Up Bindings (Game-Side)

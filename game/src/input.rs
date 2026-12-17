@@ -87,21 +87,20 @@ pub fn setup_default_bindings(input: &mut engine::InputState<JourneyAction>) {
     map.bind_mouse(MouseBinding::Left, JourneyAction::Attack);
     map.bind_mouse(MouseBinding::Right, JourneyAction::Block);
 
-    //? Gamepad (native only)
-    #[cfg(not(target_arch = "wasm32"))]
+    //? Gamepad: the web build reads the standard Gamepad API layout.
     {
-        use engine::gilrs::Button;
-        map.bind_button(Button::South, JourneyAction::Jump);
-        map.bind_button(Button::East, JourneyAction::Back);
-        map.bind_button(Button::Select, JourneyAction::Pages);
-        map.bind_button(Button::North, JourneyAction::Note);
-        map.bind_button(Button::West, JourneyAction::Attack);
-        map.bind_button(Button::LeftTrigger, JourneyAction::Block);
-        map.bind_button(Button::RightTrigger2, JourneyAction::Dash);
-        map.bind_button(Button::RightTrigger, JourneyAction::Grapple);
-        map.bind_button(Button::DPadUp, JourneyAction::MoveUp);
-        map.bind_button(Button::DPadDown, JourneyAction::MoveDown);
-        map.bind_button(Button::DPadLeft, JourneyAction::MoveLeft);
-        map.bind_button(Button::DPadRight, JourneyAction::MoveRight);
+        use engine::GamepadButton as Pad;
+        map.bind_button(Pad::South, JourneyAction::Jump);
+        map.bind_button(Pad::East, JourneyAction::Back);
+        map.bind_button(Pad::Select, JourneyAction::Pages);
+        map.bind_button(Pad::North, JourneyAction::Note);
+        map.bind_button(Pad::West, JourneyAction::Attack);
+        map.bind_button(Pad::LeftTrigger, JourneyAction::Block);
+        map.bind_button(Pad::RightTrigger2, JourneyAction::Dash);
+        map.bind_button(Pad::RightTrigger, JourneyAction::Grapple);
+        map.bind_button(Pad::DPadUp, JourneyAction::MoveUp);
+        map.bind_button(Pad::DPadDown, JourneyAction::MoveDown);
+        map.bind_button(Pad::DPadLeft, JourneyAction::MoveLeft);
+        map.bind_button(Pad::DPadRight, JourneyAction::MoveRight);
     }
 }

@@ -37,7 +37,7 @@ pub use audio::{load_sound_data, sound_data_from_mono_samples, sound_data_from_s
 pub use camera::ScreenShake;
 pub use context::{Context, FrameStats};
 pub use glam::{Vec2, Vec3, Vec4};
-pub use input::{GameAction, InputMap, InputState, Key, MouseBinding};
+pub use input::{GameAction, GamepadButton, InputMap, InputState, Key, MouseBinding};
 #[cfg(feature = "audio")]
 pub use kira::sound::static_sound::StaticSoundData;
 pub use math::move_towards;

@@ -49,7 +49,7 @@ The project ships as a Cargo workspace with two crates, a reusable `journey-engi
 ├─────────────────────────────────────────────────────────┤
 │              Platform Abstraction Layer                 │
 │  wgpu (GPU) · winit (Windowing) · kira (Audio)          │
-│  gilrs (Gamepad, native-only) · egui (Debug UI)         │
+│  gilrs / Web Gamepad API · egui (Debug UI)              │
 └─────────────────────────────────────────────────────────┘
 ```
 
@@ -118,7 +118,7 @@ cargo run --bin journey              # Debug
 cargo run --bin journey --release    # Release
 ```
 
-Uses `pollster` to block on async wGPU initialization. Gamepad support via `gilrs`. Window title and icon are configured by the game's `GameApp` implementation (Journey loads its icon from `web/public/favicon.png` via `GameApp::window_icon()`).
+Uses `pollster` to block on async wGPU initialization. Gamepad support via `gilrs` natively and the Web Gamepad API in the browser. Window title and icon are configured by the game's `GameApp` implementation (Journey loads its icon from `web/public/favicon.png` via `GameApp::window_icon()`).
 
 ### WebAssembly (Browser)
 
@@ -352,9 +352,8 @@ Bindings are registered in `GameApp::init()` via `InputMap<A>`:
 ```rust
 ctx.input.map.bind_key(Key::ArrowLeft, JourneyAction::MoveLeft);
 ctx.input.map.bind_key(Key::Space, JourneyAction::Jump);
-//? Gamepad (native only)
-ctx.input.map.bind_gamepad_button(gilrs::Button::South, JourneyAction::Jump);
-ctx.input.map.bind_gamepad_axis_negative(gilrs::Axis::LeftStickX, JourneyAction::MoveLeft);
+//? Gamepad (same button names on native gilrs and the Web Gamepad API)
+ctx.input.input_map_mut().bind_button(engine::GamepadButton::South, JourneyAction::Jump);
 ```
 
 Game logic queries actions through the generic `InputState<A>`, never raw keys:
@@ -372,7 +371,7 @@ Both movement and combat inputs support buffering. Movement uses `was_action_pre
 ### Platform Support
 
 - **Native**: Keyboard + mouse + gamepad (via `gilrs`)
-- **WASM**: Keyboard + mouse only (gamepad planned)
+- **WASM**: Keyboard + mouse + gamepad (Web Gamepad API, standard mapping)
 
 ---
 
@@ -545,7 +544,7 @@ Key platform differences:
 | Concern           | Native                      | WASM                                        |
 | ----------------- | --------------------------- | ------------------------------------------- |
 | GPU init          | `pollster::block_on` (sync) | `wasm_bindgen_futures::spawn_local` (async) |
-| Gamepad           | `gilrs`                     | Not available                               |
+| Gamepad           | `gilrs`                     | `navigator.getGamepads()` (standard layout) |
 | Audio init        | Immediate at startup        | Deferred until user gesture                 |
 | Logging           | `env_logger`                | `console_log` + `console_error_panic_hook`  |
 | Fullscreen        | `winit::Fullscreen`         | CSS `100vw × 100vh`                         |

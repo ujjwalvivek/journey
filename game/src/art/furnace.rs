@@ -5,7 +5,7 @@
  *?  glare. Nearer, riveted stanchions, girders and pipes, with open doors between them.
  *?  Underfoot, iron plate. Painted once into the same layers as the other floors.
  *--------------------------------------------------------------------------------**/
-use super::canvas::{Canvas, Rgb, fbm, hash, mix, rand01, rgb, scale, value_noise};
+use super::canvas::{Canvas, Rgb, Steps, fbm, hash, mix, rand01, rgb, scale, value_noise};
 use super::world::ramp;
 
 //? The air, from soot under the roof to the open doors.
@@ -46,12 +46,15 @@ fn stack(dx: f32, up: f32, wide: f32, tall: f32) -> f32 {
     wide * (belly * taper + collar) - dx.abs()
 }
 
-pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
+pub(super) fn paint_far(c: &mut Canvas, seed: u32, st: &mut Steps) {
     let s = seed.wrapping_add(171);
-    let mut c = Canvas::new(w, h);
+    let (w, h) = (c.w, c.h);
     let (wi, hi) = (w as i32, h as i32);
     const ROW: f32 = 210.0;
     for y in 0..hi {
+        if !st.take() {
+            continue;
+        }
         for x in 0..wi {
             let (fx, fy) = (x as f32, y as f32);
             let bend = fbm(fx * 0.008, fy * 0.012, s + 1, 3) * 80.0;
@@ -92,6 +95,9 @@ pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
     }
     //? Smoke off the stacks, dark and slanting.
     for k in 0..(wi * hi / 26000) {
+        if !st.take() {
+            continue;
+        }
         let (x0, y0) = (
             rand01(k, 1, s + 8) * w as f32,
             rand01(k, 2, s + 8) * h as f32,
@@ -110,7 +116,6 @@ pub(super) fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
             }
         }
     }
-    c
 }
 
 //? Iron plate with rivets: `x`, `y` in the layer's pixels.
@@ -134,10 +139,9 @@ fn plated(x: i32, y: i32, size: i32, s: u32) -> Rgb {
     col
 }
 
-pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
+pub(super) fn paint_back(c: &mut Canvas, seed: u32, st: &mut Steps) {
     let s = seed.wrapping_add(172);
-    let mut c = Canvas::new(w, h);
-    let (wi, hi) = (w as i32, h as i32);
+    let (wi, hi) = (c.w as i32, c.h as i32);
     let post = |n: i32| n * BAY + 70 + (rand01(n, 1, s) * 60.0) as i32;
 
     //? Furnace fronts: a brick face between two posts, its door open on the fire.
@@ -152,6 +156,9 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
             let mid = (left + right) / 2;
             let (half, high) = (34.0 + 8.0 * rand01(n, storey, s + 4), 46.0);
             for y in floor - tall..floor {
+                if !st.take() {
+                    continue;
+                }
                 //* Shoulders sloping in to the flue.
                 let up = floor - y;
                 let inset = ((up - tall + 44).max(0) as f32 * 1.3) as i32;
@@ -187,6 +194,9 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
                 }
             }
             //? The light the door throws on the floor before it.
+            if !st.take() {
+                continue;
+            }
             for x in left..right {
                 let a = (1.0 - ((x - mid) as f32 / (half * 2.2)).powi(2)).max(0.0);
                 for y in floor..floor + 5 {
@@ -199,6 +209,9 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
     //? Girders, the whole width, at every storey.
     for storey in 1..=hi / STOREY + 1 {
         let y0 = storey * STOREY - 17;
+        if !st.take() {
+            continue;
+        }
         for x in 0..wi {
             for dy in 0..17 {
                 let flange = !(4..13).contains(&dy);
@@ -218,6 +231,9 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
 
     //? Pipes: along under the girders and down beside the posts, with flanges and valves.
     for k in 0..(hi / 150) {
+        if !st.take() {
+            continue;
+        }
         let y = 40 + k * 150 + (rand01(k, 1, s + 10) * 60.0) as i32;
         let thick = 5 + (rand01(k, 2, s + 10) * 6.0) as i32;
         let x0 = (rand01(k, 3, s + 10) * wi as f32 * 0.6) as i32;
@@ -246,6 +262,9 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
     //? Posts in front of all of it, rim-lit from the doors to either side.
     for n in 0..=wi / BAY + 1 {
         let x0 = post(n);
+        if !st.take() {
+            continue;
+        }
         for y in 0..hi {
             for dx in 0..24 {
                 let edge = dx.min(23 - dx);
@@ -260,7 +279,6 @@ pub(super) fn paint_back(w: u32, h: u32, seed: u32) -> Canvas {
             }
         }
     }
-    c
 }
 
 //? What she walks on: iron plate over the furnaces' brick, dark against the glare.

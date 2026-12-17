@@ -1,4 +1,4 @@
-use super::canvas::{Canvas, Rgb, add, fbm, hash, mix, rand01, rgb, scale, value_noise};
+use super::canvas::{Canvas, Rgb, Steps, add, fbm, hash, mix, rand01, rgb, scale, value_noise};
 use super::{casting, furnace, hall, shafts};
 use crate::anchor_bell::AnchorBell;
 use crate::enemy::Enemy;
@@ -301,6 +301,28 @@ pub struct Painted {
 impl Painted {
     //? Paint every layer of `level`, for a view `screen` pixels large.
     pub fn paint(level: &LdtkLevel, screen: Vec2) -> Self {
+        Painting::new(level, screen).finish()
+    }
+}
+
+//? A floor painted a piece at a time, so the web build can spread it over frames: it has no
+//? thread to paint on. `Painted::paint` is the same done in one go, and comes out the same.
+pub struct Painting {
+    level: LdtkLevel,
+    seed: u32,
+    place: Place,
+    windows: Vec<Window>,
+    far: Canvas,
+    back: Canvas,
+    light: Canvas,
+    play: Canvas,
+    props: Option<Canvas>,
+    layer: u8,
+    steps: Steps,
+}
+
+impl Painting {
+    pub fn new(level: &LdtkLevel, screen: Vec2) -> Self {
         let seed = hash(level.cols as i32, level.rows as i32, 7);
         let level_w = (level.cols as i32 * TILE) as f32;
         let level_h = (level.rows as i32 * TILE) as f32;
@@ -310,38 +332,76 @@ impl Painted {
                 (f * level_h + (1.0 - f) * screen.y).ceil() as u32,
             )
         };
-
         let (fw, fh) = layer_size(FAR_PARALLAX);
         let (bw, bh) = layer_size(BACK_PARALLAX);
-        let dark = || Canvas::new(1, 1);
-        let (far, (back, light)) = match tone_of(level).place {
-            Place::Hall => (
-                hall::paint_far(fw, fh, seed),
-                (hall::paint_back(bw, bh, seed), dark()),
-            ),
-            Place::Shafts => (
-                shafts::paint_far(fw, fh, seed),
-                (shafts::paint_back(bw, bh, seed), dark()),
-            ),
-            Place::Furnaces => (
-                furnace::paint_far(fw, fh, seed),
-                (furnace::paint_back(bw, bh, seed), dark()),
-            ),
-            Place::Casting => (
-                casting::paint_far(fw, fh, seed),
-                (casting::paint_back(bw, bh, seed), dark()),
-            ),
-            Place::Pit => (
-                super::pit::paint_far(fw, fh, seed),
-                (super::pit::paint_back(bw, bh, seed), dark()),
-            ),
-            Place::Tower => {
-                let windows = window_rects(bw, bh);
-                (paint_far(fw, fh, seed), paint_back(bw, bh, &windows, seed))
-            }
+        let place = tone_of(level).place;
+        //* The tower's light is a layer of its own; the hall lights its wall from one.
+        let light = match place {
+            Place::Tower | Place::Hall => Canvas::new(bw, bh),
+            _ => Canvas::new(1, 1),
         };
-        let play = paint_play(level, seed);
+        Self {
+            level: level.clone(),
+            seed,
+            place,
+            windows: window_rects(bw, bh),
+            far: Canvas::new(fw, fh),
+            back: Canvas::new(bw, bh),
+            light,
+            play: Canvas::new(level_w as u32, level_h as u32),
+            props: None,
+            layer: 0,
+            steps: Steps::all(),
+        }
+    }
 
+    //? Paint until `until` (with none, to the end). True once every layer is done.
+    pub fn step(&mut self, until: Option<instant::Instant>) -> bool {
+        while self.layer < 4 {
+            let st = &mut self.steps;
+            st.start(until);
+            let seed = self.seed;
+            match (self.layer, self.place) {
+                (0, Place::Hall) => hall::paint_far(&mut self.far, seed, st),
+                (0, Place::Shafts) => shafts::paint_far(&mut self.far, seed, st),
+                (0, Place::Furnaces) => furnace::paint_far(&mut self.far, seed, st),
+                (0, Place::Casting) => casting::paint_far(&mut self.far, seed, st),
+                (0, Place::Pit) => super::pit::paint_far(&mut self.far, seed, st),
+                (0, Place::Tower) => paint_far(&mut self.far, seed, st),
+                (1, Place::Hall) => hall::paint_back(&mut self.back, &mut self.light, seed, st),
+                (1, Place::Shafts) => shafts::paint_back(&mut self.back, seed, st),
+                (1, Place::Furnaces) => furnace::paint_back(&mut self.back, seed, st),
+                (1, Place::Casting) => casting::paint_back(&mut self.back, seed, st),
+                (1, Place::Pit) => super::pit::paint_back(&mut self.back, seed, st),
+                (1, Place::Tower) => {
+                    paint_back(&mut self.back, &mut self.light, &self.windows, seed, st)
+                }
+                (2, _) => paint_play(&mut self.play, &self.level, seed, st),
+                _ => {
+                    if st.take() {
+                        self.props = Some(paint_atlas());
+                    }
+                }
+            }
+            if !self.steps.finished() {
+                return false;
+            }
+            if self.layer == 1 && self.place == Place::Hall {
+                self.light = Canvas::new(1, 1); //* only lit the wall
+            }
+            self.layer += 1;
+            self.steps = Steps::all();
+            //* Out of time between two layers: the next starts next time.
+            if until.is_some_and(|t| instant::Instant::now() >= t) && self.layer < 4 {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn finish(mut self) -> Painted {
+        while !self.step(None) {}
+        let level = &self.level;
         let chain_tops = level
             .entities
             .iter()
@@ -357,19 +417,19 @@ impl Painted {
             .map(|e| Vec2::new(e.px[0], floor_below(level, Vec2::new(e.px[0], e.px[1]))))
             .collect();
 
-        Self {
-            far,
-            back,
-            light,
-            play,
-            props: paint_atlas(),
-            level_w,
-            level_h,
+        Painted {
+            level_w: (level.cols as i32 * TILE) as f32,
+            level_h: (level.rows as i32 * TILE) as f32,
             chain_tops,
             shrines,
-            shafts: tone_of(level).place == Place::Shafts,
+            shafts: self.place == Place::Shafts,
             great_bell: level.identifier == "Floor5_CastingFloor",
             pools: pools(level),
+            far: self.far,
+            back: self.back,
+            light: self.light,
+            play: self.play,
+            props: self.props.unwrap_or_else(paint_atlas),
         }
     }
 }
@@ -1175,8 +1235,8 @@ fn skyline(w: u32, seed: u32, near: bool) -> Vec<Building> {
     out
 }
 
-fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
-    let mut c = Canvas::new(w, h);
+fn paint_far(c: &mut Canvas, seed: u32, st: &mut Steps) {
+    let (w, h) = (c.w, c.h);
     let s = seed.wrapping_add(1);
     let far = skyline(w, s.wrapping_add(1), false);
     let near = skyline(w, s.wrapping_add(2), true);
@@ -1191,6 +1251,9 @@ fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
     };
 
     for y in 0..h as i32 {
+        if !st.take() {
+            continue;
+        }
         for x in 0..w as i32 {
             let t = (y as f32 / HORIZON as f32).clamp(0.0, 1.0).powf(1.25);
             let mut col = ramp(&SKY, t, x, y);
@@ -1255,9 +1318,12 @@ fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
             c.set(x, y, col, 1.0);
         }
     }
-    paint_deep(&mut c, s.wrapping_add(40));
+    paint_deep(c, s.wrapping_add(40), st);
     //? Early stars, high up.
     for i in 0..50 {
+        if !st.take() {
+            continue;
+        }
         let x = (rand01(i, 0, s.wrapping_add(3)) * w as f32) as i32;
         let y = (rand01(i, 1, s.wrapping_add(3)) * 64.0) as i32;
         if !cloud(x, y) {
@@ -1267,7 +1333,6 @@ fn paint_far(w: u32, h: u32, seed: u32) -> Canvas {
             }
         }
     }
-    c
 }
 
 //? The air below the city, from the dusk mist at its feet to the glow of the foundry.
@@ -1284,7 +1349,7 @@ const DEEP_AIR: [Rgb; 7] = [
 //? Below the city, what the lower windows see on the way down. The windows are narrow, so
 //? it is all big plain shapes: the city's feet lost in mist, wooded ridges one behind
 //? another, an aqueduct, then the foundry's chimneys and its runs of molten metal.
-fn paint_deep(c: &mut Canvas, s: u32) {
+fn paint_deep(c: &mut Canvas, s: u32, st: &mut Steps) {
     let (w, h) = (c.w as i32, c.h as i32);
     let air = |x: i32, y: i32| {
         let t = (y - HORIZON) as f32 / (h - HORIZON).max(1) as f32;
@@ -1292,6 +1357,9 @@ fn paint_deep(c: &mut Canvas, s: u32) {
         ramp(&DEEP_AIR, t + mist * 0.12, x, y)
     };
     for y in HORIZON..h {
+        if !st.take() {
+            continue;
+        }
         for x in 0..w {
             let t = ((y - HORIZON) as f32 / 42.0).min(1.0);
             let city = c.get(x, y).map_or(CITY_BODY, |(col, _)| col);
@@ -1300,8 +1368,17 @@ fn paint_deep(c: &mut Canvas, s: u32) {
     }
 
     //? A ridge: `near` is how dark it stands against the air; its foot goes into mist.
-    let ridge = |c: &mut Canvas, base: i32, rise: f32, near: f32, trees: bool, seed: u32| {
+    let ridge = |c: &mut Canvas,
+                 st: &mut Steps,
+                 base: i32,
+                 rise: f32,
+                 near: f32,
+                 trees: bool,
+                 seed: u32| {
         for x in 0..w {
+            if !st.take() {
+                continue;
+            }
             let line = fbm(x as f32 * 0.011, 2.0, seed, 3);
             let mut top = base - (line * rise) as i32;
             if trees {
@@ -1322,13 +1399,16 @@ fn paint_deep(c: &mut Canvas, s: u32) {
             }
         }
     };
-    ridge(c, 238, 52.0, 0.28, false, s + 10);
-    ridge(c, 272, 56.0, 0.48, false, s + 11);
-    ridge(c, 318, 60.0, 0.72, true, s + 12);
+    ridge(c, st, 238, 52.0, 0.28, false, s + 10);
+    ridge(c, st, 272, 56.0, 0.48, false, s + 11);
+    ridge(c, st, 318, 60.0, 0.72, true, s + 12);
 
     //? The aqueduct across the valley: small arches, so a window shows more than one.
     let (deck, span, pier) = (350, 20, 4);
     for y in deck..(deck + 58).min(h) {
+        if !st.take() {
+            continue;
+        }
         for x in 0..w {
             let (d, lx) = (y - deck, x.rem_euclid(span));
             let half = (span - pier) as f32 / 2.0;
@@ -1346,10 +1426,13 @@ fn paint_deep(c: &mut Canvas, s: u32) {
             c.set(x, y, mix(stone, air(x, y), fade), 1.0);
         }
     }
-    ridge(c, 432, 54.0, 0.4, true, s + 13);
+    ridge(c, st, 432, 54.0, 0.4, true, s + 13);
 
     //? The foundry's chimneys: thin, tapering, a lit mouth, smoke leaning one way.
     for i in 0..w / 24 + 1 {
+        if !st.take() {
+            continue;
+        }
         let r = |k: i32| rand01(i, k, s + 20);
         let x0 = i * 24 + (r(0) * 12.0) as i32;
         let (base, tall) = (548, 46 + (r(1) * 52.0) as i32);
@@ -1374,12 +1457,15 @@ fn paint_deep(c: &mut Canvas, s: u32) {
         }
         c.fill_rect(x0 - 1, top - 1, 3, 2, MOLTEN, 1.0);
     }
-    ridge(c, 560, 40.0, 0.8, false, s + 14);
+    ridge(c, st, 560, 40.0, 0.8, false, s + 14);
 
     //? The runs: molten metal winding between banks of slag.
     for (n, base) in [(0, 612), (1, 650), (2, 704)] {
         let wide = 3.5 + n as f32 * 2.5;
         for x in 0..w {
+            if !st.take() {
+                continue;
+            }
             let xf = x as f32;
             let mid = base as f32 + (xf * 0.018 + n as f32 * 2.1).sin() * 7.0;
             for y in (base - 34).max(0)..(base + 60).min(h) {
@@ -1578,9 +1664,12 @@ fn crack(c: &mut Canvas, mut x: f32, mut y: f32, len: i32, seed: u32, depth: u32
 }
 
 //? Age on the back wall: soot over and under the windows, damp, chipped blocks and cracks.
-fn weather_back(c: &mut Canvas, windows: &[Window], s: u32) {
+fn weather_back(c: &mut Canvas, windows: &[Window], s: u32, st: &mut Steps) {
     let (w, h) = (c.w as i32, c.h as i32);
     for y in 0..h {
+        if !st.take() {
+            continue;
+        }
         for x in 0..w {
             let Some((col, a)) = c.get(x, y) else {
                 continue;
@@ -1615,6 +1704,9 @@ fn weather_back(c: &mut Canvas, windows: &[Window], s: u32) {
     }
     //? Soot: streaks down from the sills, a stain over the arches.
     for win in windows.iter().filter(|w| !w.deep) {
+        if !st.take() {
+            continue;
+        }
         for x in win.x - 4..win.x + win.w + 4 {
             let streak = 0.5 + 0.5 * value_noise(x as f32 * 0.4, 0.0, s + 41);
             for d in 0..46 {
@@ -1639,6 +1731,9 @@ fn weather_back(c: &mut Canvas, windows: &[Window], s: u32) {
     //? Cracks, spread over the wall.
     let n = (w * h / 40000).max(3);
     for i in 0..n {
+        if !st.take() {
+            continue;
+        }
         let x = rand01(i, 1, s + 51) * w as f32;
         let y = rand01(i, 2, s + 51) * h as f32;
         let len = 10 + (rand01(i, 3, s + 51) * 30.0) as i32;
@@ -1681,10 +1776,14 @@ fn window_rects(w: u32, h: u32) -> Vec<Window> {
     out
 }
 
-fn paint_back(w: u32, h: u32, windows: &[Window], seed: u32) -> (Canvas, Canvas) {
-    let mut c = Canvas::new(w, h);
+//* `light` is the layer's light: windows' shafts and the glow from below.
+fn paint_back(c: &mut Canvas, light: &mut Canvas, windows: &[Window], seed: u32, st: &mut Steps) {
+    let (w, h) = (c.w, c.h);
     let s = seed.wrapping_add(2);
     for y in 0..h as i32 {
+        if !st.take() {
+            continue;
+        }
         let depth = y as f32 / h as f32;
         for x in 0..w as i32 {
             let window = windows.iter().find_map(|win| win.pixel(x, y));
@@ -1738,7 +1837,7 @@ fn paint_back(w: u32, h: u32, windows: &[Window], seed: u32) -> (Canvas, Canvas)
         }
     }
 
-    weather_back(&mut c, windows, s);
+    weather_back(c, windows, s, st);
     //? Chains hanging from the top are not painted: they move (hangings.rs).
 
     //? Great bells on heavy beams across the shaft.
@@ -1747,6 +1846,9 @@ fn paint_back(w: u32, h: u32, windows: &[Window], seed: u32) -> (Canvas, Canvas)
             continue;
         }
         for x in 0..w as i32 {
+            if !st.take() {
+                continue;
+            }
             for dy in 0..9 {
                 let k = if dy >= 7 { 0.4 } else { 0.62 };
                 let grain = value_noise(x as f32 * 0.4, (beam_y + dy) as f32 * 2.0, s) * 0.15;
@@ -1755,24 +1857,29 @@ fn paint_back(w: u32, h: u32, windows: &[Window], seed: u32) -> (Canvas, Canvas)
             }
         }
         for n in 0..count {
+            if !st.take() {
+                continue;
+            }
             let bx = ((n as f32 + 0.5) / count as f32 * w as f32) as i32
                 + (rand01(n, beam_y, s) * 60.0 - 30.0) as i32;
             let bw = 58 + (rand01(n, 1, s) * 26.0) as i32;
             let bh = (bw as f32 * 1.1) as i32;
             //? Yoke and straps.
             c.fill_rect(bx - 6, beam_y + 10, 12, 8, scale(IRON, 0.9), 1.0);
-            paint_bell(&mut c, bx - bw / 2, beam_y + 18, bw, bh, 0.42);
+            paint_bell(c, bx - bw / 2, beam_y + 18, bw, bh, 0.42);
         }
     }
 
     //? Light: shafts from each window falling down-right, and the glow from below.
-    let mut light = Canvas::new(w, h);
     for win in windows.iter().filter(|w| !w.deep) {
         let len = 420.0;
         for dy in 0..len as i32 {
             let y = win.y + win.h + dy;
             if y >= h as i32 {
                 break;
+            }
+            if !st.take() {
+                continue;
             }
             let t = dy as f32 / len;
             let shift = dy as f32 * 0.42;
@@ -1792,6 +1899,9 @@ fn paint_back(w: u32, h: u32, windows: &[Window], seed: u32) -> (Canvas, Canvas)
         }
     }
     for y in (h as i32 * 7 / 10)..h as i32 {
+        if !st.take() {
+            continue;
+        }
         let t = (y as f32 / h as f32 - 0.7) / 0.3;
         let a = t * t * 0.10;
         for x in 0..w as i32 {
@@ -1801,7 +1911,6 @@ fn paint_back(w: u32, h: u32, windows: &[Window], seed: u32) -> (Canvas, Canvas)
             }
         }
     }
-    (c, light)
 }
 
 pub(crate) const BRONZE_RAMP: [Rgb; 6] = [
@@ -2010,16 +2119,18 @@ fn bronze_pattern(x: i32, y: i32, s: u32) -> Rgb {
     c
 }
 
-fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
-    let w = level.cols as u32 * TILE as u32;
-    let h = level.rows as u32 * TILE as u32;
-    let mut c = Canvas::new(w, h);
+//* `c` is level-sized: `level.cols` by `level.rows` tiles.
+fn paint_play(c: &mut Canvas, level: &LdtkLevel, seed: u32, st: &mut Steps) {
+    let (w, h) = (c.w, c.h);
     let s = seed.wrapping_add(3);
     let tone = tone_of(level);
 
     //? The great bell, and the scaffolding up against it, behind everything she touches.
     if level.identifier == "Floor5_CastingFloor" {
         for y in 0..h as i32 {
+            if !st.take() {
+                continue;
+            }
             for x in 0..w as i32 {
                 let Some(bell) = casting::bell(x, y, s) else {
                     continue;
@@ -2032,16 +2143,19 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
     }
 
     for cy in 0..level.rows as i32 {
+        if !st.take() {
+            continue;
+        }
         for cx in 0..level.cols as i32 {
             match material(level, cx, cy) {
                 Some(m @ (Material::Stone | Material::Brick | Material::Bronze)) => {
-                    paint_solid_cell(&mut c, level, cx, cy, m, s)
+                    paint_solid_cell(c, level, cx, cy, m, s)
                 }
-                Some(Material::Timber) => paint_timber_cell(&mut c, level, cx, cy, s),
-                Some(Material::Molten) => paint_molten_cell(&mut c, level, cx, cy, s),
+                Some(Material::Timber) => paint_timber_cell(c, level, cx, cy, s),
+                Some(Material::Molten) => paint_molten_cell(c, level, cx, cy, s),
                 None => {
                     if opaque(level, cx, cy + 1) {
-                        paint_debris(&mut c, cx, cy, s, tone);
+                        paint_debris(c, cx, cy, s, tone);
                         if tone.place == Place::Casting {
                             for x in cx * TILE..(cx + 1) * TILE {
                                 let deep = casting::drift(x, s.wrapping_add(cy as u32));
@@ -2089,18 +2203,21 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
         })
         .collect();
     for (i, &(cx, cy)) in stone_cells.iter().enumerate() {
-        if rand01(cx, cy, s + 62) > 0.12 {
+        if rand01(cx, cy, s + 62) > 0.12 || !st.take() {
             continue;
         }
         let x = (cx * TILE) as f32 + rand01(i as i32, 1, s + 63) * TILE as f32;
         let y = (cy * TILE) as f32 + rand01(i as i32, 2, s + 63) * 4.0;
         let len = 8 + (rand01(i as i32, 3, s + 63) * 26.0) as i32;
-        crack(&mut c, x, y, len, s.wrapping_add(i as u32 * 13), 1);
+        crack(c, x, y, len, s.wrapping_add(i as u32 * 13), 1);
     }
 
     if level.identifier == "Floor5_CastingFloor" {
         //? Piles in the corners, where a floor meets a wall, and not down in the pits.
         for cy in 12..level.rows as i32 - 2 {
+            if !st.take() {
+                continue;
+            }
             for cx in 2..level.cols as i32 - 2 {
                 let floor = |k: i32| {
                     let under = material(level, cx + k, cy + 1);
@@ -2113,40 +2230,51 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
                     let room = !pit && (0..5).all(|k| floor(k * way));
                     if wall && room {
                         let face = if way > 0 { cx * TILE } else { (cx + 1) * TILE };
-                        casting::pile(&mut c, face, way, (cy + 1) * TILE, s);
+                        casting::pile(c, face, way, (cy + 1) * TILE, s);
                     }
                 }
             }
         }
-        casting::paint_post(&mut c, 27 * TILE, 126 * TILE);
+        if st.take() {
+            casting::paint_post(c, 27 * TILE, 126 * TILE);
+        }
     }
     //? Columns (decor) first: they stand behind the bells.
     for e in level.entities.iter().filter(|e| e.identifier == "Column") {
-        paint_column(&mut c, level, e.px[0] as i32, e.px[1] as i32, s);
+        if !st.take() {
+            continue;
+        }
+        paint_column(c, level, e.px[0] as i32, e.px[1] as i32, s);
     }
     //? The hall's tools, and the rails and handrails along its floors.
     for e in &level.entities {
+        if !st.take() {
+            continue;
+        }
         let x = e.px[0] as i32;
         let cy = (e.px[1] as i32 - 1).div_euclid(TILE) + 1;
         match e.identifier.as_str() {
-            "Lathe" => hall::paint_lathe(&mut c, x, cy * TILE),
+            "Lathe" => hall::paint_lathe(c, x, cy * TILE),
             "Cart" => {
                 let walkable = |cx: &i32| opaque(level, *cx, cy) && !opaque(level, *cx, cy - 1);
                 let here = x.div_euclid(TILE);
                 let left = (0..here).rev().take_while(walkable);
                 for cx in left.chain((here..level.cols as i32).take_while(walkable)) {
-                    hall::paint_rail(&mut c, cx * TILE, cy * TILE);
+                    hall::paint_rail(c, cx * TILE, cy * TILE);
                 }
-                hall::paint_cart(&mut c, x, cy * TILE);
+                hall::paint_cart(c, x, cy * TILE);
             }
             _ => {}
         }
     }
     if tone.place == Place::Hall {
         for cy in 1..level.rows as i32 {
+            if !st.take() {
+                continue;
+            }
             for cx in 0..level.cols as i32 {
                 if material(level, cx, cy) == Some(Material::Bronze) && !opaque(level, cx, cy - 1) {
-                    hall::paint_handrail(&mut c, cx * TILE, cy * TILE);
+                    hall::paint_handrail(c, cx * TILE, cy * TILE);
                 }
             }
         }
@@ -2155,6 +2283,9 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
 
     //? Contact shadows: air next to a surface darkens, so ledges stand off the wall behind.
     for y in 0..h as i32 {
+        if !st.take() {
+            continue;
+        }
         for x in 0..w as i32 {
             if c.get(x, y).is_some_and(|(_, a)| a > 0.0) {
                 continue;
@@ -2182,6 +2313,9 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
 
     //? Light over the whole floor: cool from the sky above, warm from the foundry below.
     for y in 0..h as i32 {
+        if !st.take() {
+            continue;
+        }
         let v = y as f32 / h as f32;
         let bright = 1.0 - 0.28 * v;
         let warm = v.powi(3) * tone.below_k;
@@ -2207,7 +2341,6 @@ fn paint_play(level: &LdtkLevel, seed: u32) -> Canvas {
             }
         }
     }
-    c
 }
 
 //? A column set back from the play plane: darker than anything she can touch, so it reads as
@@ -2763,10 +2896,19 @@ mod tests {
 
     const FOUNDRY: &str = include_str!("../../assets/levels/foundry.ldtk");
 
+    fn play_of(level: &LdtkLevel, seed: u32) -> Canvas {
+        let mut c = Canvas::new(
+            level.cols as u32 * TILE as u32,
+            level.rows as u32 * TILE as u32,
+        );
+        paint_play(&mut c, level, seed, &mut Steps::all());
+        c
+    }
+
     #[test]
     fn floor_one_paints_every_solid_cell() {
         let level = crate::ldtk::read_level(FOUNDRY, Some("Floor1_BellTower")).unwrap();
-        let play = paint_play(&level, 1);
+        let play = play_of(&level, 1);
         assert_eq!(play.w, level.cols as u32 * 16);
         //? The middle of the tower's left wall is painted and opaque.
         let (_, a) = play.get(8, 400).unwrap();
@@ -2779,7 +2921,7 @@ mod tests {
     #[test]
     fn decor_is_painted_where_placed() {
         let level = crate::ldtk::read_level(FOUNDRY, Some("Floor1_BellTower")).unwrap();
-        let play = paint_play(&level, 7);
+        let play = play_of(&level, 7);
         for e in level.entities.iter().filter(|e| e.identifier == "Column") {
             let (x, y) = (e.px[0] as i32, e.px[1] as i32 + 40);
             let (_, a) = play.get(x, y).unwrap();
@@ -2791,7 +2933,7 @@ mod tests {
     fn columns_carry_what_is_above_them() {
         for floor in ["Floor1_BellTower", "Floor2_TuningHall"] {
             let level = crate::ldtk::read_level(FOUNDRY, Some(floor)).unwrap();
-            let play = paint_play(&level, 7);
+            let play = play_of(&level, 7);
             for e in level.entities.iter().filter(|e| e.identifier == "Column") {
                 let (x, placed) = (e.px[0] as i32, e.px[1] as i32);
                 let top = column_top(&level, x, placed);
@@ -2807,7 +2949,8 @@ mod tests {
     #[test]
     fn windows_are_open_and_walls_are_not() {
         let windows = window_rects(800, 900);
-        let (back, _) = paint_back(800, 900, &windows, 3);
+        let (mut back, mut light) = (Canvas::new(800, 900), Canvas::new(800, 900));
+        paint_back(&mut back, &mut light, &windows, 3, &mut Steps::all());
         let w = &windows[0];
         let (_, a) = back.get(w.x + LIGHT_W / 2, w.y + w.h - 4).unwrap();
         assert_eq!(a, 0.0);

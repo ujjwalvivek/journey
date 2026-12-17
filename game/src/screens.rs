@@ -101,6 +101,7 @@ pub(crate) enum Item {
     Effects,
     Fullscreen,
     Shake,
+    Fps,
     BeatCue,
     Counter,
     //? A gamepad's X and Y buttons, when the engine's guess is wrong.
@@ -187,6 +188,8 @@ pub struct Settings {
     pub effects: u8,
     pub fullscreen: bool,
     pub shake: bool,
+    //* Frames per second, top right on every screen.
+    pub fps: bool,
     //* Accessibility: a visual pulse on every beat during a fight.
     pub beat_cue: bool,
     //* Parries and deaths, bottom right in play.
@@ -202,6 +205,7 @@ impl Default for Settings {
             effects: 10,
             fullscreen: true,
             shake: true,
+            fps: false,
             beat_cue: false,
             counter: true,
             gamepad_xy: GamepadSwap::Auto,
@@ -318,7 +322,7 @@ impl Menus {
                 if native {
                     v.push(Item::Fullscreen);
                 }
-                v.extend([Item::Shake, Item::BeatCue, Item::Counter]);
+                v.extend([Item::Shake, Item::Fps, Item::BeatCue, Item::Counter]);
                 v.push(Item::GamepadXy);
                 return v;
             }
@@ -355,6 +359,7 @@ impl Menus {
             Item::Effects => ("EFFECTS", Some(self.settings.effects.to_string())),
             Item::Fullscreen => ("FULLSCREEN", on(self.settings.fullscreen)),
             Item::Shake => ("SCREEN SHAKE", on(self.settings.shake)),
+            Item::Fps => ("FPS COUNTER", on(self.settings.fps)),
             Item::BeatCue => ("BEAT CUE", on(self.settings.beat_cue)),
             Item::Counter => ("COUNTER", on(self.settings.counter)),
             Item::GamepadXy => (
@@ -688,6 +693,7 @@ impl Menus {
             //? The settings are on the full screen (pages.rs).
             Item::Fullscreen
             | Item::Shake
+            | Item::Fps
             | Item::BeatCue
             | Item::Counter
             | Item::Master
@@ -707,6 +713,7 @@ impl Menus {
             Item::Effects => s.effects = step(s.effects),
             Item::Fullscreen => s.fullscreen = !s.fullscreen,
             Item::Shake => s.shake = !s.shake,
+            Item::Fps => s.fps = !s.fps,
             Item::BeatCue => s.beat_cue = !s.beat_cue,
             Item::Counter => s.counter = !s.counter,
             Item::GamepadXy => s.gamepad_xy = s.gamepad_xy.step(delta),
@@ -1321,6 +1328,13 @@ pub fn draw_hold(
 
 //? Blows answered and deaths on this descent, ending at `at` (bottom right): her fork
 //? and a skull, each with its number. Quiet: it is there to look at, not to read in a fight.
+//? Frames per second, its right edge at `top_right`, in the corner of every screen.
+pub fn draw_fps(ctx: &mut Context<JourneyAction>, font: &Font, top_right: Vec2, fps: f32) {
+    let text = format!("{:.0} FPS", fps);
+    let at = Vec2::new(top_right.x - Font::width(&text, 1.0), top_right.y);
+    font.draw(ctx, &text, at, 1.0, TITLE_COLOUR, 0.75);
+}
+
 pub fn draw_tally(
     ctx: &mut Context<JourneyAction>,
     font: &Font,

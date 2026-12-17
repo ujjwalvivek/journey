@@ -272,6 +272,7 @@ fn about(item: Item) -> &'static str {
         Item::Effects => "BLOWS, BELLS, STEPS AND MACHINES.",
         Item::Fullscreen => "THE WHOLE SCREEN, OR A WINDOW.",
         Item::Shake => "THE VIEW JOLTS UNDER HEAVY BLOWS.",
+        Item::Fps => "FRAMES PER SECOND, IN THE TOP RIGHT CORNER.",
         Item::BeatCue => "A LIGHT ON EVERY BEAT OF A FIGHT, FOR PLAYING WITHOUT SOUND.",
         Item::Counter => "BLOWS ANSWERED AND DEATHS, IN THE CORNER.",
         Item::GamepadXy => "THE X AND Y BUTTONS ON A GAMEPAD. AUTO GOES BY THE PAD AND ITS DRIVER.",

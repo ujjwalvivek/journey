@@ -33,15 +33,15 @@ function hasConnectedGamepad(): boolean {
     }
 }
 
-//? Wait for a keyboard key or a gamepad button before loading the engine at all.
+//? Wait for a key, a click or tap, or a gamepad button before loading the engine at all.
 function waitForInput(): Promise<void> {
     const gateHint = document.getElementById("gate-hint");
 
     const setHint = () => {
         if (!gateHint) return;
         gateHint.textContent = hasConnectedGamepad()
-            ? "Gamepad connected: press a button, or any key."
-            : "Use a keyboard, or connect a gamepad.";
+            ? "Gamepad connected: press a button, any key, or click."
+            : "Press any key, click, or connect a gamepad.";
     };
     setHint();
 
@@ -53,6 +53,8 @@ function waitForInput(): Promise<void> {
             if (done) return;
             done = true;
             window.removeEventListener("keydown", onKeyDown, true);
+            window.removeEventListener("pointerdown", onPointer, true);
+            window.removeEventListener("pointerup", onPointer, true);
             window.removeEventListener("gamepadconnected", setHint);
             window.removeEventListener("gamepaddisconnected", setHint);
             cancelAnimationFrame(frame);
@@ -61,6 +63,17 @@ function waitForInput(): Promise<void> {
 
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.repeat) return;
+            finish();
+        };
+
+        //? Mouse, touch and pen all arrive as pointer events; only the primary button counts.
+        //? Browsers count a mouse press as a user gesture on the way down, but a touch or
+        //? pen only on the way up, so start on whichever one unlocks audio.
+        const onPointer = (event: PointerEvent) => {
+            if (event.button !== 0) return;
+            const mouse = event.pointerType === "mouse";
+            if ((event.type === "pointerdown") !== mouse) return;
+            event.preventDefault();
             finish();
         };
 
@@ -74,6 +87,8 @@ function waitForInput(): Promise<void> {
         };
 
         window.addEventListener("keydown", onKeyDown, true);
+        window.addEventListener("pointerdown", onPointer, true);
+        window.addEventListener("pointerup", onPointer, true);
         window.addEventListener("gamepadconnected", setHint);
         window.addEventListener("gamepaddisconnected", setHint);
         requestAnimationFrame(poll);

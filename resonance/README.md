@@ -1,12 +1,10 @@
 # Resonance
 
+[![journey-sound](https://echopoint.ujjwalvivek.com/svg/badges/cargo?crate=journey-sound&leftText=journey-sound&logo=rust&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://crates.io/crates/journey-sound) [![docs](https://echopoint.ujjwalvivek.com/svg/badges/docs?logo=docs&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://docs.journey.ujjwalvivek.com/AUDIO.html) [![license](https://echopoint.ujjwalvivek.com/svg/badges/custom?leftText=license&rightText=MIT&logo=github&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://github.com/ujjwalvivek/journey/blob/main/LICENSE)
+
 A zero-dependency, `no_std` DSP audio synthesis primitive in Rust.
 
 Resonance generates sound directly from CPU math with zero heap allocations, zero external dependencies, and zero reliance on floating-point trigonometry at runtime.
-
-[![Crates.io](https://img.shields.io/crates/v/journey-sound.svg?style=for-the-badge&logo=rust&logoColor=white&label=crate)](https://crates.io/crates/journey-sound)
-[![Docs](https://img.shields.io/badge/docs-journey.ujjwalvivek.com-blue?style=for-the-badge&logo=rust&logoColor=white&label=docs)](https://docs.journey.ujjwalvivek.com)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=for-the-badge&logo=github&logoColor=white&label=license)](LICENSE)
 
 ## Architecture
 

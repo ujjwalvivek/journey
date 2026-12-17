@@ -12,19 +12,20 @@ Baseline: `dc7d07c` (`v1.4.1`, Nov 19 2026). MVP2 tip: `07618ed` (64 commits, `d
 | Tracked tree size     |   26.38 MiB |                   516.77 MiB | +490.4 MiB (19.6×) |
 | Media directory       |           — |        128 files, 479.63 MiB | 92.8% of MVP2 tree |
 | Docs                  |    5.59 MiB |                    13.53 MiB |              +142% |
-| Game assets           |   20.04 MiB |                    22.74 MiB |             +13.5% |
+| Game assets (tracked) |   19.67 MiB |                    20.99 MiB |              +6.7% |
 | Rust lines (files)    | 20,107 (59) |                 60,348 (129) |            +200.1% |
 | `game/src`            |      10,369 |                       48,870 |              +371% |
 | `engine/src`          |       5,827 |                        6,658 |             +14.3% |
 | `resonance`           |       1,632 |                        2,126 |             +30.3% |
 | `cadence`             |         943 |                          943 |                  0 |
-| `#[test]` occurrences |          84 |                          259 |               3.1× |
+| `#[test]` in `src/`   |          84 |                          259 |               3.1× |
+| `#[test]` everywhere  |         127 |                          302 |               2.4× |
 | Cargo tests passing   |         125 |                          300 |     2.4×, 0 failed |
 | Entire git diff       |           — | 349 files, +186,166 / −1,744 |                  — |
 
 Notes:
 
-- The JSON line total is 141,187, dominated by LDtk levels: `dev.ldtk` 51,030 lines and `foundry.ldtk` 87,849 lines (+138,879 added lines in three asset files).
+- The JSON line total is 141,187, dominated by LDtk levels: `dev.ldtk` 51,030 lines and `foundry.ldtk` 87,849 lines (+138,879 added lines in those two files).
 - Per area: `game/src` 79 files +39,771/−1,270; tools 24 files +2,289; docs 66 files +2,401; engine 12 files +979; examples +398; web +39/−89.
 - Largest tracked files are teaser media: `media/teaser/takes/fw.mkv` 75.5 MB, `media/teaser/teaser.mp4` 59.5 MB.
 
@@ -36,21 +37,23 @@ Same toolchain: rustc/cargo 1.100.0, 24 cores, fresh release target directories.
 | --------------------------- | -----------------------: | -----------------------: | -----: |
 | Native build (fresh target) |                  27.69 s |                  31.58 s |   +14% |
 | Release binary              | 22,671,120 B (21.62 MiB) | 25,521,568 B (24.34 MiB) | +12.6% |
-| `.text`                     |             15,945,261 B |             18,513,989 B | +16.1% |
+| text (`size`)               |             15,945,261 B |             18,513,989 B | +16.1% |
 | `.data`                     |              1,054,912 B |              1,084,208 B |  +2.8% |
 | `.bss`                      |                  9,404 B |                  8,316 B | −11.6% |
-| Clippy `-D warnings`        |                   clean¹ |                    clean |      — |
+| Clippy `-D warnings`        |                    clean |                    clean |      — |
 | Tests                       |               125 passed |               300 passed |   2.4× |
+
+The text row is the text column of `size`, which counts code and read-only data together.
 
 ## Web payload
 
-Fresh target builds, pinned `wasm-pack 0.15.1`. "Patched MVP1" is the temp copy with the wasm `webgl` feature added.
+Fresh target builds, pinned `wasm-pack 0.15.1`.
 
 | Metric                    |                 MVP1 shipped |          MVP1 + WebGL¹ |                          MVP2 |
 | ------------------------- | ---------------------------: | ---------------------: | ----------------------------: |
 | Web build (fresh target)  |                      29.07 s |                      — |                       55.66 s |
 | game wasm-pack step       |                      24.14 s |                      — |                       50.75 s |
-| `game_bg.wasm` raw        |       4,440,324 B (4.24 MiB) | 7,107,881 B (6.78 MiB) |        9,065,987 B (8.65 MiB) |
+| `game_bg.wasm` raw        |       4,440,324 B (4.23 MiB) | 7,107,881 B (6.78 MiB) |        9,065,987 B (8.65 MiB) |
 | `game_bg.wasm` gzip -9    |                  2,188,688 B |            3,118,847 B |                   3,507,303 B |
 | `game_bg.wasm` brotli -11 |                  1,774,309 B |            2,418,848 B |                   2,689,161 B |
 | `game.js` glue            | 95,822 B pkg / 58,501 B dist |      — / 92,867 B dist | 145,346 B pkg / 92,867 B dist |
@@ -59,10 +62,12 @@ Fresh target builds, pinned `wasm-pack 0.15.1`. "Patched MVP1" is the temp copy 
 | Full `dist/` gzip -9      |                  2,333,945 B |            3,267,927 B |                   3,606,323 B |
 | Full `dist/` brotli -11   |                  1,904,805 B |            2,553,884 B |                   2,774,429 B |
 
+¹ MVP1 with the wasm `webgl` feature added, built from a temporary copy. It was never released.
+
 Notes:
 
 - As shipped, MVP1's wasm is half the size of MVP2's (+104%), but it cannot start on WebGL2-only browsers.
-- Compared on the same WebGL backend: wasm +27.6% raw / +12.4% gzip for `game_bg.wasm`; full dist gzip +10.4%; brotli +8.6%.
+- Compared on the same WebGL backend: wasm +27.6% raw / +12.5% gzip for `game_bg.wasm`; full dist gzip +10.4%; brotli +8.6%.
 - MVP2 also adds icon files (12 dist files vs 9).
 
 ## Web performance
@@ -94,7 +99,7 @@ Headless gamescope 1080p60 + null Pulse sink, release binaries, 3 runs each.
 | ------------------------------ | ----------------------: | ----------------------: | ------: |
 | Launch → first presented frame |                  0.87 s |                  2.11 s | +1.24 s |
 | Idle CPU, % of one core        |                   4.05% |                  13.63% |    3.4× |
-| CPU seconds / 10 s             |                  0.41 s |                  1.39 s |    3.4× |
+| CPU seconds / 10 s             |                  0.41 s |                  1.36 s |    3.4× |
 | Approx CPU per 60 Hz frame     |                 0.68 ms |                 2.27 ms |    3.4× |
 | Avg PSS                        | 220,419 KiB (215.3 MiB) | 577,036 KiB (563.5 MiB) | +161.8% |
 | Avg RSS                        | 301,365 KiB (294.3 MiB) | 624,039 KiB (609.4 MiB) | +107.1% |
@@ -103,7 +108,7 @@ Key observation: The native PSS jump (+348 MiB) mirrors the web WASM memory jump
 
 ## Findings and takeaways
 
-1. **Web startup and memory are the real regression.** 0.57 s → 6.16 s to first frame and 31 MiB → 393 MiB WASM memory, with Zen PSS up ~354 MiB. The cause is almost certainly the synchronous single-threaded `AudioAssets::load()` synthesis on wasm. Deferring audio, chunking/slicing it across tasks, pre-rendering assets at build time, or lazily rendering address this directly.
+1. **Web startup and memory are the real regression.** 0.57 s → 6.16 s to first frame and 31 MiB → 393 MiB WASM memory, with Zen PSS up ~346 MiB. The cause is almost certainly the synchronous single-threaded `AudioAssets::load()` synthesis on wasm. Deferring audio, chunking/slicing it across tasks, pre-rendering assets at build time, or lazily rendering address this directly.
 2. **Holding every rendered sound resident is costly on both targets.** Native idle PSS is +348 MiB even though rendering is parallelized there. Rendering on demand or caching fewer full-length buffers would improve both web and native footprint.
 3. **Payload:** as-shipped MVP1→MVP2 is a 2× web bundle (+104% wasm) but that overstates regression because shipped MVP1 lacked WebGL. Same-backend comparison is +27.6% wasm raw, +10.4% full dist gzip, +8.6% brotli.
 4. **Native binary grew modestly:** +12.6% file, +16.1% text. CPU per frame is 3.4× higher (4.05% → 13.63% of one core) though still far below one core at 60 fps; the bigger concern is low-end/web CPU.

@@ -1,0 +1,173 @@
+<!DOCTYPE HTML>
+<html lang="{{ language }}" class="foundry" dir="{{ text_direction }}">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ title }}</title>
+    {{#if is_print }}
+    <meta name="robots" content="noindex">
+    {{/if}}
+    {{#if base_url}}
+    <base href="{{ base_url }}">
+    {{/if}}
+    {{> head}}
+    <meta name="description" content="{{ description }}">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0a0a0d">
+    <meta property="og:title" content="{{ title }}">
+    <meta property="og:description" content="{{ description }}">
+    {{#if favicon_svg}}
+    <link rel="icon" href="{{ resource "favicon.svg" }}">
+    {{/if}}
+    {{#if favicon_png}}
+    <link rel="shortcut icon" href="{{ resource "favicon.png" }}">
+    {{/if}}
+    {{#if copy_fonts}}
+    <link rel="stylesheet" href="{{ resource "fonts/fonts.css" }}">
+    {{/if}}
+    {{#each additional_css}}
+    <link rel="stylesheet" href="{{ resource this }}">
+    {{/each}}
+    <script>
+        var path_to_root = "{{ path_to_root }}";
+        (function () {
+            var theme = null;
+            try { theme = localStorage.getItem("journey-theme"); } catch (e) { }
+            if (theme !== "foundry" && theme !== "manual") { theme = "foundry"; }
+            document.documentElement.className = theme + " js";
+        })();
+    </script>
+</head>
+<body class="{{#if is_print}}is-print{{/if}}">
+    <a class="skip" href="#content">Skip to the page</a>
+
+    <header class="bar">
+        <button class="bar-menu" id="rail-toggle" type="button" aria-controls="rail" aria-expanded="false" aria-label="Chapters">
+            <span></span><span></span><span></span>
+        </button>
+        <a class="mark" href="{{ path_to_root }}index.html" aria-label="{{ book_title }}, first page">
+            <span class="mark-name">Journey</span>
+            <span class="mark-sub">Engine docs</span>
+        </a>
+        <nav class="bar-links" aria-label="Elsewhere">
+            <a href="https://journey.ujjwalvivek.com">Play</a>
+            <a href="https://crates.io/crates/journey-engine">Crate</a>
+            {{#if git_repository_url}}
+            <a href="{{ git_repository_url }}">Source</a>
+            {{/if}}
+        </nav>
+        {{#if search_enabled}}
+        <button id="search-toggle" class="bar-search" type="button" aria-label="Search the docs" aria-expanded="false" aria-keyshortcuts="S" aria-controls="search-wrapper">
+            <span>Search</span><kbd>S</kbd>
+        </button>
+        {{/if}}
+        <button id="theme-switch" class="bar-theme" type="button" aria-label="Switch between the dark and the light page">
+            <span class="dot"></span>
+        </button>
+    </header>
+
+    {{#if search_enabled}}
+    <div id="search-wrapper" class="search hidden" role="dialog" aria-label="Search">
+        <div class="search-panel">
+            <form id="searchbar-outer" class="search-form">
+                <input type="search" id="searchbar" name="searchbar" placeholder="Search the engine docs" autocomplete="off" aria-controls="searchresults-outer" aria-describedby="searchresults-header">
+            </form>
+            <div id="searchresults-outer" class="search-results hidden">
+                <div id="searchresults-header" class="search-header"></div>
+                <ul id="searchresults"></ul>
+            </div>
+        </div>
+    </div>
+    {{/if}}
+
+    <div class="hero" aria-hidden="true">
+        <img src="{{ path_to_root }}media/cover.webp" alt="" width="1600" height="900">
+        <div class="hero-text">
+            <p class="hero-kicker">Journey engine docs</p>
+            <p class="hero-line">{{ description }}</p>
+            <p class="hero-actions">
+                <a class="button" href="{{ path_to_root }}ENGINE_API.html" tabindex="-1">Read the API</a>
+                <a class="button quiet" href="https://journey.ujjwalvivek.com" tabindex="-1">Play the game</a>
+            </p>
+        </div>
+    </div>
+
+    <div class="frame">
+        <nav id="rail" class="rail" aria-label="Chapters">
+            <p class="rail-title">The way down</p>
+            {{#toc}}{{/toc}}
+        </nav>
+
+        <div id="content" class="page">
+            <p class="kicker" id="kicker"></p>
+            <main>
+                {{{ content }}}
+            </main>
+
+            <nav class="turn" aria-label="Next and previous page">
+                {{#previous}}
+                <a rel="prev" class="turn-prev" href="{{ path_to_root }}{{ link }}" aria-keyshortcuts="Left">
+                    <span class="turn-label">Back up</span>
+                    <span class="turn-name">{{ name }}</span>
+                </a>
+                {{/previous}}
+                {{#next}}
+                <a rel="next prefetch" class="turn-next" href="{{ path_to_root }}{{ link }}" aria-keyshortcuts="Right">
+                    <span class="turn-label">Further down</span>
+                    <span class="turn-name">{{ name }}</span>
+                </a>
+                {{/next}}
+            </nav>
+        </div>
+
+        <aside class="outline" aria-label="On this page">
+            <p class="outline-title">On this page</p>
+            <ol id="outline"></ol>
+            <p class="outline-tools">
+                {{#if git_repository_edit_url}}
+                <a href="{{ git_repository_edit_url }}">Edit this page</a>
+                {{/if}}
+                {{#if print_enable}}
+                <a href="{{ path_to_root }}print.html">The whole book on one page</a>
+                {{/if}}
+            </p>
+        </aside>
+    </div>
+
+    <footer class="foot">
+        <p class="foot-mark">Journey</p>
+        <p>A 2D game engine written from scratch in Rust on wgpu. Licensed under MIT.</p>
+        <p class="foot-links">
+            <a href="https://crates.io/crates/journey-engine">journey-engine</a>
+            <a href="https://crates.io/crates/journey-sound">journey-sound</a>
+            <a href="https://crates.io/crates/journey-sequencer">journey-sequencer</a>
+            <a href="https://www.npmjs.com/package/@ujjwalvivek/journey-engine">npm</a>
+            <a href="https://ujjwalvivek.com/blog/">Blog</a>
+        </p>
+    </footer>
+
+    {{#if live_reload_endpoint}}
+    <script>
+        const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const socket = new WebSocket(wsProtocol + "//" + location.host + "/" + "{{{live_reload_endpoint}}}");
+        socket.onmessage = function (event) { if (event.data === "reload") { socket.close(); location.reload(); } };
+        window.onbeforeunload = function () { socket.close(); };
+    </script>
+    {{/if}}
+
+    {{#if search_js}}
+    <script src="{{ resource "elasticlunr.min.js" }}"></script>
+    <script src="{{ resource "mark.min.js" }}"></script>
+    <script src="{{ resource "searcher.js" }}"></script>
+    {{/if}}
+    <script src="{{ resource "highlight.js" }}"></script>
+    {{#each additional_js}}
+    <script src="{{ resource this }}"></script>
+    {{/each}}
+
+    {{#if is_print}}
+    <script>
+        window.addEventListener('load', function () { window.setTimeout(window.print, 100); });
+    </script>
+    {{/if}}
+</body>
+</html>

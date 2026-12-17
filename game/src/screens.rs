@@ -60,6 +60,8 @@ const WELL_MENU_STEP: f32 = 15.0;
 //? The bell title: the angle between words cast round the sound bow.
 const BELL_STEP: f32 = 0.62;
 const BELL_MENU_SCALE: f32 = 2.0;
+//? Where JOURNEY_BELL_SAYS casts its lines: between the rings under the name, then the bow.
+const BELL_SAYS_Y: [f32; 2] = [187.0, BELL_MENU_Y];
 //? How far the stick is pushed to count, and how it repeats while held (seconds).
 const STICK_PUSH: f32 = 0.5;
 const STICK_FIRST_REPEAT: f32 = 0.4;
@@ -1036,6 +1038,16 @@ impl Menus {
             |dx| (bell_lit(dx / r, front) * 1.2).max(0.46),
         );
         if crate::bare() {
+            //? JOURNEY_BELL_SAYS=a/b casts lines round the bell where the menu goes, for
+            //? pictures (tools/teaser/og.sh): the first between the rings under the name,
+            //? the second round the sound bow.
+            if let Ok(says) = std::env::var("JOURNEY_BELL_SAYS") {
+                for (line, band_y) in says.split('/').zip(BELL_SAYS_Y) {
+                    for (ch, at, phi) in Self::bell_glyphs(line, 0.0, BELL_MENU_SCALE, band_y) {
+                        letter(ctx, ch, at, phi, BELL_MENU_SCALE, 1.0);
+                    }
+                }
+            }
             return;
         }
         let items = self.items(Screen::Title);

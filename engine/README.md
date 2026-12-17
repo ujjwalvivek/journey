@@ -1,41 +1,42 @@
-# Journey Engine: Crates.io README (@ujjwalvivek/journey-engine)
+# Journey Engine
 
-A cross-platform 2D game engine built with Rust and wGPU.
+[![journey-engine](https://echopoint.ujjwalvivek.com/svg/badges/cargo?crate=journey-engine&leftText=journey-engine&logo=rust&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://crates.io/crates/journey-engine) [![docs](https://echopoint.ujjwalvivek.com/svg/badges/docs?logo=docs&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://docs.journey.ujjwalvivek.com) [![release](https://echopoint.ujjwalvivek.com/svg/badges/release?repo=journey&logo=github&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://github.com/ujjwalvivek/journey/releases) [![license](https://echopoint.ujjwalvivek.com/svg/badges/custom?leftText=license&rightText=MIT&logo=github&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://github.com/ujjwalvivek/journey/blob/main/LICENSE)
 
-[![Crates.io](https://img.shields.io/crates/v/journey-engine.svg?style=for-the-badge&logo=rust&logoColor=white&label=crate)](https://crates.io/crates/journey-engine)
-[![Docs](https://img.shields.io/badge/docs-journey.ujjwalvivek.com-blue?style=for-the-badge&logo=rust&logoColor=white&label=docs)](https://docs.journey.ujjwalvivek.com)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=for-the-badge&logo=github&logoColor=white&label=license)](LICENSE)
+A 2D game engine written from scratch in Rust on wgpu. One codebase runs natively on Windows, Linux and macOS, and in the browser as WebAssembly. It is made for precise, fast action games: a fixed 60 Hz simulation, a small pixel-perfect picture scaled up whole, and sound that can be worked out note by note while the game runs.
 
-## Features
+[![Play it in the browser](https://echopoint.ujjwalvivek.com/svg/badges/custom?leftText=play&rightText=in%20the%20browser&logo=game&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://journey.ujjwalvivek.com) [![Watch the teaser](https://echopoint.ujjwalvivek.com/svg/badges/custom?leftText=watch&rightText=the%20teaser&logo=star&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://github.com/ujjwalvivek/journey/blob/main/media/teaser/teaser.mp4) [![source](https://echopoint.ujjwalvivek.com/svg/badges/custom?leftText=source&rightText=github&logo=github&bg=111111&badgeColor=2b2b2b&textColor=e8e8e8&border=555555&borderWidth=2&rx=0&px=6&py=4)](https://github.com/ujjwalvivek/journey)
 
-- **Cross-platform rendering** with wGPU
-- **WebAssembly support** with zero dependencies on the game code
-- **Generic action-based input** mapping for keyboard, mouse, and gamepad
-- **Fixed-timestep physics** with swept AABB collision detection and collision layers
-- **Instanced sprite rendering** with spritesheet support and blend modes
-- **Atmosphere rendering** with linear sky gradients and chunky Perlin fog
-- **Asset-agnostic animation** state machine with frame timing and looping
-- **Cross-platform audio** via Kira with music, ambience, SFX, and UI sub-tracks
-- **Orthographic camera** with zoom and screen shake
-- **Turned sprites** that stay on the pixel grid
-- **Frame capture**: one frame as a PNG, or every frame of a run
-- **egui integration** for debug UI overlays
-- **Optional features** `egui`, `audio` and `image` (all on by default): a web scene that needs none of them builds with `default-features = false`, at less than half the size
-- **Web pause** with `engine::set_paused`, so a hidden scene requests no frames
-- **Configurable internal resolution** (default 640×360, nearest-neighbor upscale)
+<a href="https://github.com/ujjwalvivek/journey/blob/main/media/teaser/teaser.mp4"><img src="https://raw.githubusercontent.com/ujjwalvivek/journey/main/docs/assets/teaser.gif" width="100%" alt="Strike A Note, the game built on the engine"></a>
 
-## Quick Start
+*Strike A Note, the game the engine is built for and tested by. The picture links to the whole teaser, 75 seconds, with sound.*
 
-Add `journey-engine` to your `Cargo.toml`:
+## What it does
+
+<img src="https://raw.githubusercontent.com/ujjwalvivek/journey/main/docs/assets/features.png" width="100%" alt="Timing: 60 ticks a second at any frame rate. Rendering: layers and light, hard pixels scaled whole. Textures: from PNGs, or made of raw pixels while it runs. Collision: swept boxes on a grid. Input: keys, mouse, pads, and bots that play. Audio: four tracks, through Kira. Recording: every frame, just as it was drawn. Web: the same game, as WebAssembly.">
+
+Beside what the picture shows:
+
+- Input is mapped to your own action enum, so one action can take a key, a mouse button and a gamepad button.
+- Sprites can be turned about a pivot and still land on whole pixels.
+- The camera zooms and shakes, and the sky and fog are drawn from a few numbers you set each frame.
+- The picture is 640 by 360 unless you say otherwise, scaled up with nearest-neighbour.
+- `egui` debug panels, `audio` (Kira) and `image` (PNG loading) are features, all on by default. A web scene that needs none of them builds with `default-features = false`, at less than half the size.
+- `engine::set_paused` stops a hidden web scene from asking for frames.
+
+## The crates
+
+<img src="https://raw.githubusercontent.com/ujjwalvivek/journey/main/docs/assets/architecture.png" width="100%" alt="The crates as a stack. The game stands on the engine, resonance and cadence. The engine stands on wgpu, winit, gilrs, kira and egui. Resonance and cadence have no dependencies.">
+
+*Each block stands on what it uses.* The engine knows nothing about any game. Sound is made by [journey-sound](https://crates.io/crates/journey-sound) and sequenced by [journey-sequencer](https://crates.io/crates/journey-sequencer), which work beside it or on their own.
+
+## Make something with it
 
 ```toml
 [dependencies]
 journey-engine = "1.5"
-journey-sound = "1.5"
-journey-sequencer = "1.5"
 ```
 
-Implement the `GameApp` trait. This is a whole game, a square you can move with A and D:
+A game is a struct that implements `GameApp`. This is a whole one, a square you can move with A and D:
 
 ```rust
 use engine::{Context, FixedTime, GameAction, GameApp, Key, Vec2};
@@ -90,22 +91,13 @@ fn main() {
 }
 ```
 
-## Architecture
+Each frame runs `fixed_update` as many times as the clock asks, then `update` and `render`, and `ui` when `egui` is on. Everything the engine holds reaches you through one `Context<A>`, where `A` is your action enum.
 
-Games implement the `GameApp` trait to hook into the engine lifecycle:
+## Learn more
 
-```bash
-init → fixed_update → update → render → ui
-```
+- [Engine API](https://docs.journey.ujjwalvivek.com/ENGINE_API.html): every public part, with examples
+- [Technical documentation](https://docs.journey.ujjwalvivek.com/TECHNICAL_DOCUMENTATION.html): how it works inside
+- [Procedural audio](https://docs.journey.ujjwalvivek.com/AUDIO.html): journey-sound and journey-sequencer
+- [Release notes](https://github.com/ujjwalvivek/journey/blob/main/RELEASE_NOTES.md)
 
-All mutable state flows through a single `Context<A>` struct where `A` is your game-specific action enum.
-
-## Documentation
-
-- [API Reference](https://docs.journey.ujjwalvivek.com)
-- [Engine API Guide](https://github.com/ujjwalvivek/journey/blob/main/docs/src/ENGINE_API.md)
-- [Technical Documentation](https://github.com/ujjwalvivek/journey/blob/main/docs/src/TECHNICAL_DOCUMENTATION.md)
-
-## License
-
-MIT License. See [LICENSE](LICENSE) for details.
+Licensed under [MIT](https://github.com/ujjwalvivek/journey/blob/main/LICENSE).

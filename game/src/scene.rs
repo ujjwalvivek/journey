@@ -102,7 +102,6 @@ pub struct DebugUiParams<'a> {
     pub collision_stats: LevelCollisionStats,
     pub physics_config: &'a mut PhysicsConfig,
     pub using_gamepad: bool, //* Preserve this bool for later UI updates INGAME
-    pub show_physics_tuner_in_game: bool,
     pub pending_audio: &'a mut Vec<UiAudioEvent>,
 }
 
@@ -129,7 +128,6 @@ pub fn show_ui(p: DebugUiParams<'_>) {
         collision_stats,
         physics_config,
         using_gamepad: _using_gamepad,
-        show_physics_tuner_in_game,
         pending_audio,
     } = p;
     params.sky.enabled = true;
@@ -419,9 +417,7 @@ pub fn show_ui(p: DebugUiParams<'_>) {
         }
     });
 
-    if show_physics_tuner_in_game {
-        show_physics_tuner_window(ctx, physics_config, content_rect);
-    }
+    show_physics_tuner_window(ctx, physics_config, content_rect);
 }
 
 //? Standalone egui window for hot-reloading physics parameters.
@@ -688,64 +684,4 @@ pub fn physics_tuner_ui(ui: &mut egui::Ui, cfg: &mut PhysicsConfig) {
     {
         *cfg = PhysicsConfig::default();
     }
-}
-
-pub fn controls_ui(ui: &mut egui::Ui, using_gamepad: bool) {
-    let theme = journey_ui::theme();
-    let dim = theme.muted;
-    let val = theme.text;
-
-    let controls: &[(&str, &str)] = if using_gamepad {
-        &[
-            ("Move", "Left stick"),
-            ("Jump", "A / Cross"),
-            ("Dash", "B / Circle"),
-            ("Attack", "X / Square"),
-            ("Parry", "Y / Triangle"),
-            ("Grapple", "RT / R2"),
-            ("Drop", "Left Stick Down + A"),
-        ]
-    } else {
-        &[
-            ("Move", "WASD / Arrow keys"),
-            ("Jump", "Space"),
-            ("Dash", "Shift"),
-            ("Attack", "LMB"),
-            ("Parry", "RMB"),
-            ("Grapple", "Alt"),
-            ("Drop", "S/Arrow Down + Space"),
-        ]
-    };
-
-    ui.set_min_width(148.0);
-    ui.push_id(
-        if using_gamepad {
-            "controller"
-        } else {
-            "keyboard"
-        },
-        |ui| {
-            let header = if using_gamepad {
-                "Controller"
-            } else {
-                "Keyboard & Mouse"
-            };
-            ui.colored_label(
-                theme.accent,
-                egui::RichText::new(header).size(16.0).strong(),
-            );
-            ui.add_space(4.0);
-
-            egui::Grid::new("controls_grid")
-                .num_columns(2)
-                .spacing([12.0, 3.0])
-                .show(ui, |ui| {
-                    for &(action, key) in controls {
-                        ui.colored_label(dim, egui::RichText::new(action).size(16.0));
-                        ui.colored_label(val, egui::RichText::new(key).size(16.0).strong());
-                        ui.end_row();
-                    }
-                });
-        },
-    );
 }

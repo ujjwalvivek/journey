@@ -518,8 +518,11 @@ impl JourneyGame {
                 self.state = GameState::Title { leave: None };
             }
             Choice::Quit => ctx.request_exit = true,
-            Choice::Workshop => self.state = GameState::Workshop,
-            Choice::Benchmark => {}
+            Choice::Workshop => {
+                self.menus.let_down = self.menu_time;
+                self.state = GameState::Workshop;
+            }
+            Choice::Tuning | Choice::Benchmark => {}
             Choice::Synth => {
                 #[cfg(target_arch = "wasm32")]
                 start_sequence::open_resonance_panel();

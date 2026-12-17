@@ -652,6 +652,7 @@ impl Menus {
         &self,
         ctx: &mut Context<JourneyAction>,
         font: &Font,
+        name: &str,
         slab: Vec2,
         rows: &[Spot],
         names: &[&str],
@@ -661,18 +662,18 @@ impl Menus {
             return;
         };
         art.draw_hanging(ctx, slab);
-        let tab = Vec2::new(116.0, 22.0);
-        let at = slab + Vec2::new((PAUSE.x - tab.x) / 2.0, 11.0);
-        draw_name(ctx, font, "PAUSED", at, tab, true);
+        let tab = Vec2::new(116f32.max(Font::width(name, 2.0) + 20.0).round(), 22.0);
+        let at = slab + Vec2::new(((PAUSE.x - tab.x) / 2.0).round(), 11.0);
+        draw_name(ctx, font, name, at, tab, true);
         art.draw_turning(ctx, slab + PAUSE_BELL, time / BELL_TURN, 1.0);
         let rule = Vec2::new(PAUSE_RULE, PAUSE_FIELD.y + 12.0);
         let long = Vec2::new(1.0, PAUSE_FIELD.h - 24.0);
         rect(ctx, slab + rule, long, FRAME, 0.7);
-        for (i, ((at, size), name)) in rows.iter().zip(names).enumerate() {
+        for (i, ((at, size), label)) in rows.iter().zip(names).enumerate() {
             let on = i == self.index;
             plate(ctx, *at, *size, on, 1.0);
             let colour = if on { TEXT_LIT } else { TEXT };
-            font.draw(ctx, name, *at + Vec2::new(14.0, 6.0), 1.0, colour, 1.0);
+            font.draw(ctx, label, *at + Vec2::new(14.0, 6.0), 1.0, colour, 1.0);
             if on {
                 frame_chosen(ctx, *at, *size, time);
             }

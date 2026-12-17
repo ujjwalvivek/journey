@@ -274,6 +274,8 @@ fn about(item: Item) -> &'static str {
         Item::Shake => "THE VIEW JOLTS UNDER HEAVY BLOWS.",
         Item::BeatCue => "A LIGHT ON EVERY BEAT OF A FIGHT, FOR PLAYING WITHOUT SOUND.",
         Item::Counter => "BLOWS ANSWERED AND DEATHS, IN THE CORNER.",
+        #[cfg(target_arch = "wasm32")]
+        Item::GamepadXy => "THE X AND Y BUTTONS ON A GAMEPAD. AUTO GOES BY THE BROWSER AND THE PAD.",
         _ => "",
     }
 }

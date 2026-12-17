@@ -9,6 +9,8 @@ use crate::book::Open;
 use crate::met::Met;
 use crate::player::Move;
 use crate::screens::Settings;
+#[cfg(target_arch = "wasm32")]
+use crate::screens::GamepadSwap;
 
 //? A descent under way: where CONTINUE picks it up.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -58,6 +60,10 @@ impl Saved {
             s.counter,
             self.finished
         );
+        #[cfg(target_arch = "wasm32")]
+        {
+            text += &format!("gamepad_xy={}\n", s.gamepad_xy.to_text());
+        }
         text += &format!("book={}\n", self.book.to_text());
         if let Some(run) = &self.run {
             let list = |v: &[usize]| v.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
@@ -110,6 +116,12 @@ impl Saved {
                 "shake" => s.shake = flag().unwrap_or(s.shake),
                 "beat_cue" => s.beat_cue = flag().unwrap_or(s.beat_cue),
                 "counter" => s.counter = flag().unwrap_or(s.counter),
+                #[cfg(target_arch = "wasm32")]
+                "gamepad_xy" => {
+                    if let Some(v) = GamepadSwap::from_text(value) {
+                        s.gamepad_xy = v;
+                    }
+                }
                 "parries" => tally.parries = value.parse().unwrap_or(0),
                 "deaths" => tally.deaths = value.parse().unwrap_or(0),
                 "finished" => saved.finished = num().unwrap_or(0).min(6),

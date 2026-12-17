@@ -885,6 +885,8 @@ impl JourneyGame {
         ctx.audio.set_music_volume(s.music as f64 / 10.0);
         ctx.audio.set_sfx_volume(s.effects as f64 / 10.0);
         ctx.set_fullscreen_enabled(s.fullscreen);
+        #[cfg(target_arch = "wasm32")]
+        ctx.input.set_gamepad_xy_swap(s.gamepad_xy.forced());
     }
 
     fn save(&self) {

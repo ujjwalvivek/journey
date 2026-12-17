@@ -428,6 +428,9 @@ pub fn get_move_y(&self) -> f32
 pub fn any_keyboard_or_mouse(&self) -> bool
 pub fn any_gamepad(&self) -> bool
 
+//? Browser only: force the gamepad X/Y swap on or off; None uses the engine's guess
+pub fn set_gamepad_xy_swap(&mut self, swap: Option<bool>)
+
 //? Access binding configuration
 pub fn input_map_mut(&mut self) -> &mut InputMap<A>
 ```

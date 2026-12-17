@@ -104,6 +104,9 @@ pub(crate) enum Item {
     Shake,
     BeatCue,
     Counter,
+    //? Web only: a gamepad's X and Y buttons, when the browser's guess is wrong.
+    #[cfg(target_arch = "wasm32")]
+    GamepadXy,
 }
 
 //? What the player chose; the game acts on it.
@@ -130,6 +133,59 @@ pub enum Choice {
     Changed,
 }
 
+//? Web only: swap a gamepad's X and Y buttons, or let the engine guess from the browser.
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GamepadSwap {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl GamepadSwap {
+    pub fn forced(self) -> Option<bool> {
+        match self {
+            Self::Auto => None,
+            Self::On => Some(true),
+            Self::Off => Some(false),
+        }
+    }
+
+    pub fn to_text(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::On => "on",
+            Self::Off => "off",
+        }
+    }
+
+    pub fn from_text(text: &str) -> Option<Self> {
+        match text {
+            "auto" => Some(Self::Auto),
+            "on" => Some(Self::On),
+            "off" => Some(Self::Off),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "AUTO",
+            Self::On => "SWAPPED",
+            Self::Off => "NORMAL",
+        }
+    }
+
+    //? Auto, then swapped, then normal, and round again.
+    pub fn step(self, delta: i32) -> Self {
+        let order = [Self::Auto, Self::On, Self::Off];
+        let i = order.iter().position(|&v| v == self).unwrap_or(0) as i32;
+        order[((i + delta).rem_euclid(3)) as usize]
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
     //* 0..=10
@@ -142,6 +198,8 @@ pub struct Settings {
     pub beat_cue: bool,
     //* Parries and deaths, bottom right in play.
     pub counter: bool,
+    #[cfg(target_arch = "wasm32")]
+    pub gamepad_xy: GamepadSwap,
 }
 
 impl Default for Settings {
@@ -154,6 +212,8 @@ impl Default for Settings {
             shake: true,
             beat_cue: false,
             counter: true,
+            #[cfg(target_arch = "wasm32")]
+            gamepad_xy: GamepadSwap::Auto,
         }
     }
 }
@@ -272,6 +332,8 @@ impl Menus {
                     v.push(Item::Fullscreen);
                 }
                 v.extend([Item::Shake, Item::BeatCue, Item::Counter]);
+                #[cfg(target_arch = "wasm32")]
+                v.push(Item::GamepadXy);
                 return v;
             }
         };
@@ -312,6 +374,8 @@ impl Menus {
             Item::Shake => ("SCREEN SHAKE", on(self.settings.shake)),
             Item::BeatCue => ("BEAT CUE", on(self.settings.beat_cue)),
             Item::Counter => ("COUNTER", on(self.settings.counter)),
+            #[cfg(target_arch = "wasm32")]
+            Item::GamepadXy => ("GAMEPAD X/Y", Some(self.settings.gamepad_xy.label().to_string())),
         }
     }
 
@@ -647,6 +711,8 @@ impl Menus {
             | Item::Master
             | Item::Music
             | Item::Effects => return None,
+            #[cfg(target_arch = "wasm32")]
+            Item::GamepadXy => return None,
         })
     }
 
@@ -662,6 +728,8 @@ impl Menus {
             Item::Shake => s.shake = !s.shake,
             Item::BeatCue => s.beat_cue = !s.beat_cue,
             Item::Counter => s.counter = !s.counter,
+            #[cfg(target_arch = "wasm32")]
+            Item::GamepadXy => s.gamepad_xy = s.gamepad_xy.step(delta),
             _ => return false,
         }
         true

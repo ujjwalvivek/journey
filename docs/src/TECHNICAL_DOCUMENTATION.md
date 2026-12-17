@@ -371,7 +371,7 @@ Both movement and combat inputs support buffering. Movement uses `was_action_pre
 ### Platform Support
 
 - **Native**: Keyboard + mouse + gamepad (via `gilrs`)
-- **WASM**: Keyboard + mouse + gamepad (Web Gamepad API, standard mapping)
+- **WASM**: Keyboard + mouse + gamepad (Web Gamepad API, standard mapping). On Linux Firefox, Xbox pads on drivers other than `xpad`/`microsoft` report X/Y swapped; the engine corrects this heuristically, and the web settings page has a GAMEPAD X/Y override (AUTO/SWAPPED/NORMAL) saved with the rest of the settings.
 
 ---
 

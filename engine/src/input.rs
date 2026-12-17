@@ -47,7 +47,7 @@ fn web_xbox_pad(pad: &web_sys::Gamepad) -> bool {
 
 //? What the browser backend learned about the pad in a slot when it first saw it.
 #[cfg(target_arch = "wasm32")]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum WebPad {
     Standard { xy_swapped: bool },
     //* No "standard" mapping, so its button numbers mean nothing portable. Logged once.
@@ -627,9 +627,8 @@ impl<A: GameAction> InputState<A> {
             return;
         };
         let slots = pads.length() as usize;
-        if self.web_pads.len() < slots {
-            self.web_pads.resize(slots, None);
-        }
+        //* Slots the browser no longer lists forget their pads too.
+        self.web_pads.resize(slots, None);
         for index in 0..slots {
             let value = pads.get(index as u32);
             let pad = value
@@ -640,8 +639,13 @@ impl<A: GameAction> InputState<A> {
                 self.web_pads[index] = None;
                 continue;
             };
+            let standard = web_sys::Gamepad::mapping(pad) == web_sys::GamepadMappingType::Standard;
+            //* A pad that reports the standard mapping only later is looked at again.
+            if standard && self.web_pads[index] == Some(WebPad::Unmapped) {
+                self.web_pads[index] = None;
+            }
             let known = *self.web_pads[index].get_or_insert_with(|| {
-                if web_sys::Gamepad::mapping(pad) == web_sys::GamepadMappingType::Standard {
+                if standard {
                     WebPad::Standard {
                         xy_swapped: self.web_firefox_on_linux && web_xbox_pad(pad),
                     }

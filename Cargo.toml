@@ -9,3 +9,8 @@ license = "MIT"
 description = "Journey Engine: A custom 2D game engine built with Rust and wGPU"
 repository = "https://github.com/ujjwalvivek/journey"
 keywords = ["game-engine", "two-dimensional", "wgpu", "cross-platform"]
+
+# One codegen unit with full LTO: a smaller, faster wasm (and native binary), at the cost of build time.
+[profile.release]
+lto = "fat"
+codegen-units = 1

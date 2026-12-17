@@ -11,7 +11,14 @@
   <meta property="og:image" content="https://cdn.ujjwalvivek.com/posts/media/journey.webp" />
   <meta property="twitter:card" content="summary_large_image" />
   <title>Strike A Note</title>
+  <link rel="preload" href="/journey-pixel.woff2" as="font" type="font/woff2" crossorigin />
   <style>
+    @font-face {
+      font-family: 'Journey Pixel';
+      src: url('/journey-pixel.woff2') format('woff2');
+      font-display: block;
+    }
+
     * {
       margin: 0;
       padding: 0;
@@ -35,134 +42,156 @@
       clip-path: inset(0 0);
     }
 
+    #gate,
     #overlay {
       position: fixed;
       inset: 0;
-      z-index: 10000;
       display: flex;
       align-items: center;
       justify-content: center;
-      color: #e8eaee;
-      font-family: 'monospace', monospace;
+      color: rgb(198, 154, 94);
+      font-family: 'Journey Pixel', monospace;
+      text-align: center;
+      text-transform: uppercase;
+    }
+
+    #gate {
+      z-index: 10001;
+      background: rgb(10,10,13);
+    }
+
+    #gate[hidden] {
+      display: none;
+    }
+
+    #gate-title {
+      font-size: 16px;
+      font-weight: 400;
+      line-height: 1.75;
+      margin-bottom: 18px;
+      color: rgb(252, 228, 162);
+      text-shadow: 2px 2px 0 rgb(34, 20, 10);
+    }
+
+    #gate-hint {
+      font-size: 16px;
+      line-height: 1.75;
+      color: rgb(110, 84, 54);
+    }
+
+    #overlay {
+      z-index: 10000;
+      display: none;
+      background: rgb(10,10,13);
       transition: opacity 500ms ease;
     }
 
+    body.booting #overlay {
+      display: flex;
+    }
+
     .card {
-      width: min(480px, 88vw);
+      width: min(680px, 88vw);
       padding: 32px 28px 28px;
     }
 
     #brand {
-      font-size: 13px;
-      letter-spacing: 3px;
-      text-transform: uppercase;
-      color: #e8eaee;
-      margin-bottom: 20px;
+      font-size: 24px;
+      line-height: 1.2;
+      color: rgb(226, 176, 102);
+      margin-bottom: 24px;
+      text-shadow: 2px 2px 0 rgb(34, 20, 10);
     }
 
     #title {
+      position: relative;
+      display: inline-block;
       font-size: 16px;
       font-weight: 400;
-      letter-spacing: 0.3px;
-      margin-bottom: 24px;
-      color: #e8eaee;
-      min-height: 1.4em;
+      line-height: 1.75;
+      color: rgb(198, 154, 94);
+      min-height: 1.75em;
+      text-shadow: 2px 2px 0 rgb(34, 20, 10);
     }
 
-    .progress-track {
-      position: relative;
-      width: 100%;
-      height: 4px;
+    #title::after {
+      content: attr(data-text);
+      position: absolute;
+      inset: 0;
+      color: rgb(252, 228, 162);
+      text-shadow: 2px 2px 0 rgb(34, 20, 10);
+      opacity: 0;
+      will-change: opacity;
+      pointer-events: none;
+    }
+
+    body.booting #title::after {
+      animation: glint 1.8s ease-in-out infinite;
+    }
+
+    @keyframes glint {
+      0%, 100% { opacity: 0; }
+      50% { opacity: 1; }
+    }
+
+    #elapsed {
+      height: 28px;
+      margin-top: 12px;
       overflow: hidden;
-      background: rgba(255, 255, 255, 0.08);
+      line-height: 28px;
+      color: rgb(110, 84, 54);
     }
 
-    #progress-fill {
-      width: 100%;
-      height: 100%;
-      transform-origin: left center;
-      transform: scaleX(0);
-      background: rgba(232, 234, 238, 0.7);
-      transition: none;
-    }
-
-    #progress-fill.done {
-      transition: transform 400ms cubic-bezier(0.2, 0.9, 0.2, 1);
-      transform: scaleX(1);
-    }
-
-    #progress-meta {
+    #elapsed-strip {
       display: flex;
-      justify-content: space-between;
+      flex-direction: column;
       align-items: center;
-      margin-top: 16px;
-      font-size: 11px;
-      color: rgba(227, 233, 242, 0.4);
-      letter-spacing: 0.5px;
+      will-change: transform;
     }
 
-    #progress-status {
-      text-transform: uppercase;
-      font-size: 10px;
-      letter-spacing: 1.5px;
+    body.booting #elapsed-strip {
+      animation: elapsed 60s steps(60) forwards;
+    }
+
+    #elapsed-strip span {
+      height: 28px;
+      line-height: 28px;
+    }
+
+    @keyframes elapsed {
+      from { transform: translateY(0); }
+      to { transform: translateY(-1680px); }
+    }
+
+    .footer {
+      position: absolute;
+      right: 0;
+      bottom: 24px;
+      left: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 24px;
+      color: rgb(110, 84, 54);
+    }
+
+    .footer-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .footer-icon {
+      width: 16px;
+      height: 14px;
+      flex: none;
+      fill: currentColor;
+      shape-rendering: crispEdges;
     }
 
     body.ready #overlay {
       opacity: 0;
       pointer-events: none;
-    }
-
-    #orientation-warning {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      background: #000;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      flex-direction: column;
-      z-index: 9999;
-      color: #fff;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      text-align: center;
-      padding: 20px;
-      box-sizing: border-box;
-    }
-
-    #orientation-warning svg {
-      width: 80px;
-      height: 80px;
-      margin-bottom: 20px;
-      animation: rotate 2s ease-in-out infinite;
-    }
-
-    @keyframes rotate {
-      0%, 100% { transform: rotate(0deg); }
-      50% { transform: rotate(90deg); }
-    }
-
-    #orientation-warning h2 {
-      font-size: 24px;
-      margin-bottom: 10px;
-      font-weight: 600;
-    }
-
-    #orientation-warning p {
-      font-size: 16px;
-      opacity: 0.8;
-      max-width: 300px;
-    }
-
-    /* Show warning when portrait or too narrow */
-    @media (orientation: portrait), (max-width: 640px) {
-      #orientation-warning {
-        display: flex;
-      }
-      canvas {
-        display: none !important;
-      }
     }
   </style>
     <!-- Visitor counter -->
@@ -171,26 +200,49 @@
 </head>
 
 <body>
-  <div id="overlay">
+  <div id="gate" role="dialog" aria-live="polite">
     <div class="card">
-      <div id="brand">Strike A Note</div>
-      <div id="title"></div>
-      <div class="progress-track">
-        <div id="progress-fill"></div>
-      </div>
-      <div id="progress-meta">
-        <span id="progress-status"></span>
-        <span id="hint"></span>
-      </div>
+      <div id="brand">Journey Engine</div>
+      <div id="gate-title">Press any key or a button on your gamepad</div>
+      <div id="gate-hint">Use a keyboard, or connect a gamepad.</div>
+    </div>
+    <div class="footer">
+      <span class="footer-item">
+        <svg class="footer-icon" viewBox="0 0 8 7" aria-hidden="true">
+          <path fill-rule="evenodd" d="M2 0h6v7H2V6H1V5H0V2h1V1h1V0zm0 2v2h2V2H2z" />
+        </svg>
+        <span>V{{APP_VERSION}}</span>
+      </span>
+      <span class="footer-item">
+        <svg class="footer-icon" viewBox="0 0 8 7" aria-hidden="true">
+          <path d="M3 1h2v1H3zM2 2h1v1H2zM5 2h1v1H5zM0 3h3v1H0zM5 3h3v1H5zM2 4h1v1H2zM5 4h1v1H5zM3 5h2v1H3z" />
+        </svg>
+        <span>{{APP_COMMIT}}</span>
+      </span>
     </div>
   </div>
-  <div id="orientation-warning">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-      <rect x="4" y="2" width="16" height="20" rx="2" />
-      <path d="M12 18h.01" />
-    </svg>
-    <h2>Please Rotate Your Device</h2>
-    <p>This game is best experienced in landscape mode with a wider screen.</p>
+  <div id="overlay">
+    <div class="card">
+      <div id="brand">Journey Engine</div>
+      <div id="title" data-text=""></div>
+      <div id="elapsed" aria-hidden="true">
+        <div id="elapsed-strip"></div>
+      </div>
+    </div>
+    <div class="footer">
+      <span class="footer-item">
+        <svg class="footer-icon" viewBox="0 0 8 7" aria-hidden="true">
+          <path fill-rule="evenodd" d="M2 0h6v7H2V6H1V5H0V2h1V1h1V0zm0 2v2h2V2H2z" />
+        </svg>
+        <span>V{{APP_VERSION}}</span>
+      </span>
+      <span class="footer-item">
+        <svg class="footer-icon" viewBox="0 0 8 7" aria-hidden="true">
+          <path d="M3 1h2v1H3zM2 2h1v1H2zM5 2h1v1H5zM0 3h3v1H0zM5 3h3v1H5zM2 4h1v1H2zM5 4h1v1H5zM3 5h2v1H3z" />
+        </svg>
+        <span>{{APP_COMMIT}}</span>
+      </span>
+    </div>
   </div>
   <script>
     //? Canvas resize glue for iframes and devicePixelRatio changes.

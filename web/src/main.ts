@@ -1,30 +1,110 @@
-import { setupResonancePanel } from "./components/resonance/resonance.ts";
-import { setupCadencePanel } from "./components/cadence/cadence.ts";
-
 type GameInit = () => Promise<unknown>;
 
+function nextPaint(): Promise<void> {
+    return new Promise((resolve) => {
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                window.setTimeout(resolve, 0);
+            });
+        });
+    });
+}
+
+function gamepadButtonPressed(): boolean {
+    if (!("getGamepads" in navigator)) return false;
+    try {
+        for (const pad of navigator.getGamepads()) {
+            if (pad && pad.buttons.some((button) => button.pressed || button.value > 0.5)) {
+                return true;
+            }
+        }
+    } catch {
+        //? getGamepads() can be unavailable outside a secure context.
+    }
+    return false;
+}
+
+function hasConnectedGamepad(): boolean {
+    if (!("getGamepads" in navigator)) return false;
+    try {
+        return Array.from(navigator.getGamepads()).some((pad) => pad !== null);
+    } catch {
+        return false;
+    }
+}
+
+//? Wait for a keyboard key or a gamepad button before loading the engine at all.
+function waitForInput(): Promise<void> {
+    const gateHint = document.getElementById("gate-hint");
+
+    const setHint = () => {
+        if (!gateHint) return;
+        gateHint.textContent = hasConnectedGamepad()
+            ? "Gamepad connected: press a button, or any key."
+            : "Use a keyboard, or connect a gamepad.";
+    };
+    setHint();
+
+    return new Promise((resolve) => {
+        let done = false;
+        let frame = 0;
+
+        const finish = () => {
+            if (done) return;
+            done = true;
+            window.removeEventListener("keydown", onKeyDown, true);
+            window.removeEventListener("gamepadconnected", setHint);
+            window.removeEventListener("gamepaddisconnected", setHint);
+            cancelAnimationFrame(frame);
+            resolve();
+        };
+
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.repeat) return;
+            finish();
+        };
+
+        const poll = () => {
+            if (done) return;
+            if (gamepadButtonPressed()) {
+                finish();
+                return;
+            }
+            frame = requestAnimationFrame(poll);
+        };
+
+        window.addEventListener("keydown", onKeyDown, true);
+        window.addEventListener("gamepadconnected", setHint);
+        window.addEventListener("gamepaddisconnected", setHint);
+        requestAnimationFrame(poll);
+    });
+}
+
 async function run() {
+    const gate = document.getElementById("gate");
+    if (gate) gate.hidden = true;
+
     const bootTitle = document.getElementById("title");
-    const bootFill = document.getElementById("progress-fill") as HTMLDivElement | null;
-    const bootStatus = document.getElementById("progress-status");
-    const bootHint = document.getElementById("hint");
+    const elapsedStrip = document.getElementById("elapsed-strip");
 
-    const setText = (title: string) => { if (bootTitle) bootTitle.textContent = title; };
-    const setStatus = (status: string) => { if (bootStatus) bootStatus.textContent = status; };
-    const setHint = (hint: string) => { if (bootHint) bootHint.textContent = hint; };
-
-    const trickleProgress = (ceiling: number, durationS: number) => {
-        if (!bootFill) return;
-        void bootFill.offsetWidth;
-        bootFill.style.transition = `transform ${durationS}s linear`;
-        bootFill.style.transform = `scaleX(${ceiling.toFixed(4)})`;
+    const setText = (title: string) => {
+        if (!bootTitle) return;
+        bootTitle.textContent = title;
+        bootTitle.dataset.text = title;
     };
 
+    if (elapsedStrip && elapsedStrip.childElementCount === 0) {
+        for (let seconds = 0; seconds <= 60; seconds++) {
+            const line = document.createElement("span");
+            line.textContent = `${seconds}s`;
+            elapsedStrip.append(line);
+        }
+    }
+
     document.body.classList.remove("ready");
+    document.body.classList.add("booting");
     setText("Loading engine...");
-    setStatus("downloading");
-    setHint("");
-    bootFill?.classList.remove("done");
+    await nextPaint();
 
     const firstFrameReady = new Promise<void>((resolve) => {
         window.addEventListener("journey:first-frame", () => resolve(), { once: true });
@@ -46,39 +126,35 @@ async function run() {
         }
 
         setText("Initializing Engine");
-        setStatus("The first load may take a while!");
-        setHint("Starting");
-
+        await nextPaint();
         await init();
 
         setText("Preparing world");
-        setStatus("The first load may take a while!");
-        setHint("Almost there");
-        trickleProgress(0.95, 10);
+
+        const panels = Promise.all([
+            import("./components/resonance/resonance.ts"),
+            import("./components/cadence/cadence.ts"),
+        ]);
 
         await firstFrameReady;
+        const [{ setupResonancePanel }, { setupCadencePanel }] = await panels;
         setupResonancePanel();
         setupCadencePanel();
 
-        if (bootFill) {
-            bootFill.style.transition = "none";
-            bootFill.style.transform = "scaleX(1)";
-            void bootFill.offsetWidth;
-            bootFill.classList.add("done");
-        }
         setText("Ready");
-        setStatus("Initialized");
 
         window.setTimeout(() => {
             document.body.classList.add("ready");
         }, 400);
     } catch (error) {
-        if (bootFill) bootFill.style.transition = "none";
         setText("Startup failed");
-        setStatus("error");
-        setHint("check console");
         console.error("Journey boot failed:", error);
     }
 }
 
-run();
+async function boot() {
+    await waitForInput();
+    await run();
+}
+
+void boot();

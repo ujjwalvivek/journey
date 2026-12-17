@@ -333,6 +333,12 @@ pub struct JourneyGame {
     stored_art: HashMap<usize, art::world::WorldArt>,
     #[cfg(not(target_arch = "wasm32"))]
     painting: Option<(usize, std::thread::JoinHandle<art::world::Painted>)>,
+    //* On the web, a piece at a time between frames; `None` for a level that is no floor.
+    #[cfg(target_arch = "wasm32")]
+    painting: Option<(Option<usize>, art::world::Painting)>,
+    //* When the last frame's work between frames began: how long frames take here.
+    #[cfg(target_arch = "wasm32")]
+    last_frame: Option<instant::Instant>,
     //? The descent CONTINUE picks up (saved).
     run: Option<save::Run>,
     //? Who she has met this descent, and how it ended.
@@ -491,6 +497,7 @@ impl JourneyGame {
     }
 
     //? Paint the floor if the level came from LDtk.
+    #[cfg(not(target_arch = "wasm32"))]
     fn build_world_art(
         level: &Level,
         ctx: &mut Context<JourneyAction>,
@@ -959,8 +966,6 @@ impl JourneyGame {
             }
         }
         self.face_onward();
-        #[cfg(target_arch = "wasm32")]
-        self.paint_next(ctx);
         //? From the title the scene fades into play; from a page opened in play there is no
         //? title to fade, so the floor comes up out of the dark.
         if let GameState::Pages {
@@ -1062,6 +1067,7 @@ impl JourneyGame {
             .position(|p| std::ptr::eq(*p, piece))
             .unwrap_or(0);
         self.audio_assets.piece = place;
+        self.audio_assets.want_piece(place);
         self.clock.set_bpm(piece.bpm);
         self.score = score::Score::new(piece);
         self.score_notes.clear();
@@ -1083,12 +1089,21 @@ impl JourneyGame {
         {
             return art::world::WorldArt::upload(painted, ctx);
         }
+        #[cfg(target_arch = "wasm32")]
+        if let Some((_, job)) = self.painting.take_if(|(f, _)| *f == Some(floor)) {
+            log::debug!(
+                "floor {} painted the rest of the way on the spot",
+                floor + 1
+            );
+            return art::world::WorldArt::upload(job.finish(), ctx);
+        }
         log::debug!("floor {} painted on the spot", floor + 1);
         art::world::WorldArt::upload(art::world::Painted::paint(source, Self::view()), ctx)
     }
 
-    //? Have the next floor painted before she gets there: on a thread of its own, or on the
-    //? web, which has none, all at once when a run starts.
+    //? Have the next floor painted before she gets there, on a thread of its own. The web
+    //? build has none and paints it between frames (`between_frames`).
+    #[cfg(not(target_arch = "wasm32"))]
     fn paint_next(&mut self, ctx: &mut Context<JourneyAction>) {
         #[cfg(not(target_arch = "wasm32"))]
         if self
@@ -1113,7 +1128,6 @@ impl JourneyGame {
         if self.stored_art.contains_key(&next) {
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if self.painting.is_none()
             && let Some(source) = Level::read_floor(next)
         {
@@ -1121,12 +1135,103 @@ impl JourneyGame {
             let job = std::thread::spawn(move || art::world::Painted::paint(&source, view));
             self.painting = Some((next, job));
         }
-        #[cfg(target_arch = "wasm32")]
-        if let Some(source) = Level::read_floor(next) {
-            let painted = art::world::Painted::paint(&source, Self::view());
-            let art = art::world::WorldArt::upload(painted, ctx);
-            self.stored_art.insert(next, art);
+    }
+
+    //? The web build has no threads: what native makes on them is made here, a piece at a
+    //? time, in a few milliseconds of each frame. The sounds still to be made share them with
+    //? the floor being painted: this one at first, while the splash plays, then the ones a
+    //? press on the title can take her to, then the one below hers.
+    #[cfg(target_arch = "wasm32")]
+    fn between_frames(&mut self, ctx: &mut Context<JourneyAction>) {
+        use std::time::Duration;
+        let now = instant::Instant::now();
+        let frame = self.last_frame.replace(now).map(|last| now - last);
+        //* Playing, a little each frame. Before that, part of a frame, at most 50 ms: where
+        //* frames are slow for want of a fast GPU, the CPU mostly waits. The splash draws
+        //* little, so it gives the most: her floor should be up when it ends.
+        let part = |f: Duration, of: u128| (f.as_millis() / of) as u64;
+        let ms = match self.state {
+            GameState::InGame => 4,
+            GameState::Splash => frame.map_or(12, |f| part(f, 2).clamp(12, 50)),
+            _ => frame.map_or(8, |f| part(f, 3).clamp(8, 50)),
+        };
+        let until = now + Duration::from_millis(ms);
+        if self.painting.is_none() {
+            self.painting = self.next_to_paint();
         }
+        let half = now + Duration::from_millis(ms / 2);
+        //* The title's tune first; then sounds and painting share.
+        let share = self.painting.is_some() && !self.audio_assets.tune_next();
+        let sounds_until = if share { half } else { until };
+        let sounds_left = !self.audio_assets.all_made() && self.audio_assets.work(sounds_until);
+        if let Some((_, job)) = &mut self.painting {
+            if job.step(Some(until))
+                && let Some((floor, job)) = self.painting.take()
+            {
+                self.hang(floor, job.finish(), ctx);
+            }
+        } else if sounds_left {
+            self.audio_assets.work(until);
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn next_to_paint(&self) -> Option<(Option<usize>, art::world::Painting)> {
+        let view = Self::view();
+        if self.world_art.is_none()
+            && let Some(here) = &self.level.materials
+        {
+            return Some((self.level.floor, art::world::Painting::new(here, view)));
+        }
+        let here = self.level.floor?;
+        //* From the title: CONTINUE, then on her way down; BEGIN starts at the top.
+        let mut wanted = vec![here + 1];
+        if self.before_play() && here != 0 {
+            wanted.push(0);
+        }
+        wanted
+            .into_iter()
+            .filter(|f| *f < level::FLOORS.len() && !self.stored_art.contains_key(f))
+            .find_map(|f| {
+                let source = Level::read_floor(f)?;
+                Some((Some(f), art::world::Painting::new(&source, view)))
+            })
+    }
+
+    //? A floor painted between frames: up now if it is hers, kept for later if not.
+    #[cfg(target_arch = "wasm32")]
+    fn hang(
+        &mut self,
+        floor: Option<usize>,
+        painted: art::world::Painted,
+        ctx: &mut Context<JourneyAction>,
+    ) {
+        let art = art::world::WorldArt::upload(painted, ctx);
+        if floor == self.level.floor && self.world_art.is_none() {
+            self.world_art = Some(art);
+        } else if let Some(f) = floor {
+            self.stored_art.insert(f, art);
+        }
+    }
+
+    //? Her floor must be up before anything draws it: what is left of it, painted now.
+    #[cfg(target_arch = "wasm32")]
+    fn paint_here_now(&mut self, ctx: &mut Context<JourneyAction>) {
+        let Some(source) = self
+            .level
+            .materials
+            .as_ref()
+            .filter(|_| self.world_art.is_none())
+        else {
+            return;
+        };
+        let here = self.level.floor;
+        let job = match self.painting.take_if(|(f, _)| *f == here) {
+            Some((_, job)) => job,
+            None => art::world::Painting::new(source, Self::view()),
+        };
+        log::debug!("this floor painted the rest of the way on the spot");
+        self.hang(here, job.finish(), ctx);
     }
 
     //? Everyone in their places, but for a Warden already beaten: on its knees, or gone.
@@ -2231,7 +2336,7 @@ impl JourneyGame {
                     ctx.audio.stop_ambience(1.0);
                 }
                 AudioMusicState::StartScreen => {
-                    if let Some(ref data) = self.audio_assets.start_audio {
+                    if let Some(data) = self.audio_assets.start_audio.get() {
                         ctx.audio.play_music(data, 1.0);
                     }
                     ctx.audio.stop_ambience(1.0);
@@ -2240,7 +2345,7 @@ impl JourneyGame {
                     if let Some(data) = self.floor_music() {
                         ctx.audio.play_music(data, 1.0);
                     }
-                    if let Some(ref data) = self.audio_assets.ambient_audio {
+                    if let Some(data) = self.audio_assets.ambient_audio.get() {
                         ctx.audio.play_ambience(data, 1.0);
                     }
                 }
@@ -2255,7 +2360,7 @@ impl JourneyGame {
             AudioMusicState::None => {}
             AudioMusicState::StartScreen => {
                 if !ctx.audio.has_active_music()
-                    && let Some(ref data) = self.audio_assets.start_audio
+                    && let Some(data) = self.audio_assets.start_audio.get()
                 {
                     ctx.audio.play_music(data, 0.25);
                 }
@@ -2267,7 +2372,7 @@ impl JourneyGame {
                     ctx.audio.play_music(data, 0.25);
                 }
                 if !ctx.audio.has_active_ambience()
-                    && let Some(ref data) = self.audio_assets.ambient_audio
+                    && let Some(data) = self.audio_assets.ambient_audio.get()
                 {
                     ctx.audio.play_ambience(data, 0.25);
                 }
@@ -2425,11 +2530,12 @@ impl JourneyGame {
     }
 
     //? The floors have the score's drone under them; old ASCII levels keep their loop.
-    fn floor_music(&self) -> Option<&engine::StaticSoundData> {
+    fn floor_music(&mut self) -> Option<&engine::StaticSoundData> {
         if self.level.materials.is_some() {
-            self.audio_assets.drones[self.drone_wanted()].as_ref()
+            let piece = self.drone_wanted();
+            self.audio_assets.drones[piece].get()
         } else {
-            self.audio_assets.bg_music.as_ref()
+            self.audio_assets.bg_music.get()
         }
     }
 
@@ -2660,7 +2766,11 @@ impl GameApp for JourneyGame {
             floor
         };
         let level = Level::load(ctx.screen_width, ctx.screen_height, floor);
+        #[cfg(not(target_arch = "wasm32"))]
         let world_art = Self::build_world_art(&level, ctx);
+        //* The web build paints it between frames while the splash plays (`between_frames`).
+        #[cfg(target_arch = "wasm32")]
+        let world_art = None;
         let great_bells = Self::build_great_bells(&level);
         let great_swing = Self::build_great_swing(&level);
         let hangings = Self::build_hangings(&level);
@@ -2707,8 +2817,9 @@ impl GameApp for JourneyGame {
             clock: beat::GameClock::new(config::DEFAULT_BPM),
             world_art,
             stored_art: HashMap::new(),
-            #[cfg(not(target_arch = "wasm32"))]
             painting: None,
+            #[cfg(target_arch = "wasm32")]
+            last_frame: None,
             run: saved.run.clone(),
             met: met::Met::default(),
             returning: Vec::new(),
@@ -2799,7 +2910,10 @@ impl GameApp for JourneyGame {
                 GameState::Title { leave: None }
             },
             show_physics_tuner_in_game: false,
+            #[cfg(not(target_arch = "wasm32"))]
             audio_assets: AudioAssets::load(),
+            #[cfg(target_arch = "wasm32")]
+            audio_assets: AudioAssets::boot(Some(floor)),
             score: score::Score::default(),
             score_notes: Vec::new(),
             drone_level: -1.0,
@@ -4311,6 +4425,8 @@ impl GameApp for JourneyGame {
     }
 
     fn update(&mut self, ctx: &mut Context<JourneyAction>) {
+        #[cfg(target_arch = "wasm32")]
+        self.between_frames(ctx);
         if ctx.input.is_key_just_pressed(engine::Key::F1) {
             self.dev_ui = !self.dev_ui;
             self.menus.set_dev(self.dev_ui);
@@ -4393,6 +4509,8 @@ impl GameApp for JourneyGame {
                 self.overture = overture::Overture::struck();
             }
             if skip || self.menus.tune >= 0.0 {
+                #[cfg(target_arch = "wasm32")]
+                self.paint_here_now(ctx);
                 self.state = GameState::Title { leave: None };
                 self.menus.ignore_held_stick();
             }

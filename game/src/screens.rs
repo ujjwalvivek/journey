@@ -94,6 +94,7 @@ pub(crate) enum Item {
     //? The same from the pause plates.
     ToDesktop,
     Workshop,
+    Tuning,
     Benchmark,
     Synth,
     Master,
@@ -122,6 +123,7 @@ pub enum Choice {
     ToTitle,
     Quit,
     Workshop,
+    Tuning,
     Benchmark,
     Synth,
     Back,
@@ -311,7 +313,7 @@ impl Menus {
             Screen::Pause => vec![Item::Resume, Item::Settings, Item::ToTitle],
             Screen::End => return vec![Item::ToTitle],
             Screen::Workshop => {
-                let mut v = vec![Item::Benchmark];
+                let mut v = vec![Item::Tuning, Item::Benchmark];
                 if !native {
                     v.push(Item::Synth);
                 }
@@ -352,6 +354,7 @@ impl Menus {
             Item::Quit => ("QUIT", None),
             Item::ToDesktop => ("RETURN TO DESKTOP", None),
             Item::Workshop => ("WORKSHOP", None),
+            Item::Tuning => ("TUNING", None),
             Item::Benchmark => ("BENCHMARK", None),
             Item::Synth => ("SYNTHESIZER", None),
             Item::Master => ("VOLUME", Some(self.settings.master.to_string())),
@@ -440,7 +443,8 @@ impl Menus {
             return self.title_layout(size);
         }
         let items = self.items(screen);
-        if screen == Screen::Pause {
+        //? The workshop hangs on the same board as the pause menu.
+        if matches!(screen, Screen::Pause | Screen::Workshop) {
             let (slab, plates) = crate::pages::pause_spots(items.len());
             return Layout {
                 title_band: None,
@@ -688,6 +692,7 @@ impl Menus {
                 self.index = 0;
                 Choice::Workshop
             }
+            Item::Tuning => Choice::Tuning,
             Item::Benchmark => Choice::Benchmark,
             Item::Synth => Choice::Synth,
             //? The settings are on the full screen (pages.rs).
@@ -760,7 +765,7 @@ impl Menus {
 
         let l = self.layout(screen, size);
         //? The pause board comes down on its chains, runs a little past, and settles.
-        if screen == Screen::Pause {
+        if matches!(screen, Screen::Pause | Screen::Workshop) {
             let t = time - self.let_down;
             let off = camera + Vec2::new(0.0, drop_at(t, l.board.0.y + l.board.1.y));
             let rows: Vec<_> = l.plates.iter().map(|(at, sz)| (off + *at, *sz)).collect();
@@ -769,7 +774,12 @@ impl Menus {
                 .iter()
                 .map(|i| self.label(*i).0)
                 .collect();
-            self.draw_pause(ctx, font, off + l.board.0, &rows, &names, time);
+            let name = if screen == Screen::Pause {
+                "PAUSED"
+            } else {
+                "WORKSHOP"
+            };
+            self.draw_pause(ctx, font, name, off + l.board.0, &rows, &names, time);
             return;
         }
         if let Some(y) = l.title_band {
@@ -1704,7 +1714,10 @@ mod tests {
                 .contains(&Item::Workshop)
         );
         assert_eq!(menus.items(Screen::Pause)[0], Item::Resume);
-        assert_eq!(menus.items(Screen::Workshop)[0], Item::Benchmark);
+        assert_eq!(
+            menus.items(Screen::Workshop)[..2],
+            [Item::Tuning, Item::Benchmark]
+        );
         assert_eq!(menus.items(Screen::End), vec![Item::ToTitle]);
     }
 

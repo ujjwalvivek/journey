@@ -26,12 +26,9 @@ fn dead_zone(stick: glam::Vec2) -> [f32; 2] {
 //? Firefox on Linux swaps X and Y for Xbox pads on the xpad and microsoft drivers, but
 //? not for xone (Xbox adapters and wired GIP pads), which also send X as BTN_NORTH and
 //? Y as BTN_WEST. Compensate there so the standard mapping lands on the same buttons.
+//? The browser half of the guess: it can't change while the page is open.
 #[cfg(target_arch = "wasm32")]
-fn web_x_and_y_swapped(pad: &web_sys::Gamepad) -> bool {
-    let id = web_sys::Gamepad::id(pad).to_ascii_lowercase();
-    if !(id.starts_with("045e-") || id.contains("xbox") || id.contains("microsoft")) {
-        return false;
-    }
+fn web_firefox_on_linux() -> bool {
     let Some(window) = web_sys::window() else {
         return false;
     };
@@ -39,6 +36,22 @@ fn web_x_and_y_swapped(pad: &web_sys::Gamepad) -> bool {
         return false;
     };
     ua.contains("Gecko/") && ua.contains("Linux") && !ua.contains("Android")
+}
+
+//? The pad half of the guess: an Xbox pad, by its vendor id or its name.
+#[cfg(target_arch = "wasm32")]
+fn web_xbox_pad(pad: &web_sys::Gamepad) -> bool {
+    let id = web_sys::Gamepad::id(pad).to_ascii_lowercase();
+    id.starts_with("045e-") || id.contains("xbox") || id.contains("microsoft")
+}
+
+//? What the browser backend learned about the pad in a slot when it first saw it.
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug, Clone, Copy)]
+enum WebPad {
+    Standard { xy_swapped: bool },
+    //* No "standard" mapping, so its button numbers mean nothing portable. Logged once.
+    Unmapped,
 }
 
 //? Linux's Xbox drivers (xpad, xone) send X under the code the kernel calls north and Y
@@ -133,26 +146,10 @@ impl GamepadButton {
         GamepadButton::DPadRight,
     ];
 
+    //? Slot in the raw state array: declaration order, the same way `Key` indexes.
+    //? `ALL` must list the variants in that order (a test checks it).
     fn index(self) -> usize {
-        match self {
-            GamepadButton::South => 0,
-            GamepadButton::East => 1,
-            GamepadButton::North => 2,
-            GamepadButton::West => 3,
-            GamepadButton::LeftTrigger => 4,
-            GamepadButton::LeftTrigger2 => 5,
-            GamepadButton::RightTrigger => 6,
-            GamepadButton::RightTrigger2 => 7,
-            GamepadButton::Select => 8,
-            GamepadButton::Start => 9,
-            GamepadButton::Mode => 10,
-            GamepadButton::LeftThumb => 11,
-            GamepadButton::RightThumb => 12,
-            GamepadButton::DPadUp => 13,
-            GamepadButton::DPadDown => 14,
-            GamepadButton::DPadLeft => 15,
-            GamepadButton::DPadRight => 16,
-        }
+        self as usize
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -312,6 +309,29 @@ struct GamepadReading {
     stick: glam::Vec2,
 }
 
+impl GamepadReading {
+    fn pressed(&self, button: GamepadButton) -> bool {
+        self.buttons[button.index()]
+    }
+
+    //? X and Y trade places: the one fix-up every backend's guess (or the override) asks for.
+    fn swap_x_and_y(&mut self) {
+        self.buttons
+            .swap(GamepadButton::North.index(), GamepadButton::West.index());
+    }
+
+    //? Fold one pad into the frame: a button held on any pad counts, the stick pushed
+    //? furthest wins.
+    fn merge(&mut self, pad: &GamepadReading) {
+        for (held, &down) in self.buttons.iter_mut().zip(&pad.buttons) {
+            *held |= down;
+        }
+        if pad.stick.length() > self.stick.length() {
+            self.stick = pad.stick;
+        }
+    }
+}
+
 //? Input state tracking keyboard, mouse, and gamepad.
 pub struct InputState<A: GameAction> {
     keys: [bool; KEY_COUNT],
@@ -320,16 +340,22 @@ pub struct InputState<A: GameAction> {
     actions_prev: Vec<bool>,
     mouse_buttons: [bool; 3],
     gamepad_axes: [f32; 2],
-    gamepad_buttons: Vec<bool>,
-    gamepad_start: bool,
-    gamepad_start_prev: bool,
+    //* Actions held by bound gamepad buttons this frame (one per action, not per button).
+    gamepad_actions: Vec<bool>,
+    //* Every pad merged into portable button names, this frame and last.
+    gamepad: GamepadReading,
+    gamepad_prev: GamepadReading,
     input_map: InputMap<A>,
 
     #[cfg(not(target_arch = "wasm32"))]
     gilrs: Option<Gilrs>,
-    //? Browser only: `None` guesses the X/Y swap, `Some` forces it.
-    #[cfg(target_arch = "wasm32")]
+    //? `None` lets each backend guess the X/Y swap per pad, `Some` forces it for every pad.
     gamepad_xy_swap: Option<bool>,
+    //? Browser only: per pad slot, what it was found to be when first seen.
+    #[cfg(target_arch = "wasm32")]
+    web_pads: Vec<Option<WebPad>>,
+    #[cfg(target_arch = "wasm32")]
+    web_firefox_on_linux: bool,
     input_buffer: Vec<BufferedInput<A>>,
     current_time: f32,
     //* Actions held by code rather than a device (scripted play, tests, demos).
@@ -354,9 +380,9 @@ impl<A: GameAction> InputState<A> {
             actions_prev: vec![false; action_count],
             mouse_buttons: [false; 3],
             gamepad_axes: [0.0; 2],
-            gamepad_buttons: vec![false; action_count],
-            gamepad_start: false,
-            gamepad_start_prev: false,
+            gamepad_actions: vec![false; action_count],
+            gamepad: GamepadReading::default(),
+            gamepad_prev: GamepadReading::default(),
             input_map: InputMap::new(),
 
             #[cfg(not(target_arch = "wasm32"))]
@@ -367,8 +393,11 @@ impl<A: GameAction> InputState<A> {
                     None
                 }
             },
-            #[cfg(target_arch = "wasm32")]
             gamepad_xy_swap: None,
+            #[cfg(target_arch = "wasm32")]
+            web_pads: Vec::new(),
+            #[cfg(target_arch = "wasm32")]
+            web_firefox_on_linux: web_firefox_on_linux(),
             input_buffer: Vec::with_capacity(8),
             current_time: 0.0,
             virtual_actions: vec![false; action_count],
@@ -381,12 +410,17 @@ impl<A: GameAction> InputState<A> {
         }
     }
 
-    pub fn is_gamepad_start_just_pressed(&self) -> bool {
-        self.gamepad_start && !self.gamepad_start_prev
+    //? Is a gamepad button held on any pad, bound to an action or not?
+    pub fn is_button_pressed(&self, button: GamepadButton) -> bool {
+        self.gamepad.pressed(button)
     }
 
-    //? Browser only: force the gamepad X/Y swap on or off. `None` uses the engine's guess.
-    #[cfg(target_arch = "wasm32")]
+    //? Was a gamepad button pressed this frame (rising edge), bound to an action or not?
+    pub fn is_button_just_pressed(&self, button: GamepadButton) -> bool {
+        self.gamepad.pressed(button) && !self.gamepad_prev.pressed(button)
+    }
+
+    //? Force the gamepad X/Y swap on or off for every pad. `None` uses the engine's guess.
     pub fn set_gamepad_xy_swap(&mut self, swap: Option<bool>) {
         self.gamepad_xy_swap = swap;
     }
@@ -535,15 +569,15 @@ impl<A: GameAction> InputState<A> {
     }
 
     pub fn any_gamepad(&self) -> bool {
-        self.gamepad_axes.iter().any(|&a| a != 0.0) || self.gamepad_buttons.iter().any(|&b| b)
+        self.gamepad_axes.iter().any(|&a| a != 0.0) || self.gamepad_actions.iter().any(|&b| b)
     }
 
-    //? Poll connected pads into one frame of state, in portable button names.
+    //? Read each connected pad in portable button names, with the backend's guess at
+    //? whether its X and Y are swapped. The caller applies the swap and merges the pads.
     #[cfg(not(target_arch = "wasm32"))]
-    fn read_gamepad(&mut self) -> GamepadReading {
-        let mut reading = GamepadReading::default();
+    fn read_pads(&mut self, mut each: impl FnMut(GamepadReading, bool)) {
         let Some(gilrs) = self.gilrs.as_mut() else {
-            return reading;
+            return;
         };
         //? Drain events so gilrs updates its state, then read that state directly:
         //? events alone miss analog triggers (they only send value changes) and can
@@ -553,13 +587,8 @@ impl<A: GameAction> InputState<A> {
             if !pad.is_connected() {
                 continue;
             }
-            let swapped = x_and_y_swapped(&pad);
+            let mut reading = GamepadReading::default();
             let down = |b: Button| {
-                let b = match b {
-                    Button::West if swapped => Button::North,
-                    Button::North if swapped => Button::West,
-                    _ => b,
-                };
                 //? Some drivers (xone, for Xbox pads) have no trigger buttons at all:
                 //? the triggers are axes, resting at -1 and reaching 1.
                 let trigger = match b {
@@ -581,45 +610,56 @@ impl<A: GameAction> InputState<A> {
                     reading.buttons[button.index()] = true;
                 }
             }
-            let s = glam::Vec2::new(pad.value(Axis::LeftStickX), -pad.value(Axis::LeftStickY));
-            if s.length() > reading.stick.length() {
-                reading.stick = s;
-            }
+            reading.stick =
+                glam::Vec2::new(pad.value(Axis::LeftStickX), -pad.value(Axis::LeftStickY));
+            each(reading, x_and_y_swapped(&pad));
         }
-        reading
     }
 
-    //? Poll connected pads into one frame of state, in portable button names.
+    //? Read each connected pad in portable button names, with the backend's guess at
+    //? whether its X and Y are swapped. The caller applies the swap and merges the pads.
     #[cfg(target_arch = "wasm32")]
-    fn read_gamepad(&self) -> GamepadReading {
-        let mut reading = GamepadReading::default();
+    fn read_pads(&mut self, mut each: impl FnMut(GamepadReading, bool)) {
         let Some(window) = web_sys::window() else {
-            return reading;
+            return;
         };
         let Ok(pads) = web_sys::Window::navigator(&window).get_gamepads() else {
-            return reading;
+            return;
         };
-        for index in 0..pads.length() {
-            let value = pads.get(index);
-            let Some(pad) = value.dyn_ref::<web_sys::Gamepad>() else {
+        let slots = pads.length() as usize;
+        if self.web_pads.len() < slots {
+            self.web_pads.resize(slots, None);
+        }
+        for index in 0..slots {
+            let value = pads.get(index as u32);
+            let pad = value
+                .dyn_ref::<web_sys::Gamepad>()
+                .filter(|pad| web_sys::Gamepad::connected(pad));
+            let Some(pad) = pad else {
+                //* An empty slot forgets its pad, so the next one in it is looked at afresh.
+                self.web_pads[index] = None;
                 continue;
             };
-            if !web_sys::Gamepad::connected(pad)
-                || web_sys::Gamepad::mapping(pad) != web_sys::GamepadMappingType::Standard
-            {
+            let known = *self.web_pads[index].get_or_insert_with(|| {
+                if web_sys::Gamepad::mapping(pad) == web_sys::GamepadMappingType::Standard {
+                    WebPad::Standard {
+                        xy_swapped: self.web_firefox_on_linux && web_xbox_pad(pad),
+                    }
+                } else {
+                    log::warn!(
+                        "Gamepad \"{}\" has no standard mapping in this browser, so it is ignored",
+                        web_sys::Gamepad::id(pad)
+                    );
+                    WebPad::Unmapped
+                }
+            });
+            let WebPad::Standard { xy_swapped } = known else {
                 continue;
-            }
+            };
+            let mut reading = GamepadReading::default();
             let buttons = web_sys::Gamepad::buttons(pad);
-            let swap_xy = self
-                .gamepad_xy_swap
-                .unwrap_or_else(|| web_x_and_y_swapped(pad));
             let down = |button: GamepadButton| {
-                let index = match button {
-                    GamepadButton::West if swap_xy => 3,
-                    GamepadButton::North if swap_xy => 2,
-                    other => other.web_index(),
-                };
-                let value = buttons.get(index as u32);
+                let value = buttons.get(button.web_index() as u32);
                 let Some(state) = value.dyn_ref::<web_sys::GamepadButton>() else {
                     return false;
                 };
@@ -632,12 +672,9 @@ impl<A: GameAction> InputState<A> {
             }
             let axes = web_sys::Gamepad::axes(pad);
             let axis = |i: u32| axes.get(i).as_f64().unwrap_or(0.0) as f32;
-            let s = glam::Vec2::new(axis(0), -axis(1));
-            if s.length() > reading.stick.length() {
-                reading.stick = s;
-            }
+            reading.stick = glam::Vec2::new(axis(0), -axis(1));
+            each(reading, xy_swapped);
         }
-        reading
     }
 
     //? Called at the start of each frame. Saves previous state, rebuilds
@@ -667,23 +704,28 @@ impl<A: GameAction> InputState<A> {
             }
         }
 
-        //? Poll the gamepad, then apply the buttons bound to actions.
-        let reading = self.read_gamepad();
-        self.gamepad_buttons.fill(false);
-        self.gamepad_start = reading.buttons[GamepadButton::Start.index()];
+        //? Poll the pads, swap X and Y where the override (or else the backend's guess)
+        //? says to, merge them, then apply the buttons bound to actions.
+        let force_swap = self.gamepad_xy_swap;
+        let mut reading = GamepadReading::default();
+        self.read_pads(|mut pad, guessed_swap| {
+            if force_swap.unwrap_or(guessed_swap) {
+                pad.swap_x_and_y();
+            }
+            reading.merge(&pad);
+        });
+        self.gamepad = reading;
+        self.gamepad_actions.fill(false);
         for (&button, &action) in &self.input_map.gamepad_map {
-            if reading.buttons[button.index()] {
-                self.gamepad_buttons[action.index()] = true;
+            if reading.pressed(button) {
+                self.gamepad_actions[action.index()] = true;
             }
         }
         self.gamepad_axes = dead_zone(reading.stick);
 
         //? Merge persistent gamepad button state into actions
-        let action_count = A::count();
-        for i in 0..action_count {
-            if self.gamepad_buttons[i] {
-                self.actions[i] = true;
-            }
+        for (action, &held) in self.actions.iter_mut().zip(&self.gamepad_actions) {
+            *action |= held;
         }
 
         //? Merge actions held from code
@@ -715,7 +757,7 @@ impl<A: GameAction> InputState<A> {
         self.virtual_keys_prev = self.virtual_keys;
         self.mouse_buttons_prev = self.mouse_buttons;
         self.cursor_moved = false;
-        self.gamepad_start_prev = self.gamepad_start;
+        self.gamepad_prev = self.gamepad;
     }
 
     //? Handle winit keyboard events (updates raw key state only).
@@ -747,5 +789,45 @@ impl<A: GameAction> InputState<A> {
 impl<A: GameAction> Default for InputState<A> {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gamepad_buttons_all_in_index_order() {
+        assert_eq!(GamepadButton::ALL.len(), GAMEPAD_BUTTON_COUNT);
+        for (i, button) in GamepadButton::ALL.iter().enumerate() {
+            assert_eq!(button.index(), i, "{button:?} is out of order in ALL");
+        }
+    }
+
+    #[test]
+    fn swap_trades_north_and_west_only() {
+        let mut pad = GamepadReading::default();
+        pad.buttons[GamepadButton::North.index()] = true;
+        pad.buttons[GamepadButton::South.index()] = true;
+        pad.swap_x_and_y();
+        assert!(pad.pressed(GamepadButton::West));
+        assert!(!pad.pressed(GamepadButton::North));
+        assert!(pad.pressed(GamepadButton::South));
+    }
+
+    #[test]
+    fn merge_holds_any_button_and_the_furthest_stick() {
+        let mut frame = GamepadReading::default();
+        let mut a = GamepadReading::default();
+        a.buttons[GamepadButton::Start.index()] = true;
+        a.stick = glam::Vec2::new(0.3, 0.0);
+        let b = GamepadReading {
+            stick: glam::Vec2::new(0.0, -0.9),
+            ..Default::default()
+        };
+        frame.merge(&a);
+        frame.merge(&b);
+        assert!(frame.pressed(GamepadButton::Start));
+        assert_eq!(frame.stick, glam::Vec2::new(0.0, -0.9));
     }
 }

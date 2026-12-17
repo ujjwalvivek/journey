@@ -16,7 +16,7 @@ use crate::art::title::{
 };
 use crate::audio::AudioEvent;
 use crate::input::JourneyAction;
-use engine::{Context, Key, MouseBinding, RenderLayer, Vec2};
+use engine::{Context, GamepadButton, Key, MouseBinding, RenderLayer, Vec2};
 use std::cell::Cell;
 
 const TITLE: &str = "STRIKE A NOTE";
@@ -668,7 +668,7 @@ impl Menus {
         let back = input.is_key_just_pressed(Key::Escape)
             || pressed(JourneyAction::Back)
             || pressed(JourneyAction::Block)
-            || input.is_gamepad_start_just_pressed() && screen == Screen::Pause;
+            || input.is_button_just_pressed(GamepadButton::Start) && screen == Screen::Pause;
         if back && !matches!(screen, Screen::Title | Screen::End) {
             audio.push(AudioEvent::MenuNote(0));
             return Some(Choice::Back);

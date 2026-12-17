@@ -4453,7 +4453,9 @@ impl GameApp for JourneyGame {
             }
         }
         let pause_pressed = ctx.input.is_key_just_pressed(engine::Key::Escape)
-            || ctx.input.is_gamepad_start_just_pressed();
+            || ctx
+                .input
+                .is_button_just_pressed(engine::GamepadButton::Start);
 
         if pause_pressed {
             match self.state {

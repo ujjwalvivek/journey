@@ -23,7 +23,7 @@ use crate::screens::{
     button_width, draw_button, plate, rect,
 };
 use crate::tuning::Purse;
-use engine::{Context, Key, MouseBinding, Vec2};
+use engine::{Context, GamepadButton, Key, MouseBinding, Vec2};
 
 //? Where it was opened from, and so where it goes back to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -466,7 +466,7 @@ impl Menus {
             || input.is_action_just_pressed(JourneyAction::Back)
             || input.is_action_just_pressed(JourneyAction::Pages)
             || input.is_mouse_just_pressed(MouseBinding::Right)
-            || input.is_gamepad_start_just_pressed();
+            || input.is_button_just_pressed(GamepadButton::Start);
         if back {
             audio.push(AudioEvent::MenuNote(0));
             //* The first thing to go back on is a floor chosen but not yet begun.

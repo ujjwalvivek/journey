@@ -15,12 +15,9 @@
     <meta name="theme-color" content="#0a0a0d">
     <meta property="og:title" content="{{ title }}">
     <meta property="og:description" content="{{ description }}">
-    {{#if favicon_svg}}
-    <link rel="icon" href="{{ resource "favicon.svg" }}">
-    {{/if}}
-    {{#if favicon_png}}
-    <link rel="shortcut icon" href="{{ resource "favicon.png" }}">
-    {{/if}}
+    <link rel="icon" type="image/png" sizes="16x16" href="{{ path_to_root }}icon/favicon-16.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ path_to_root }}icon/favicon-32.png">
+    <link rel="apple-touch-icon" href="{{ path_to_root }}icon/apple-touch-icon.png">
     {{#if copy_fonts}}
     <link rel="stylesheet" href="{{ resource "fonts/fonts.css" }}">
     {{/if}}
@@ -45,6 +42,7 @@
             <span></span><span></span><span></span>
         </button>
         <a class="mark" href="{{ path_to_root }}index.html" aria-label="{{ book_title }}, first page">
+            <img class="mark-icon" src="{{ path_to_root }}icon/favicon-32.png" width="32" height="32" alt="">
             <span class="mark-name">Journey</span>
             <span class="mark-sub">Engine docs</span>
         </a>

@@ -120,6 +120,7 @@ img { max-width: 100%; height: auto; }
 }
 .mark { display: flex; align-items: baseline; gap: 12px; text-decoration: none; color: var(--head-1); }
 .mark:hover { color: var(--head-1); }
+.mark-icon { align-self: center; width: 32px; height: 32px; image-rendering: pixelated; flex: none; }
 .mark-name { font-family: "Journey Pixel", monospace; font-size: 1.35rem; text-transform: uppercase; letter-spacing: 0.08em; text-shadow: var(--text-shadow); }
 .mark-sub { font-family: "Journey Pixel", monospace; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--fg-faint); }
 .bar-links { display: flex; gap: 4px; margin-left: auto; }

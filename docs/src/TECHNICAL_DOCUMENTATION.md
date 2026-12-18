@@ -508,11 +508,11 @@ Levels are defined as ASCII strings where each character maps to a game element:
 
 Levels are made in LDtk; there is no in-game editor. Dev mode (F1, or `JOURNEY_DEV=1`) adds Workshop to the title. It holds the dev tools, on a board drawn like the pause board:
 
-- **Tuning** opens a playground level from `game/assets/levels/workshop.ldtk` with an egui panel over it: performance numbers (FPS, 1% low, frame, update and draw time, sprites, fixed steps), debug overlay switches, and sliders for movement, jump, dash, wall, grapple, camera and the audio mix, with Reset and Save as defaults. On web the Audio section also opens the synthesizer.
-- **Benchmark** runs a fixed level from the same file start to end with scripted input, then shows a results board.
+- **Tuning** opens a playground level from `game/assets/levels/workshop.ldtk`, three real rooms side by side (the Pit's workers gallery, the Tuning Hall's run with its hooks, a Chain Shafts wall-jump shaft), with an egui panel over it: performance numbers (FPS, 1% low, frame, update and draw time, sprites, fixed steps), debug overlay switches, and sliders for movement, jump, dash, wall, grapple, camera and the audio mix, with Reset and Save as defaults. On web the Audio section also opens the synthesizer.
+- **Benchmark** runs six scenes, a stretch cut from each floor in its own art (`SCENES` in `workshop.rs`), with scripted input, then shows a results board with FPS for each floor. Over the Chain Shafts and Furnaces pools the camera looks low, so the molten surface is drawn.
 - **FPS counter** is the same switch as in Settings.
 
-Neither workshop level is in the floor list, so nothing there is saved. `tools/ldtk/workshop.py` rebuilds both. The engine's old particle stress test is an example: `cargo run -p journey-engine --example stress --release`.
+Neither is in the floor list, so nothing there is saved. `tools/ldtk/workshop.py` rebuilds the playground; the benchmark's cuts are made from `foundry.ldtk` when the run starts. The engine's old particle stress test is an example: `cargo run -p journey-engine --example stress --release`.
 
 ---
 

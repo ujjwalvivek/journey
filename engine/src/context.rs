@@ -17,6 +17,12 @@ pub struct FrameStats {
     pub max_fixed_steps: u32,
     pub hit_fixed_step_cap: bool,
     pub fixed_debt_ms: f32,
+    //? CPU time in the game's fixed steps this frame.
+    pub update_ms: f32,
+    //? CPU time in the game's `update` and `render` last frame (this frame's comes after).
+    pub draw_ms: f32,
+    //? Sprites the game queued last frame.
+    pub sprites: usize,
 }
 
 impl Default for FrameStats {
@@ -30,6 +36,9 @@ impl Default for FrameStats {
             max_fixed_steps: crate::time::MAX_STEPS,
             hit_fixed_step_cap: false,
             fixed_debt_ms: 0.0,
+            update_ms: 0.0,
+            draw_ms: 0.0,
+            sprites: 0,
         }
     }
 }
@@ -407,6 +416,11 @@ impl<A: GameAction> Context<A> {
 
     pub fn perf(&self) -> FrameStats {
         self.perf
+    }
+
+    //? Sprites queued for this frame so far: read at the end of `render` for the whole frame.
+    pub fn sprites_queued(&self) -> usize {
+        self.sprite_batch.len()
     }
 
     pub(crate) fn set_perf(&mut self, stats: FrameStats) {

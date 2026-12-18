@@ -267,6 +267,8 @@ pub enum GameState {
     StartMenu { animation_progress: f32 },
     InGame,
     Paused,
+    //? The benchmark's figures, over the level it ran.
+    Results,
 }
 
 //? The main game state
@@ -342,6 +344,8 @@ pub struct JourneyGame {
     //? Recent frame times for the tuning panel; what its Save button last said.
     frames: workshop::Frames,
     tuning_note: Option<String>,
+    //? The benchmark while it runs.
+    bench: Option<workshop::Bench>,
     //? Title, pause and settings plates; the game's pixel font.
     menus: screens::Menus,
     font: art::font::Font,
@@ -472,6 +476,7 @@ impl JourneyGame {
             GameState::Paused => Some(screens::Screen::Pause),
             GameState::Pages { from } => Some(screens::Screen::Pages { from }),
             GameState::Workshop => Some(screens::Screen::Workshop),
+            GameState::Results => Some(screens::Screen::Results),
             GameState::End => Some(screens::Screen::End),
             _ => None,
         }
@@ -526,11 +531,7 @@ impl JourneyGame {
                 self.state = GameState::Workshop;
             }
             Choice::Tuning => self.enter_workshop(workshop::Place::Playground, ctx),
-            Choice::Benchmark => {}
-            Choice::Synth => {
-                #[cfg(target_arch = "wasm32")]
-                start_sequence::open_resonance_panel();
-            }
+            Choice::Benchmark => self.enter_workshop(workshop::Place::Benchmark, ctx),
             Choice::Back => {
                 self.state = match screen {
                     Screen::Pages {
@@ -551,6 +552,10 @@ impl JourneyGame {
                     Screen::Workshop => {
                         self.menus.back_to_title_from(screen);
                         GameState::Title { leave: None }
+                    }
+                    Screen::Results => {
+                        self.leave_workshop(ctx);
+                        return;
                     }
                     _ => GameState::InGame,
                 };
@@ -1000,7 +1005,50 @@ impl JourneyGame {
         self.face_onward();
         self.frames.clear();
         self.out_of_dark = 1.0;
+        self.player.deathless = place == workshop::Place::Benchmark;
+        self.bench = (place == workshop::Place::Benchmark).then(workshop::Bench::new);
         self.state = GameState::InGame;
+    }
+
+    //? The benchmark's frame: count it, press for her, and stop at the far end.
+    fn run_bench(&mut self, ctx: &mut Context<JourneyAction>) {
+        let Some(bench) = &mut self.bench else {
+            return;
+        };
+        let (right, jump, attack) = if self.state == GameState::InGame {
+            bench.record(ctx.delta_time, ctx.perf());
+            bench.script()
+        } else {
+            (false, false, false)
+        };
+        ctx.input
+            .set_virtual_action(JourneyAction::MoveRight, right);
+        ctx.input.set_virtual_action(JourneyAction::Jump, jump);
+        ctx.input.set_virtual_action(JourneyAction::Attack, attack);
+        if self.state != GameState::InGame {
+            return;
+        }
+        let end = self
+            .level
+            .materials
+            .as_ref()
+            .map(|m| (m.cols as f32 - 8.0) * 16.0);
+        let there = end.is_some_and(|x| self.player.position().x >= x);
+        let late = bench.elapsed > workshop::BENCH_LONGEST;
+        if there || late {
+            self.menus.results = bench.results(there).lines();
+            self.bench = None;
+            for action in [
+                JourneyAction::MoveRight,
+                JourneyAction::Jump,
+                JourneyAction::Attack,
+            ] {
+                ctx.input.set_virtual_action(action, false);
+            }
+            self.menus.let_down = self.menu_time;
+            self.menus.index = 0;
+            self.state = GameState::Results;
+        }
     }
 
     //? Back to the floor she came from, as the game opened it, and to the workshop board.
@@ -1009,6 +1057,16 @@ impl JourneyGame {
             return;
         }
         self.menus.in_workshop = false;
+        self.player.deathless = false;
+        if self.bench.take().is_some() {
+            for action in [
+                JourneyAction::MoveRight,
+                JourneyAction::Jump,
+                JourneyAction::Attack,
+            ] {
+                ctx.input.set_virtual_action(action, false);
+            }
+        }
         let floor = self.workshop_from;
         if let Some(source) = Level::read_floor(floor) {
             let art = self.take_art(floor, &source, ctx);
@@ -2303,6 +2361,7 @@ impl JourneyGame {
             | GameState::Title { .. }
             | GameState::Pages { .. }
             | GameState::Workshop
+            | GameState::Results
             | GameState::End => AudioMusicState::InGame,
         };
 
@@ -2796,6 +2855,7 @@ impl GameApp for JourneyGame {
             workshop_from: 0,
             frames: workshop::Frames::new(600),
             tuning_note: None,
+            bench: None,
             menus: {
                 let mut m = screens::Menus::new(Self::dev_requested());
                 m.settings = saved.settings;
@@ -2958,6 +3018,7 @@ impl GameApp for JourneyGame {
             | GameState::Title { .. }
             | GameState::Pages { .. }
             | GameState::Workshop
+            | GameState::Results
             | GameState::End => return,
             GameState::InGame => {}
         }
@@ -4268,8 +4329,10 @@ impl GameApp for JourneyGame {
             .iter()
             .any(|e| e.enemy_type == enemy::EnemyType::Warden && e.is_alive() && !e.is_kneeling());
         self.descend(warden_standing, ctx);
-        //? The last floor built has no shaft yet: reaching its exit ends the descent.
-        if self.level.materials.is_some()
+        //? The last floor built has no shaft yet: reaching its exit ends the descent. The
+        //? workshop's levels are no floors, so their exits end nothing.
+        if self.workshop.is_none()
+            && self.level.materials.is_some()
             && self.level.hatch.is_none()
             && !self.player.is_dead
             && !warden_standing
@@ -4371,6 +4434,7 @@ impl GameApp for JourneyGame {
             self.dev_ui = !self.dev_ui;
             self.menus.set_dev(self.dev_ui);
         }
+        self.run_bench(ctx);
         ctx.show_perf_hud = false;
         //? Which device was used last: prompts show its buttons.
         if ctx.input.any_gamepad() {
@@ -4551,6 +4615,7 @@ impl GameApp for JourneyGame {
             | GameState::Title { .. }
             | GameState::Pages { .. }
             | GameState::Workshop
+            | GameState::Results
             | GameState::End => return,
             GameState::InGame => {}
         }
@@ -4705,6 +4770,7 @@ impl GameApp for JourneyGame {
             | GameState::Title { .. }
             | GameState::Pages { .. }
             | GameState::Workshop
+            | GameState::Results
             | GameState::End => {}
             GameState::InGame if self.workshop != Some(workshop::Place::Playground) => {}
             GameState::InGame => {

@@ -69,10 +69,6 @@ impl Frames {
         self.ms.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.ms.is_empty()
-    }
-
     pub fn average_fps(&self) -> f32 {
         let total: f32 = self.ms.iter().sum();
         if total > 0.0 {
@@ -96,6 +92,134 @@ impl Frames {
         let worst = sorted.len().div_ceil(100);
         let mean = sorted[..worst].iter().sum::<f32>() / worst as f32;
         if mean > 0.0 { 1000.0 / mean } else { 0.0 }
+    }
+}
+
+//? The benchmark: she runs the fixed level left to right on a script while every frame is
+//? counted. The first second, while the level comes out of the dark, is not.
+pub struct Bench {
+    pub elapsed: f32,
+    frames: Frames,
+    update_ms: f64,
+    draw_ms: f64,
+    sprites: u64,
+    most_sprites: usize,
+}
+
+//? What the benchmark found, for the results board.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Results {
+    pub finished: bool,
+    pub seconds: f32,
+    pub frames: usize,
+    pub average_fps: f32,
+    pub one_percent_low: f32,
+    pub slowest_ms: f32,
+    pub average_ms: f32,
+    pub update_ms: f32,
+    pub draw_ms: f32,
+    pub sprites: usize,
+    pub most_sprites: usize,
+}
+
+impl Results {
+    //? The board's lines: a name and its figure.
+    pub fn lines(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("AVERAGE FPS", format!("{:.0}", self.average_fps)),
+            ("1% LOW", format!("{:.0} FPS", self.one_percent_low)),
+            ("SLOWEST FRAME", format!("{:.1} MS", self.slowest_ms)),
+            ("AVERAGE FRAME", format!("{:.2} MS", self.average_ms)),
+            ("UPDATE", format!("{:.2} MS", self.update_ms)),
+            ("DRAW", format!("{:.2} MS", self.draw_ms)),
+            ("SPRITES", self.sprites.to_string()),
+            ("MOST SPRITES", self.most_sprites.to_string()),
+            (
+                if self.finished {
+                    "RUN"
+                } else {
+                    "RUN - STOPPED"
+                },
+                format!("{:.1} S - {} FRAMES", self.seconds, self.frames),
+            ),
+        ]
+    }
+}
+
+//? Longest run counted; past it the run stops where she is and says so.
+pub const BENCH_LONGEST: f32 = 120.0;
+const BENCH_WARMUP: f32 = 1.0;
+
+impl Default for Bench {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Bench {
+    pub fn new() -> Self {
+        Self {
+            elapsed: 0.0,
+            //* Two minutes at 240 frames a second.
+            frames: Frames::new(28_800),
+            update_ms: 0.0,
+            draw_ms: 0.0,
+            sprites: 0,
+            most_sprites: 0,
+        }
+    }
+
+    //? Count one frame. `dt` is this frame's time in seconds.
+    pub fn record(&mut self, dt: f32, perf: FrameStats) {
+        self.elapsed += dt;
+        if self.elapsed < BENCH_WARMUP {
+            return;
+        }
+        self.frames.push(dt * 1000.0);
+        self.update_ms += f64::from(perf.update_ms);
+        self.draw_ms += f64::from(perf.draw_ms);
+        self.sprites += perf.sprites as u64;
+        self.most_sprites = self.most_sprites.max(perf.sprites);
+    }
+
+    //? What she holds at this moment of the run: right, jump, attack.
+    pub fn script(&self) -> (bool, bool, bool) {
+        let t = self.elapsed - BENCH_WARMUP;
+        if t < 0.0 {
+            return (false, false, false);
+        }
+        let jump = t % 1.4 < 0.35;
+        let attack = (t + 0.2) % 0.6 < 0.08;
+        (true, jump, attack)
+    }
+
+    pub fn results(&self, finished: bool) -> Results {
+        let n = self.frames.len();
+        let per = |total: f64| {
+            if n > 0 {
+                (total / n as f64) as f32
+            } else {
+                0.0
+            }
+        };
+        let total_ms: f32 = self.frames.ms.iter().sum();
+        Results {
+            finished,
+            seconds: total_ms / 1000.0,
+            frames: n,
+            average_fps: self.frames.average_fps(),
+            one_percent_low: self.frames.one_percent_low(),
+            slowest_ms: self.frames.slowest_ms(),
+            average_ms: if n > 0 { total_ms / n as f32 } else { 0.0 },
+            update_ms: per(self.update_ms),
+            draw_ms: per(self.draw_ms),
+            sprites: if n > 0 {
+                (self.sprites / n as u64) as usize
+            } else {
+                0
+            },
+            most_sprites: self.most_sprites,
+        }
     }
 }
 
@@ -242,6 +366,9 @@ fn performance(ui: &mut egui::Ui, perf: FrameStats, frames: &Frames, scale: f32)
         "Slowest frame",
         format!("{:.2} ms", frames.slowest_ms()),
     );
+    kv(ui, "Update", format!("{:.2} ms", perf.update_ms));
+    kv(ui, "Draw", format!("{:.2} ms", perf.draw_ms));
+    kv(ui, "Sprites", perf.sprites.to_string());
     kv(
         ui,
         "Fixed steps",
@@ -522,6 +649,21 @@ fn sound(ui: &mut egui::Ui, audio: &mut AudioManager, s: f32) {
         "These last until the game closes.",
         11.0 * s,
     ));
+    //? On the web the sound tools open beside the game.
+    #[cfg(target_arch = "wasm32")]
+    {
+        ui.add_space(6.0);
+        let size = [ui.available_width(), 28.0 * s];
+        if ui
+            .add_sized(
+                size,
+                journey_ui::command_button("Open synthesizer", false, s),
+            )
+            .clicked()
+        {
+            crate::start_sequence::open_resonance_panel();
+        }
+    }
 }
 
 //? Write the tuned values back into the source as the new defaults. Only values that differ

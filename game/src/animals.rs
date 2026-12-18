@@ -904,6 +904,32 @@ mod tests {
     }
 
     #[test]
+    fn rodents_in_the_workshop_have_holes() {
+        use crate::workshop::{Place, read};
+        for place in [Place::Playground, Place::Benchmark] {
+            let level = read(place).expect("the workshop level reads");
+            let placed: Vec<(Vec2, Kind)> = level
+                .entities
+                .iter()
+                .filter(|e| e.identifier == "Animal")
+                .map(|e| {
+                    let kind = LdtkLevel::field(e, "kind").expect("a kind");
+                    (
+                        Vec2::new(e.px[0], e.px[1]),
+                        Kind::from_name(&kind).expect("a known kind"),
+                    )
+                })
+                .collect();
+            let animals = Animals::new(&level, &placed);
+            assert!(
+                animals.rodents.iter().all(|r| !r.holes.is_empty()),
+                "{}",
+                place.id()
+            );
+        }
+    }
+
+    #[test]
     fn what_stands_has_floor_under_it_and_what_runs_has_floor_all_the_way() {
         for n in 0..FLOORS.len() {
             let (_, placed, animals) = floor(n);

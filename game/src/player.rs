@@ -385,6 +385,8 @@ pub struct Player {
     prev_position: Vec2,
 
     pub is_dead: bool,
+    //? The benchmark's runner: blows land and throw her about, but she does not fall.
+    pub deathless: bool,
 
     tick_rate: u32,
 
@@ -473,6 +475,7 @@ impl Player {
             grapple_arrived_at_enemy: false,
             prev_position: start_pos,
             is_dead: false,
+            deathless: false,
             tick_rate: 60,
             pending_audio: Vec::new(),
         }
@@ -797,6 +800,10 @@ impl Player {
     }
 
     pub fn enter_death(&mut self) {
+        if self.deathless {
+            self.entity.health = crate::combat::Health::new(1.0);
+            return;
+        }
         //? Stop the run loop SFX if it was playing when death occurred.
         if self.state == PlayerState::Run {
             self.pending_audio.push(AudioEvent::RunStop);

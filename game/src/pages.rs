@@ -691,6 +691,7 @@ impl Menus {
         font: &Font,
         slab: Vec2,
         lines: &[(&str, String)],
+        by_floor: &[(&str, String)],
         rows: &[Spot],
         names: &[&str],
         time: f32,
@@ -703,7 +704,22 @@ impl Menus {
         let tab = Vec2::new(116f32.max(Font::width(name, 2.0) + 20.0).round(), 22.0);
         let at = slab + Vec2::new(((PAUSE.x - tab.x) / 2.0).round(), 11.0);
         draw_name(ctx, font, name, at, tab, true);
-        art.draw_turning(ctx, slab + PAUSE_BELL, time / BELL_TURN, 1.0);
+        //? Each floor's frame rate where the bell hangs on the pause board.
+        if by_floor.is_empty() {
+            art.draw_turning(ctx, slab + PAUSE_BELL, time / BELL_TURN, 1.0);
+        } else {
+            let left = slab.x + PAUSE_FIELD.x + 14.0;
+            let right = slab.x + PAUSE_RULE - 14.0;
+            let top = slab.y + PAUSE_FIELD.y + 14.0;
+            let dim = mix(TEXT_DIM, TEXT, 0.4);
+            font.draw(ctx, "FPS BY FLOOR", Vec2::new(left, top), 1.0, dim, 1.0);
+            for (i, (label, value)) in by_floor.iter().enumerate() {
+                let y = top + (i as f32 + 1.5) * RESULT_STEP;
+                font.draw(ctx, label, Vec2::new(left, y), 1.0, TEXT, 1.0);
+                let x = (right - Font::width(value, 1.0)).round();
+                font.draw(ctx, value, Vec2::new(x, y), 1.0, TEXT_LIT, 1.0);
+            }
+        }
         let rule = Vec2::new(PAUSE_RULE, PAUSE_FIELD.y + 12.0);
         let long = Vec2::new(1.0, PAUSE_FIELD.h - 24.0);
         rect(ctx, slab + rule, long, FRAME, 0.7);

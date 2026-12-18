@@ -990,65 +990,83 @@ impl JourneyGame {
     //? Into one of the workshop's levels, from the workshop board. Its art is painted on the
     //? spot; the floor she was on is kept to put back when she leaves.
     fn enter_workshop(&mut self, place: workshop::Place, ctx: &mut Context<JourneyAction>) {
-        let Some(source) = workshop::read(place) else {
+        let source = match place {
+            workshop::Place::Playground => workshop::playground(),
+            workshop::Place::Benchmark => Self::bench_cut(0),
+        };
+        let Some(source) = source else {
             return;
         };
         if self.workshop.is_none() {
             self.workshop_from = self.level.floor.unwrap_or(0);
         }
-        let painted = art::world::Painted::paint(&source, Self::view());
-        let art = art::world::WorldArt::upload(painted, ctx);
-        self.put_in_place(source, art, None, ctx);
         self.workshop = Some(place);
         self.menus.in_workshop = true;
-        self.reset_run();
-        self.face_onward();
         self.frames.clear();
-        self.out_of_dark = 1.0;
         self.player.deathless = place == workshop::Place::Benchmark;
         self.bench = (place == workshop::Place::Benchmark).then(workshop::Bench::new);
+        self.open_workshop_level(source, ctx);
         self.state = GameState::InGame;
     }
 
-    //? The benchmark's frame: count it, press for her, and stop at the far end.
+    //? One of the benchmark's stretches: the real floor, cut.
+    fn bench_cut(scene: usize) -> Option<ldtk::LdtkLevel> {
+        let scene = workshop::SCENES.get(scene)?;
+        Level::read_floor(scene.floor).map(|floor| workshop::cut(scene, floor))
+    }
+
+    fn open_workshop_level(&mut self, source: ldtk::LdtkLevel, ctx: &mut Context<JourneyAction>) {
+        let painted = art::world::Painted::paint(&source, Self::view());
+        let art = art::world::WorldArt::upload(painted, ctx);
+        self.put_in_place(source, art, None, ctx);
+        self.reset_run();
+        self.face_onward();
+        self.out_of_dark = 1.0;
+    }
+
+    //? The benchmark's frame: count it, press for her, and move her on through the floors.
     fn run_bench(&mut self, ctx: &mut Context<JourneyAction>) {
         let Some(bench) = &mut self.bench else {
             return;
         };
-        let (right, jump, attack) = if self.state == GameState::InGame {
+        let at = self.player.position();
+        let hold = if self.state == GameState::InGame {
             bench.record(ctx.delta_time, ctx.perf());
-            bench.script()
+            bench.drive(ctx.delta_time, (at.x, at.y))
         } else {
-            (false, false, false)
+            workshop::Hold::default()
         };
-        ctx.input
-            .set_virtual_action(JourneyAction::MoveRight, right);
-        ctx.input.set_virtual_action(JourneyAction::Jump, jump);
-        ctx.input.set_virtual_action(JourneyAction::Attack, attack);
+        Self::hold_for_bench(ctx, hold);
         if self.state != GameState::InGame {
             return;
         }
-        let end = self
-            .level
-            .materials
-            .as_ref()
-            .map(|m| (m.cols as f32 - 8.0) * 16.0);
-        let there = end.is_some_and(|x| self.player.position().x >= x);
-        let late = bench.elapsed > workshop::BENCH_LONGEST;
-        if there || late {
-            self.menus.results = bench.results(there).lines();
-            self.bench = None;
-            for action in [
-                JourneyAction::MoveRight,
-                JourneyAction::Jump,
-                JourneyAction::Attack,
-            ] {
-                ctx.input.set_virtual_action(action, false);
+        let cell = (at.x / 16.0, (at.y - self.level.top) / 16.0);
+        match bench.progress(cell) {
+            workshop::Next::Run => {}
+            workshop::Next::Scene(i) => {
+                if let Some(source) = Self::bench_cut(i) {
+                    self.open_workshop_level(source, ctx);
+                }
             }
-            self.menus.let_down = self.menu_time;
-            self.menus.index = 0;
-            self.state = GameState::Results;
+            workshop::Next::Done => {
+                let results = bench.results();
+                self.menus.results = results.lines();
+                self.menus.by_floor = results.by_floor();
+                self.bench = None;
+                Self::hold_for_bench(ctx, workshop::Hold::default());
+                self.menus.let_down = self.menu_time;
+                self.menus.index = 0;
+                self.state = GameState::Results;
+            }
         }
+    }
+
+    fn hold_for_bench(ctx: &mut Context<JourneyAction>, hold: workshop::Hold) {
+        let input = &mut ctx.input;
+        input.set_virtual_action(JourneyAction::MoveLeft, hold.left);
+        input.set_virtual_action(JourneyAction::MoveRight, hold.right);
+        input.set_virtual_action(JourneyAction::Jump, hold.jump);
+        input.set_virtual_action(JourneyAction::Attack, hold.attack);
     }
 
     //? Back to the floor she came from, as the game opened it, and to the workshop board.
@@ -1059,13 +1077,7 @@ impl JourneyGame {
         self.menus.in_workshop = false;
         self.player.deathless = false;
         if self.bench.take().is_some() {
-            for action in [
-                JourneyAction::MoveRight,
-                JourneyAction::Jump,
-                JourneyAction::Attack,
-            ] {
-                ctx.input.set_virtual_action(action, false);
-            }
+            Self::hold_for_bench(ctx, workshop::Hold::default());
         }
         let floor = self.workshop_from;
         if let Some(source) = Level::read_floor(floor) {
@@ -4394,7 +4406,13 @@ impl GameApp for JourneyGame {
         let tracked_y = match swing {
             _ if crown.is_some() => crown.map_or(0.0, |c| c.y - 24.0),
             Some(anchor) => anchor.y + self.player.rope,
-            None => player_pos.y + camera.vertical_bias,
+            None => {
+                let look = self
+                    .bench
+                    .as_ref()
+                    .map_or(0.0, |b| workshop::SCENES[b.scene].look);
+                player_pos.y + camera.vertical_bias + look
+            }
         };
         let center_y = self.camera_y + ctx.screen_height * 0.5;
         let half_dead_y = camera.dead_zone_y * 0.5;

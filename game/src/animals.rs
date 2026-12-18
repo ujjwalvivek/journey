@@ -905,9 +905,13 @@ mod tests {
 
     #[test]
     fn rodents_in_the_workshop_have_holes() {
-        use crate::workshop::{Place, read};
-        for place in [Place::Playground, Place::Benchmark] {
-            let level = read(place).expect("the workshop level reads");
+        use crate::workshop::{SCENES, cut, playground};
+        let cuts = SCENES.iter().map(|scene| {
+            let floor = crate::level::Level::read_floor(scene.floor).expect("the floor reads");
+            (scene.name, cut(scene, floor))
+        });
+        let playground = ("playground", playground().expect("the playground reads"));
+        for (name, level) in std::iter::once(playground).chain(cuts) {
             let placed: Vec<(Vec2, Kind)> = level
                 .entities
                 .iter()
@@ -923,8 +927,7 @@ mod tests {
             let animals = Animals::new(&level, &placed);
             assert!(
                 animals.rodents.iter().all(|r| !r.holes.is_empty()),
-                "{}",
-                place.id()
+                "{name}"
             );
         }
     }

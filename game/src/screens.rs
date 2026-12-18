@@ -242,6 +242,8 @@ pub struct Menus {
     pub in_workshop: bool,
     //? The benchmark's figures, shown on the results board.
     pub results: Vec<(&'static str, String)>,
+    //? And each floor's frame rate, beside them.
+    pub by_floor: Vec<(&'static str, String)>,
     //? The last device used was a gamepad: prompts show its buttons.
     pub gamepad: bool,
     pub title_style: TitleStyle,
@@ -270,6 +272,7 @@ impl Menus {
             can_continue: false,
             in_workshop: false,
             results: Vec::new(),
+            by_floor: Vec::new(),
             gamepad: false,
             title_style: TitleStyle::Bell,
             tune: 0.0,
@@ -816,7 +819,16 @@ impl Menus {
                 Screen::Workshop => {
                     self.draw_pause(ctx, font, "WORKSHOP", slab, &rows, &names, time);
                 }
-                _ => self.draw_results(ctx, font, slab, &self.results, &rows, &names, time),
+                _ => self.draw_results(
+                    ctx,
+                    font,
+                    slab,
+                    &self.results,
+                    &self.by_floor,
+                    &rows,
+                    &names,
+                    time,
+                ),
             }
             return;
         }

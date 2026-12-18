@@ -57,6 +57,7 @@ use projectile::ProjectilePool;
 use std::collections::{HashMap, HashSet};
 mod scene;
 mod start_sequence;
+mod workshop;
 use scene::GameScene;
 
 //? How long before arriving at a staggered enemy an attack press still executes it.
@@ -289,8 +290,6 @@ pub struct JourneyGame {
     initial_screen_height: f32,
     screen_initialized: bool,
     init_frame_count: u32,
-    cached_fps: f32,
-    cached_frame_time_ms: f32,
     //? Fixed-tick clock: the beat and hitstop (beat.rs).
     clock: beat::GameClock,
     //? The floor drawn in code (step 3); None for ASCII levels.
@@ -337,8 +336,12 @@ pub struct JourneyGame {
     was_sliding: bool,
     //? Dev mode (the Workshop plate on the title): JOURNEY_DEV=1 or F1.
     dev_ui: bool,
-    //? Debug panels and the perf HUD in play; toggled from the Workshop.
-    debug_panels: bool,
+    //? The workshop level she is in, and the floor to put back when she leaves it.
+    workshop: Option<workshop::Place>,
+    workshop_from: usize,
+    //? Recent frame times for the tuning panel; what its Save button last said.
+    frames: workshop::Frames,
+    tuning_note: Option<String>,
     //? Title, pause and settings plates; the game's pixel font.
     menus: screens::Menus,
     font: art::font::Font,
@@ -402,7 +405,6 @@ pub struct JourneyGame {
     pages_held: Option<f32>,
     #[cfg(not(target_arch = "wasm32"))]
     autoplay: Option<autoplay::Autoplay>,
-    pending_target_fps: u32,
     death_respawn_timer: u32, //* 0 = Godmode, >0 = counting down to respawn
     vfx_bursts: Vec<VfxBurst>,
     using_gamepad: bool,
@@ -511,6 +513,7 @@ impl JourneyGame {
                 };
                 self.open_pages(from, Some(pages::Page::Settings));
             }
+            Choice::ToWorkshop => self.leave_workshop(ctx),
             Choice::ToTitle => {
                 self.reset_run();
                 self.menus.index = 0;
@@ -522,7 +525,8 @@ impl JourneyGame {
                 self.menus.let_down = self.menu_time;
                 self.state = GameState::Workshop;
             }
-            Choice::Tuning | Choice::Benchmark => {}
+            Choice::Tuning => self.enter_workshop(workshop::Place::Playground, ctx),
+            Choice::Benchmark => {}
             Choice::Synth => {
                 #[cfg(target_arch = "wasm32")]
                 start_sequence::open_resonance_panel();
@@ -839,10 +843,9 @@ impl JourneyGame {
     //? The moves she starts a floor with: those of the floors above (LEVELS.md); everything in dev
     //? mode and on old ASCII levels.
     fn start_abilities(level: &Level, dev: bool) -> player::Abilities {
-        let test_stretch = level
-            .materials
-            .as_ref()
-            .is_some_and(|m| m.identifier.starts_with("Test_"));
+        let test_stretch = level.materials.as_ref().is_some_and(|m| {
+            m.identifier.starts_with("Test_") || m.identifier.starts_with("Workshop_")
+        });
         if dev || level.materials.is_none() || test_stretch {
             player::Abilities::ALL
         } else {
@@ -929,12 +932,27 @@ impl JourneyGame {
         let old_y = self.level.materials.as_ref().map_or(0.0, |m| m.world_y);
         let top = self.level.top + source.world_y - old_y;
         let art = self.take_art(floor, &source, ctx);
+        self.put_in_place(source, art, Some(top), ctx);
+        log::debug!("floor {} in place, top at {top}", floor + 1);
+    }
+
+    //? A level and its art in place of the one there now. `top` keeps it where it lies in the
+    //? LDtk world; without it the level stands as it would if the game had opened on it.
+    fn put_in_place(
+        &mut self,
+        source: ldtk::LdtkLevel,
+        art: art::world::WorldArt,
+        top: Option<f32>,
+        ctx: &mut Context<JourneyAction>,
+    ) {
         self.great_art = None;
         if let (Some(old), Some(f)) = (self.world_art.replace(art), self.level.floor) {
             self.stored_art.insert(f, old);
         }
         self.level.reload_from_ldtk(source, ctx.screen_height);
-        self.level.shift(top - self.level.top);
+        if let Some(top) = top {
+            self.level.shift(top - self.level.top);
+        }
         self.enemies = Self::build_enemies(&self.level, &self.met);
         self.returning.clear();
         self.great_bells = Self::build_great_bells(&self.level);
@@ -962,7 +980,44 @@ impl JourneyGame {
         self.checkpoint = None;
         self.test_start = None;
         self.tune_in();
-        log::debug!("floor {} in place, top at {top}", floor + 1);
+    }
+
+    //? Into one of the workshop's levels, from the workshop board. Its art is painted on the
+    //? spot; the floor she was on is kept to put back when she leaves.
+    fn enter_workshop(&mut self, place: workshop::Place, ctx: &mut Context<JourneyAction>) {
+        let Some(source) = workshop::read(place) else {
+            return;
+        };
+        if self.workshop.is_none() {
+            self.workshop_from = self.level.floor.unwrap_or(0);
+        }
+        let painted = art::world::Painted::paint(&source, Self::view());
+        let art = art::world::WorldArt::upload(painted, ctx);
+        self.put_in_place(source, art, None, ctx);
+        self.workshop = Some(place);
+        self.menus.in_workshop = true;
+        self.reset_run();
+        self.face_onward();
+        self.frames.clear();
+        self.out_of_dark = 1.0;
+        self.state = GameState::InGame;
+    }
+
+    //? Back to the floor she came from, as the game opened it, and to the workshop board.
+    fn leave_workshop(&mut self, ctx: &mut Context<JourneyAction>) {
+        if self.workshop.take().is_none() {
+            return;
+        }
+        self.menus.in_workshop = false;
+        let floor = self.workshop_from;
+        if let Some(source) = Level::read_floor(floor) {
+            let art = self.take_art(floor, &source, ctx);
+            self.put_in_place(source, art, None, ctx);
+        }
+        self.reset_run();
+        self.menus.let_down = self.menu_time;
+        self.menus.index = 0;
+        self.state = GameState::Workshop;
     }
 
     //? What hangs on this floor, its hammers and its ladles.
@@ -2712,8 +2767,6 @@ impl GameApp for JourneyGame {
             initial_screen_height: ctx.screen_height,
             screen_initialized: false,
             init_frame_count: 0,
-            cached_fps: 0.0,
-            cached_frame_time_ms: 0.0,
             clock: beat::GameClock::new(config::DEFAULT_BPM),
             world_art,
             stored_art: HashMap::new(),
@@ -2739,7 +2792,10 @@ impl GameApp for JourneyGame {
             was_playing: false,
             was_sliding: false,
             dev_ui: Self::dev_requested(),
-            debug_panels: Self::dev_requested(),
+            workshop: None,
+            workshop_from: 0,
+            frames: workshop::Frames::new(600),
+            tuning_note: None,
             menus: {
                 let mut m = screens::Menus::new(Self::dev_requested());
                 m.settings = saved.settings;
@@ -2793,7 +2849,6 @@ impl GameApp for JourneyGame {
             pages_held: None,
             #[cfg(not(target_arch = "wasm32"))]
             autoplay: autoplay::Autoplay::from_env(),
-            pending_target_fps: ctx.target_fps,
             death_respawn_timer: 0,
             vfx_bursts: Vec::new(),
             using_gamepad: false,
@@ -4507,11 +4562,9 @@ impl GameApp for JourneyGame {
             self.using_gamepad = false;
         }
 
-        //? Cache FPS counters for UI display, sync tick rate back to engine
-        self.cached_fps = ctx.fps;
-        self.cached_frame_time_ms = ctx.frame_time_ms;
+        //? Sync the tick rate back to the engine; keep frame times for the tuning panel.
         ctx.fixed_tick_rate = config::SIM_HZ;
-        ctx.target_fps = self.pending_target_fps;
+        self.frames.push(ctx.delta_time * 1000.0);
 
         //? On WASM, canvas dimensions may be incorrect during initialization.
         //? Detect when screen height stabilizes and reposition player if needed.
@@ -4623,14 +4676,6 @@ impl GameApp for JourneyGame {
             ctx.camera_offset_x = (cam_x + off.x * k).round();
             ctx.camera_offset_y = (cam_y + off.y * k).round();
         }
-
-        //? Day/night cycle phase advancement
-        if self.scene.day_night_cycle {
-            self.scene.day_night_phase += ctx.delta_time / 120.0;
-            if self.scene.day_night_phase >= 1.0 {
-                self.scene.day_night_phase -= 1.0;
-            }
-        }
     }
 
     fn render(&mut self, ctx: &mut Context<JourneyAction>) {
@@ -4648,7 +4693,7 @@ impl GameApp for JourneyGame {
         &mut self,
         ctx: &egui::Context,
         engine_ctx: &mut Context<JourneyAction>,
-        params: &mut engine::SceneParams,
+        _params: &mut engine::SceneParams,
     ) {
         match self.state {
             GameState::StartMenu { animation_progress } => {
@@ -4661,46 +4706,43 @@ impl GameApp for JourneyGame {
             | GameState::Pages { .. }
             | GameState::Workshop
             | GameState::End => {}
-            GameState::InGame if !self.debug_panels => {}
+            GameState::InGame if self.workshop != Some(workshop::Place::Playground) => {}
             GameState::InGame => {
-                crate::scene::show_ui(crate::scene::DebugUiParams {
+                let p = &self.player;
+                let readout = workshop::Readout {
+                    state: format!("{:?}", p.state),
+                    phase: format!("{:?}", p.entity.combat.phase),
+                    combat_move: format!("{:?}", p.entity.combat.current_move),
+                    frame: p.entity.combat.frame_timer,
+                    invincible: p.entity.combat.invincible,
+                    wall: if p.entity.touching_wall_left {
+                        Some("left")
+                    } else if p.entity.touching_wall_right {
+                        Some("right")
+                    } else {
+                        None
+                    },
+                    dash_ready: p.dash_charge.ready,
+                    dash_progress: p.dash_charge.progress(),
+                    air_dashed: p.has_air_dashed(),
+                    wall_grab: p.wall_grab_timer(),
+                    grapple: p.grapple_target,
+                    buffered: p.input_buffer.len(),
+                };
+                let perf = engine_ctx.perf();
+                workshop::tuning_panel(
                     ctx,
-                    scene: &mut self.scene,
-                    params,
-                    fps: self.cached_fps,
-                    frame_time_ms: self.cached_frame_time_ms,
-                    target_fps: &mut self.pending_target_fps,
-                    combat: &self.player.entity.combat,
-                    input_buffer: &self.player.input_buffer,
-                    enemies: &self.enemies,
-                    player_state: self.player.state,
-                    wall_left: self.player.entity.touching_wall_left,
-                    wall_right: self.player.entity.touching_wall_right,
-                    dash_cooldown: self.player.dash_charge,
-                    has_air_dashed: self.player.has_air_dashed(),
-                    wall_grab_timer: self.player.wall_grab_timer(),
-                    grapple_target: self.player.grapple_target,
-                    anim_name: Some(format!("{:?}", self.player.state)),
-                    collision_stats: self.level.collision_stats(),
-                    physics_config: &mut self.physics_config,
-                    using_gamepad: self.using_gamepad,
-                    pending_audio: &mut engine_ctx.pending_ui_audio,
-                });
-
-                if self.scene.day_night_cycle {
-                    let t = self.scene.day_night_t();
-                    let night_sky = crate::scene::GameScene::night_sky();
-                    let night_fog = crate::scene::GameScene::night_fog_color();
-                    let day = engine::SceneParams::default();
-                    let mut cycle_params = params.clone();
-                    cycle_params.sky = day.sky.lerp(&night_sky, t);
-                    cycle_params.fog_color = [
-                        day.fog_color[0] * (1.0 - t) + night_fog[0] * t,
-                        day.fog_color[1] * (1.0 - t) + night_fog[1] * t,
-                        day.fog_color[2] * (1.0 - t) + night_fog[2] * t,
-                    ];
-                    engine_ctx.override_scene_params(cycle_params);
-                }
+                    workshop::Panel {
+                        physics: &mut self.physics_config,
+                        scene: &mut self.scene,
+                        audio: &mut engine_ctx.audio,
+                        perf,
+                        frames: &self.frames,
+                        readout,
+                        note: &mut self.tuning_note,
+                        pending_audio: &mut engine_ctx.pending_ui_audio,
+                    },
+                );
             }
         }
     }
@@ -4718,6 +4760,52 @@ pub fn wasm_main() {
 }
 
 impl JourneyGame {
+    //? The tuning panel's overlays: the camera's dead zone and what she is doing, over her.
+    fn draw_tuning_overlays(&self, ctx: &mut Context<JourneyAction>) {
+        if self.scene.show_dead_zone {
+            let cam = self.scene.camera;
+            let centre = engine::Vec2::new(
+                ctx.camera_offset_x + ctx.screen_width / 2.0,
+                ctx.camera_offset_y + ctx.screen_height / 2.0,
+            );
+            let size = engine::Vec2::new(cam.dead_zone_x.max(1.0), cam.dead_zone_y.max(1.0));
+            let at = centre - size / 2.0;
+            let colour = [0.4, 0.85, 1.0, 0.7];
+            let edges = [
+                (at, engine::Vec2::new(size.x, 1.0)),
+                (
+                    at + engine::Vec2::new(0.0, size.y - 1.0),
+                    engine::Vec2::new(size.x, 1.0),
+                ),
+                (at, engine::Vec2::new(1.0, size.y)),
+                (
+                    at + engine::Vec2::new(size.x - 1.0, 0.0),
+                    engine::Vec2::new(1.0, size.y),
+                ),
+            ];
+            for (pos, extent) in edges {
+                ctx.draw_rect_layer(engine::RenderLayer::Debug, pos, extent, colour);
+            }
+        }
+        if self.scene.show_combat {
+            let c = &self.player.entity.combat;
+            let mut lines = vec![format!("{:?}", self.player.state).to_ascii_uppercase()];
+            if let Some(mv) = c.current_move {
+                lines
+                    .push(format!("{:?} {:?} {}", mv, c.phase, c.frame_timer).to_ascii_uppercase());
+            }
+            let head = self.player.position() - engine::Vec2::new(0.0, config::PLAYER_HEIGHT / 2.0);
+            for (i, line) in lines.iter().rev().enumerate() {
+                let at = engine::Vec2::new(
+                    head.x - art::font::Font::width(line, 1.0) / 2.0,
+                    head.y - 12.0 - i as f32 * 9.0,
+                );
+                self.font
+                    .draw(ctx, line, at, 1.0, screens::TITLE_COLOUR, 0.9);
+            }
+        }
+    }
+
     //? Render the level and player
     fn render_frame(&mut self, ctx: &mut Context<JourneyAction>) {
         if matches!(self.state, GameState::StartMenu { .. }) {
@@ -5289,6 +5377,9 @@ impl JourneyGame {
                     enemy::render_debug_boxes(ctx, &enemy.entity);
                 }
             }
+        }
+        if self.state == GameState::InGame {
+            self.draw_tuning_overlays(ctx);
         }
     }
 }

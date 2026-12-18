@@ -143,8 +143,8 @@ const PIT: Tone = Tone {
 };
 
 fn tone_of(level: &LdtkLevel) -> &'static Tone {
-    match level.identifier.as_str() {
-        "Floor2_TuningHall" => &HALL,
+    match level.look() {
+        "Floor2_TuningHall" | "Workshop_Playground" => &HALL,
         "Floor3_ChainShafts" | "Test_Hammers" | "Test_Rigger" | "Test_Strike" => &SHAFTS,
         "Floor4_Furnaces" => &FURNACES,
         "Floor5_CastingFloor" | "Test_Listener" => &CASTING,
@@ -423,7 +423,7 @@ impl Painting {
             chain_tops,
             shrines,
             shafts: self.place == Place::Shafts,
-            great_bell: level.identifier == "Floor5_CastingFloor",
+            great_bell: level.look() == "Floor5_CastingFloor",
             pools: pools(level),
             far: self.far,
             back: self.back,
@@ -2126,7 +2126,7 @@ fn paint_play(c: &mut Canvas, level: &LdtkLevel, seed: u32, st: &mut Steps) {
     let tone = tone_of(level);
 
     //? The great bell, and the scaffolding up against it, behind everything she touches.
-    if level.identifier == "Floor5_CastingFloor" {
+    if level.look() == "Floor5_CastingFloor" {
         for y in 0..h as i32 {
             if !st.take() {
                 continue;
@@ -2212,7 +2212,7 @@ fn paint_play(c: &mut Canvas, level: &LdtkLevel, seed: u32, st: &mut Steps) {
         crack(c, x, y, len, s.wrapping_add(i as u32 * 13), 1);
     }
 
-    if level.identifier == "Floor5_CastingFloor" {
+    if level.look() == "Floor5_CastingFloor" {
         //? Piles in the corners, where a floor meets a wall, and not down in the pits.
         for cy in 12..level.rows as i32 - 2 {
             if !st.take() {

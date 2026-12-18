@@ -661,7 +661,7 @@ impl Menus {
         let Some(art) = &self.pages.art else {
             return;
         };
-        art.draw_hanging(ctx, slab);
+        art.draw_hanging(ctx, slab, true);
         let tab = Vec2::new(116f32.max(Font::width(name, 2.0) + 20.0).round(), 22.0);
         let at = slab + Vec2::new(((PAUSE.x - tab.x) / 2.0).round(), 11.0);
         draw_name(ctx, font, name, at, tab, true);
@@ -699,7 +699,7 @@ impl Menus {
         let Some(art) = &self.pages.art else {
             return;
         };
-        art.draw_hanging(ctx, slab);
+        art.draw_hanging(ctx, slab, by_floor.is_empty());
         let name = "RESULTS";
         let tab = Vec2::new(116f32.max(Font::width(name, 2.0) + 20.0).round(), 22.0);
         let at = slab + Vec2::new(((PAUSE.x - tab.x) / 2.0).round(), 11.0);

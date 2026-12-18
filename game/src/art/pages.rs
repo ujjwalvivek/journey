@@ -157,6 +157,8 @@ pub struct PagesArt {
     drawings: usize,
     storeys: usize,
     hanging: usize,
+    //* The same board without the bell's chain, for when no bell hangs there.
+    bare: usize,
     turning: usize,
     step: Cell<u32>,
 }
@@ -173,7 +175,8 @@ impl PagesArt {
             leaf: up(leaf(), "pages leaf"),
             drawings: up(super::book::sheet(), "book drawings"),
             storeys: up(storeys(), "pages storeys"),
-            hanging: up(hanging(), "pause board"),
+            hanging: up(hanging(true), "pause board"),
+            bare: up(hanging(false), "results board"),
             turning: up(turning(0.0), "turning bell"),
             step: Cell::new(0),
         }
@@ -258,10 +261,12 @@ impl PagesArt {
         Self::put(ctx, at, from, false, self.storeys);
     }
 
-    //? The pause board with its chains, its own corner at `at`.
-    pub fn draw_hanging(&self, ctx: &mut Context<JourneyAction>, at: Vec2) {
+    //? The pause board with its chains, its own corner at `at`; with the short chain the
+    //? bell turns on, or without it.
+    pub fn draw_hanging(&self, ctx: &mut Context<JourneyAction>, at: Vec2, bell: bool) {
         let from = Rect::new(0.0, 0.0, PAUSE.x, CHAINS + PAUSE.y + THICK);
-        Self::put(ctx, at - Vec2::new(0.0, CHAINS), from, false, self.hanging);
+        let board = if bell { self.hanging } else { self.bare };
+        Self::put(ctx, at - Vec2::new(0.0, CHAINS), from, false, board);
     }
 
     //? The pause board's bell, its top at `at`, `turns` times round since it began. It lies on
@@ -569,7 +574,7 @@ pub const PAUSE_BELL: Vec2 = Vec2::new(110.0, 64.0);
 const CHAINS: f32 = 100.0;
 const THICK: f32 = 4.0;
 
-fn hanging() -> Canvas {
+fn hanging(bell_chain: bool) -> Canvas {
     let top = CHAINS as i32;
     let (w, h) = (PAUSE.x as i32, PAUSE.y as i32);
     let mut c = Canvas::new(w as u32, (top + h) as u32 + THICK as u32);
@@ -604,13 +609,15 @@ fn hanging() -> Canvas {
             }
         }
     }
-    let bell = PAUSE_BELL;
-    chain(
-        &mut c,
-        bell.x as i32,
-        top + PAUSE_FIELD.y as i32,
-        top + bell.y as i32 + 5,
-    );
+    if bell_chain {
+        let bell = PAUSE_BELL;
+        chain(
+            &mut c,
+            bell.x as i32,
+            top + PAUSE_FIELD.y as i32,
+            top + bell.y as i32 + 5,
+        );
+    }
     c
 }
 

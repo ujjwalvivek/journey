@@ -648,6 +648,7 @@ impl Menus {
 
     //? The pause board: a smaller slab of the same casting, let down on its chains. A bell on
     //? the left, turning; what can be chosen on the right, as on the settings page.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_pause(
         &self,
         ctx: &mut Context<JourneyAction>,

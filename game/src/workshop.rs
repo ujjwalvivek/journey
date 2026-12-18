@@ -9,6 +9,7 @@ use crate::scene::{CameraTuning, GameScene};
 use engine::{AudioManager, AudioResponse, FrameStats, UiAudioEvent, egui, ui as journey_ui};
 use std::collections::VecDeque;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub const WORKSHOP_PATH: &str = "game/assets/levels/workshop.ldtk";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -798,6 +799,7 @@ fn save_defaults(p: &PhysicsConfig, camera: &CameraTuning) -> Result<usize, Stri
     Ok(changed)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Value {
     Float(f32),
@@ -805,6 +807,7 @@ enum Value {
 }
 
 //? A number as Rust source: at most four decimals, always with a point.
+#[cfg(not(target_arch = "wasm32"))]
 fn literal(v: f32) -> String {
     let mut s = format!("{:.4}", v);
     while s.ends_with('0') {
@@ -817,6 +820,7 @@ fn literal(v: f32) -> String {
 }
 
 //? Replace the value of `pub const NAME: T = ...;`, keeping it in units when it was.
+#[cfg(not(target_arch = "wasm32"))]
 fn set_const(text: &str, name: &str, value: Value) -> Result<String, String> {
     let start = format!("pub const {name}: ");
     let at = text
@@ -839,6 +843,7 @@ fn set_const(text: &str, name: &str, value: Value) -> Result<String, String> {
 }
 
 //? Replace one field of `impl Default for CameraTuning`.
+#[cfg(not(target_arch = "wasm32"))]
 fn set_camera_field(text: &str, name: &str, value: f32) -> Result<String, String> {
     let block = text
         .find("impl Default for CameraTuning")

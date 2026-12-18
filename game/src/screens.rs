@@ -97,6 +97,8 @@ pub(crate) enum Item {
     Tuning,
     Benchmark,
     Synth,
+    //? From the pause plates in one of the workshop's levels.
+    ToWorkshop,
     Master,
     Music,
     Effects,
@@ -126,6 +128,7 @@ pub enum Choice {
     Tuning,
     Benchmark,
     Synth,
+    ToWorkshop,
     Back,
     //? A setting changed; apply and save them.
     Changed,
@@ -235,6 +238,8 @@ pub struct Menus {
     pub book: crate::book::Open,
     //? A descent is under way: the title offers CONTINUE first.
     pub can_continue: bool,
+    //? Play is in one of the workshop's levels: pause leads back to the workshop.
+    pub in_workshop: bool,
     //? The last device used was a gamepad: prompts show its buttons.
     pub gamepad: bool,
     pub title_style: TitleStyle,
@@ -261,6 +266,7 @@ impl Menus {
             finished: 0,
             book: crate::book::Open::default(),
             can_continue: false,
+            in_workshop: false,
             gamepad: false,
             title_style: TitleStyle::Bell,
             tune: 0.0,
@@ -310,6 +316,9 @@ impl Menus {
                 v.push(Item::Settings);
                 v
             }
+            Screen::Pause if self.in_workshop => {
+                vec![Item::Resume, Item::Settings, Item::ToWorkshop]
+            }
             Screen::Pause => vec![Item::Resume, Item::Settings, Item::ToTitle],
             Screen::End => return vec![Item::ToTitle],
             Screen::Workshop => {
@@ -357,6 +366,7 @@ impl Menus {
             Item::Tuning => ("TUNING", None),
             Item::Benchmark => ("BENCHMARK", None),
             Item::Synth => ("SYNTHESIZER", None),
+            Item::ToWorkshop => ("BACK TO THE WORKSHOP", None),
             Item::Master => ("VOLUME", Some(self.settings.master.to_string())),
             Item::Music => ("MUSIC", Some(self.settings.music.to_string())),
             Item::Effects => ("EFFECTS", Some(self.settings.effects.to_string())),
@@ -695,6 +705,10 @@ impl Menus {
             Item::Tuning => Choice::Tuning,
             Item::Benchmark => Choice::Benchmark,
             Item::Synth => Choice::Synth,
+            Item::ToWorkshop => {
+                self.index = 0;
+                Choice::ToWorkshop
+            }
             //? The settings are on the full screen (pages.rs).
             Item::Fullscreen
             | Item::Shake

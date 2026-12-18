@@ -50,7 +50,6 @@ pub const NOTE_AFTER: u16 = 16;
 pub const SLING_RANGE: f32 = 12.0 * PIXELS_PER_UNIT;
 pub const JUMP_POWER: f32 = 37.5 * PIXELS_PER_UNIT;
 pub const MAX_FALL_SPEED: f32 = 40.0 * PIXELS_PER_UNIT;
-pub const FALL_ACCELERATION: f32 = 110.0 * PIXELS_PER_UNIT;
 pub const JUMP_END_EARLY_GRAVITY_MOD: f32 = 6.0;
 //? How long after running off an edge a jump still counts (150 ms, 45 px at a run).
 pub const COYOTE_TICKS: u16 = 9;
@@ -128,7 +127,6 @@ pub const ENEMY_HEIGHT: f32 = 2.0 * PIXELS_PER_UNIT;
 pub const ENEMY_PATROL_SPEED: f32 = 2.5 * PIXELS_PER_UNIT;
 pub const ENEMY_AGGRO_RANGE: f32 = 9.0 * PIXELS_PER_UNIT;
 pub const ENEMY_MELEE_RANGE: f32 = 1.5 * PIXELS_PER_UNIT; //* Proximity trigger for melee punish
-pub const KNOCKBACK_FORCE: f32 = 56.25 * PIXELS_PER_UNIT;
 pub const ENEMY_STAGGER_TICKS: u16 = 90;
 pub const ENEMY_AIM_TICKS: u16 = 20; //* Delay before firing (Grunt default)
 pub const ENEMY_MELEE_WINDUP_TICKS: u16 = 10;
@@ -150,11 +148,13 @@ pub struct PhysicsConfig {
     pub gravity: f32,
     pub max_fall_speed: f32,
     pub movement_speed: f32,
-    pub max_speed: f32,
     pub acceleration: f32,
     pub ground_decel: f32,
     pub air_decel: f32,
     pub grounding_force: f32,
+    //? Her own copies follow movement_speed and gravity every tick (player.rs).
+    pub max_speed: f32,
+    pub fall_acceleration: f32,
     pub jump_power: f32,
     pub jump_end_early_gravity_mod: f32,
     pub coyote_ticks: u16,
@@ -171,11 +171,6 @@ pub struct PhysicsConfig {
     pub grapple_slingshot_ticks: u16,
     pub grapple_bounce_velocity_x: f32,
     pub grapple_bounce_velocity_y: f32,
-    pub knockback: f32,
-    pub enemy_patrol_speed: f32,
-    pub enemy_aggro_range: f32,
-    pub enemy_melee_range: f32,
-    pub fall_acceleration: f32,
 }
 
 impl Default for PhysicsConfig {
@@ -184,12 +179,12 @@ impl Default for PhysicsConfig {
             gravity: GRAVITY,
             max_fall_speed: MAX_FALL_SPEED,
             movement_speed: MOVEMENT_SPEED,
-            max_speed: MAX_SPEED,
             acceleration: ACCELERATION,
             ground_decel: GROUND_DECEL,
             air_decel: AIR_DECEL,
             grounding_force: GROUNDING_FORCE,
-            fall_acceleration: FALL_ACCELERATION,
+            max_speed: MAX_SPEED,
+            fall_acceleration: GRAVITY,
             jump_power: JUMP_POWER,
             jump_end_early_gravity_mod: JUMP_END_EARLY_GRAVITY_MOD,
             coyote_ticks: COYOTE_TICKS,
@@ -206,10 +201,6 @@ impl Default for PhysicsConfig {
             grapple_slingshot_ticks: GRAPPLE_SLINGSHOT_TICKS,
             grapple_bounce_velocity_x: GRAPPLE_BOUNCE_VELOCITY_X,
             grapple_bounce_velocity_y: GRAPPLE_BOUNCE_VELOCITY_Y,
-            knockback: KNOCKBACK_FORCE,
-            enemy_patrol_speed: ENEMY_PATROL_SPEED,
-            enemy_aggro_range: ENEMY_AGGRO_RANGE,
-            enemy_melee_range: ENEMY_MELEE_RANGE,
         }
     }
 }

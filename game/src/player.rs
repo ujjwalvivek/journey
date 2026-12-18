@@ -897,6 +897,7 @@ impl Player {
         self.stats.fall_acceleration = physics_config.gravity;
         self.stats.max_fall_speed = physics_config.max_fall_speed;
         self.stats.max_speed = physics_config.movement_speed;
+        self.stats.grounding_force = physics_config.grounding_force;
         self.stats.acceleration = physics_config.acceleration;
         self.stats.ground_decel = physics_config.ground_decel;
         self.stats.air_decel = physics_config.air_decel;

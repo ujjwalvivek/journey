@@ -360,9 +360,8 @@ impl AudioAssets {
         Self {
             start_audio: Sound::whole(render_menu_loop),
             bg_music: Sound::whole(render_gameplay_loop),
-            ambient_audio: Sound::whole(|| {
-                ogg(include_bytes!("../assets/audio/ambient_audio.ogg"))
-            }),
+            //* No ambience yet: the floor's drone carries the room.
+            ambient_audio: Sound::made(None),
 
             ui_hover: Sound::whole(|| render_ui_sound(ui_hover_spec())),
             ui_click: Sound::whole(|| render_ui_sound(ui_click_spec())),
@@ -382,7 +381,8 @@ impl AudioAssets {
             sfx_parry: Sound::whole(|| ogg(include_bytes!("../assets/audio/sfx_parry.ogg"))),
             sfx_stagger: Sound::whole(|| ogg(include_bytes!("../assets/audio/sfx_stagger.ogg"))),
             sfx_death: Sound::whole(|| render_sfx_sound(sfx_death_spec())),
-            sfx_respawn: Sound::whole(|| ogg(include_bytes!("../assets/audio/sfx_respawn.ogg"))),
+            //* No respawn sound yet.
+            sfx_respawn: Sound::made(None),
 
             sfx_fling: Sound::whole(|| rendered(foley::fling())),
             sfx_splash: Sound::whole(|| rendered(foley::splash())),

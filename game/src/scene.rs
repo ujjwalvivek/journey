@@ -23,21 +23,10 @@ impl Default for CameraTuning {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct GameScene {
     pub show_collision_box: bool,
     pub show_combat: bool,
     pub show_dead_zone: bool,
     pub camera: CameraTuning,
-}
-
-impl Default for GameScene {
-    fn default() -> Self {
-        Self {
-            show_collision_box: false,
-            show_combat: false,
-            show_dead_zone: false,
-            camera: CameraTuning::default(),
-        }
-    }
 }

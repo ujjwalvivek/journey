@@ -80,6 +80,8 @@ pub enum Screen {
     End,
     //? Developer tools (dev mode only).
     Workshop,
+    //? What the benchmark found, on the same board.
+    Results,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,7 +98,6 @@ pub(crate) enum Item {
     Workshop,
     Tuning,
     Benchmark,
-    Synth,
     //? From the pause plates in one of the workshop's levels.
     ToWorkshop,
     Master,
@@ -127,7 +128,6 @@ pub enum Choice {
     Workshop,
     Tuning,
     Benchmark,
-    Synth,
     ToWorkshop,
     Back,
     //? A setting changed; apply and save them.
@@ -240,6 +240,8 @@ pub struct Menus {
     pub can_continue: bool,
     //? Play is in one of the workshop's levels: pause leads back to the workshop.
     pub in_workshop: bool,
+    //? The benchmark's figures, shown on the results board.
+    pub results: Vec<(&'static str, String)>,
     //? The last device used was a gamepad: prompts show its buttons.
     pub gamepad: bool,
     pub title_style: TitleStyle,
@@ -267,6 +269,7 @@ impl Menus {
             book: crate::book::Open::default(),
             can_continue: false,
             in_workshop: false,
+            results: Vec::new(),
             gamepad: false,
             title_style: TitleStyle::Bell,
             tune: 0.0,
@@ -321,13 +324,8 @@ impl Menus {
             }
             Screen::Pause => vec![Item::Resume, Item::Settings, Item::ToTitle],
             Screen::End => return vec![Item::ToTitle],
-            Screen::Workshop => {
-                let mut v = vec![Item::Tuning, Item::Benchmark];
-                if !native {
-                    v.push(Item::Synth);
-                }
-                return v;
-            }
+            Screen::Workshop => return vec![Item::Tuning, Item::Benchmark, Item::Fps],
+            Screen::Results => return vec![Item::ToWorkshop],
             Screen::Pages { .. } => {
                 let mut v = vec![Item::Master, Item::Music, Item::Effects];
                 if native {
@@ -365,7 +363,6 @@ impl Menus {
             Item::Workshop => ("WORKSHOP", None),
             Item::Tuning => ("TUNING", None),
             Item::Benchmark => ("BENCHMARK", None),
-            Item::Synth => ("SYNTHESIZER", None),
             Item::ToWorkshop => ("BACK TO THE WORKSHOP", None),
             Item::Master => ("VOLUME", Some(self.settings.master.to_string())),
             Item::Music => ("MUSIC", Some(self.settings.music.to_string())),
@@ -385,7 +382,7 @@ impl Menus {
     fn header(screen: Screen) -> Option<&'static str> {
         match screen {
             Screen::Title | Screen::End | Screen::Pages { .. } | Screen::Pause => None,
-            Screen::Workshop => Some("WORKSHOP"),
+            Screen::Workshop | Screen::Results => Some("WORKSHOP"),
         }
     }
 
@@ -454,6 +451,17 @@ impl Menus {
         }
         let items = self.items(screen);
         //? The workshop hangs on the same board as the pause menu.
+        if screen == Screen::Results {
+            let (slab, plates) = crate::pages::results_spots();
+            return Layout {
+                title_band: None,
+                board: (slab, crate::art::pages::PAUSE),
+                header: None,
+                lines: Vec::new(),
+                plates,
+                plate_w: 0.0,
+            };
+        }
         if matches!(screen, Screen::Pause | Screen::Workshop) {
             let (slab, plates) = crate::pages::pause_spots(items.len());
             return Layout {
@@ -666,6 +674,12 @@ impl Menus {
             audio.push(AudioEvent::MenuNote(scale_step(self.index)));
             return None;
         }
+        //? The board's FPS switch turns with left and right, as on the settings page.
+        if screen == Screen::Workshop && item == Item::Fps && delta != 0 {
+            self.adjust(item, delta);
+            audio.push(AudioEvent::MenuNote(scale_step(self.index)));
+            return Some(Choice::Changed);
+        }
         let back = input.is_key_just_pressed(Key::Escape)
             || pressed(JourneyAction::Back)
             || pressed(JourneyAction::Block)
@@ -704,10 +718,13 @@ impl Menus {
             }
             Item::Tuning => Choice::Tuning,
             Item::Benchmark => Choice::Benchmark,
-            Item::Synth => Choice::Synth,
             Item::ToWorkshop => {
                 self.index = 0;
                 Choice::ToWorkshop
+            }
+            Item::Fps if screen == Screen::Workshop => {
+                self.adjust(item, 1);
+                Choice::Changed
             }
             //? The settings are on the full screen (pages.rs).
             Item::Fullscreen
@@ -779,21 +796,28 @@ impl Menus {
 
         let l = self.layout(screen, size);
         //? The pause board comes down on its chains, runs a little past, and settles.
-        if matches!(screen, Screen::Pause | Screen::Workshop) {
+        if matches!(screen, Screen::Pause | Screen::Workshop | Screen::Results) {
             let t = time - self.let_down;
             let off = camera + Vec2::new(0.0, drop_at(t, l.board.0.y + l.board.1.y));
             let rows: Vec<_> = l.plates.iter().map(|(at, sz)| (off + *at, *sz)).collect();
-            let names: Vec<_> = self
+            //? A switch on the board says how it stands, as on the settings page.
+            let names: Vec<String> = self
                 .items(screen)
                 .iter()
-                .map(|i| self.label(*i).0)
+                .map(|i| match self.label(*i) {
+                    (name, Some(value)) => format!("{name} - {value}"),
+                    (name, None) => name.to_string(),
+                })
                 .collect();
-            let name = if screen == Screen::Pause {
-                "PAUSED"
-            } else {
-                "WORKSHOP"
-            };
-            self.draw_pause(ctx, font, name, off + l.board.0, &rows, &names, time);
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let slab = off + l.board.0;
+            match screen {
+                Screen::Pause => self.draw_pause(ctx, font, "PAUSED", slab, &rows, &names, time),
+                Screen::Workshop => {
+                    self.draw_pause(ctx, font, "WORKSHOP", slab, &rows, &names, time);
+                }
+                _ => self.draw_results(ctx, font, slab, &self.results, &rows, &names, time),
+            }
             return;
         }
         if let Some(y) = l.title_band {

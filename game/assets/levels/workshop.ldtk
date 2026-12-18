@@ -1162,7 +1162,7 @@
 	"levels": [
 		{
 			"identifier": "Workshop_Playground",
-			"iid": "02cbc8f9-4020-4dd5-b776-26f4005cf309",
+			"iid": "1f1a38ad-cbae-432c-a9f7-b04f71ed8664",
 			"uid": 61,
 			"worldX": 0,
 			"worldY": 0,
@@ -1192,7 +1192,7 @@
 					"__pxTotalOffsetY": 0,
 					"__tilesetDefUid": null,
 					"__tilesetRelPath": null,
-					"iid": "7e702c07-87c8-4150-bc14-2be2d6a559d4",
+					"iid": "53f85ff9-ce0b-49cd-8f74-ae02a16d318d",
 					"levelId": 61,
 					"layerDefUid": 2,
 					"pxOffsetX": 0,
@@ -1201,7 +1201,7 @@
 					"optionalRules": [],
 					"intGridCsv": [],
 					"autoLayerTiles": [],
-					"seed": 2427379,
+					"seed": 1607173,
 					"overrideTilesetUid": null,
 					"gridTiles": [],
 					"entityInstances": [
@@ -1218,7 +1218,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#8FB8DE",
-							"iid": "161b0cff-4f6b-4843-a996-d66b1bf9982b",
+							"iid": "c66b55bb-b476-4043-8619-e578046a89ac",
 							"width": 16,
 							"height": 24,
 							"defUid": 4,
@@ -1243,7 +1243,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#E8C060",
-							"iid": "3f232a40-c397-49f1-96bb-2042b261489d",
+							"iid": "d44118c0-4a59-4e8f-812d-575cfea7cd19",
 							"width": 16,
 							"height": 16,
 							"defUid": 8,
@@ -1268,7 +1268,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "d9d19f6a-a1b8-4e6b-b7c9-262a3073774c",
+							"iid": "8162df84-59f9-41f8-8260-310d9ecd6454",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -1293,7 +1293,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "21e5f04a-4f5d-44a5-9404-29a03e427ca3",
+							"iid": "ecb1c9c0-f3e0-42d1-9c87-9e1420509aca",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -1318,7 +1318,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "513a804b-6316-4606-9761-05a0630db189",
+							"iid": "3fbfa16b-c5ec-458f-942b-f49bfa47f773",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -1343,7 +1343,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "0e4e8caa-e310-4d56-9c48-c2a7075f04da",
+							"iid": "935c1ca7-b1fa-4f2b-a690-1968cdc5e3ad",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -1368,7 +1368,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "8ed54b7d-85b6-4e33-aecc-4a1738cda3cc",
+							"iid": "1059679f-176d-46ab-8cc4-7ffe998be956",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -1393,7 +1393,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "eb7cdd5d-3947-4813-8db2-602ea3020b89",
+							"iid": "aea55288-f7d5-46b7-a2f4-9333532056dc",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -1434,7 +1434,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "07738f5d-0e04-4bc5-b9e6-6d33edf802b4",
+							"iid": "e6b71f19-55c0-41b5-bdc7-4ebdc92e75b2",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -1475,7 +1475,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "40576b11-7c9d-4ca5-a5f4-a0bea5d56732",
+							"iid": "3e8f744b-1b0c-41cf-97b3-41c61c2b6eb9",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -1516,7 +1516,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "7cb379b1-3b9b-4125-ae70-4874f12de6b7",
+							"iid": "ed5ff4f4-49b8-40cd-b3ef-e14985736ec8",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -1557,7 +1557,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "43c3615a-6852-41c1-8f9c-dd5d54b973b9",
+							"iid": "8e4745e9-b952-4fa4-92be-127086f9c7a1",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -1598,7 +1598,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "b7592ecc-9354-4f63-9f16-a85df6027349",
+							"iid": "e4db9f58-0676-4ecc-be34-b98c42839a2b",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -1639,7 +1639,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#E8C060",
-							"iid": "ada7a6cd-0ade-4f42-8b96-74fafeade81a",
+							"iid": "90d7659a-7095-49a9-bf5f-21c2a8d3dc62",
 							"width": 16,
 							"height": 16,
 							"defUid": 8,
@@ -1664,7 +1664,7 @@
 					"__pxTotalOffsetY": 0,
 					"__tilesetDefUid": null,
 					"__tilesetRelPath": null,
-					"iid": "2df4ccde-4319-4168-af1c-0233be7db9bf",
+					"iid": "3be11bca-55a5-4964-95b2-eb5b564ecd85",
 					"levelId": 61,
 					"layerDefUid": 3,
 					"pxOffsetX": 0,
@@ -8474,7 +8474,7 @@
 						1
 					],
 					"autoLayerTiles": [],
-					"seed": 4354301,
+					"seed": 2070691,
 					"overrideTilesetUid": null,
 					"gridTiles": [],
 					"entityInstances": []
@@ -8484,7 +8484,7 @@
 		},
 		{
 			"identifier": "Workshop_Benchmark",
-			"iid": "68cf6a5c-dbf4-4f21-b640-30f16d844c7d",
+			"iid": "8d057e64-f468-463a-ba68-714332c1b6de",
 			"uid": 62,
 			"worldX": 0,
 			"worldY": 0,
@@ -8514,7 +8514,7 @@
 					"__pxTotalOffsetY": 0,
 					"__tilesetDefUid": null,
 					"__tilesetRelPath": null,
-					"iid": "c683646e-8b84-41f7-b221-598d2ad0782e",
+					"iid": "6714f49c-5553-4ec5-8415-b0002cf342db",
 					"levelId": 62,
 					"layerDefUid": 2,
 					"pxOffsetX": 0,
@@ -8523,7 +8523,7 @@
 					"optionalRules": [],
 					"intGridCsv": [],
 					"autoLayerTiles": [],
-					"seed": 7488319,
+					"seed": 5034175,
 					"overrideTilesetUid": null,
 					"gridTiles": [],
 					"entityInstances": [
@@ -8540,7 +8540,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#8FB8DE",
-							"iid": "236a986f-a3a4-44fa-8449-069a5f897741",
+							"iid": "5e656eca-cbd9-4cf1-8afc-18d0dcd44ffd",
 							"width": 16,
 							"height": 24,
 							"defUid": 4,
@@ -8565,7 +8565,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "4b47ef84-3827-422d-812f-17d5090996dc",
+							"iid": "6f2e2267-9ed7-4a91-a9dd-1bd977b25354",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8590,7 +8590,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "3f740177-1403-4e5f-b9b3-30cdfdef6185",
+							"iid": "8864f3a1-3f36-481b-858c-a976a43ff1e9",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8615,7 +8615,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "a4e38f51-c913-4fe2-b061-0a43c1d48934",
+							"iid": "03358951-c6ec-4256-adf6-cddbfd68f5f1",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8640,7 +8640,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "03719f40-71b1-48ba-8749-424b432a588f",
+							"iid": "2b9f25a8-017e-43f7-bb92-e464a0c0c6dd",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8665,7 +8665,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "b9c9b892-88a3-46b7-8909-77ba12306b44",
+							"iid": "4a0693dd-8c6f-4585-8d2f-c21f1237737d",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8690,7 +8690,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "b87bad9b-5cc6-437c-8991-45c006cac852",
+							"iid": "2bc513d5-26d9-4fcc-b0d9-fb09c82c1463",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8715,7 +8715,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "630eeb92-ea42-49fe-8c15-f10253250a58",
+							"iid": "c40b0182-aa9a-4b95-ae2d-bedbbe94d366",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8740,7 +8740,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "7e165ae2-eb27-4270-afbc-89ce7dae0f6f",
+							"iid": "b586d516-abab-4999-8111-fed98d3b4ed7",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8765,7 +8765,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "c5322281-01ec-4f05-8929-2b5e69ab19d9",
+							"iid": "b00679a4-af78-4a31-9223-437892bdbdad",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8790,7 +8790,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "dcb34437-dd98-441b-8d4f-f888b62fadc5",
+							"iid": "c68821ec-9cbb-4a8c-8517-5432e5ae5d17",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8815,7 +8815,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "e5d5a64a-ebbe-40a4-9c25-da3ce70896ce",
+							"iid": "0dc1d0b4-69ce-4478-8b0f-6600716b91c2",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8840,7 +8840,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "64d3402e-28c0-4c2a-ad4a-56f0f2665b62",
+							"iid": "5cc29d7c-db42-4752-adbc-568fecaea1d7",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8865,7 +8865,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "234c8f44-ba30-4a48-ada7-eea66d12294a",
+							"iid": "ac6a394d-01d6-449c-afa7-a03b7f08a584",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8890,7 +8890,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "39525359-25d9-4b18-a4a7-a503de296ab6",
+							"iid": "289c6f4e-2d06-4ba3-9749-75a048fd0ebe",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8915,7 +8915,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "31af3425-eb87-43f7-b947-fa386f379fee",
+							"iid": "ec981f96-38d0-4666-8cf9-b4e8f56922a0",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8940,7 +8940,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "b351b95e-4a76-4f6e-adf8-d8ffb8a0851c",
+							"iid": "45b79eea-a898-4bbd-a40f-1784d46b5c00",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8965,7 +8965,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "859a8196-63e6-4ec9-8024-2f87d0e8c45a",
+							"iid": "f4550881-bf76-48b7-8a7a-06adfc18a369",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -8990,7 +8990,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "3ab54d86-5c5a-4632-8c91-d576639c4922",
+							"iid": "5b179e18-c459-430b-b980-1929a153589f",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -9015,7 +9015,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "7502a490-85f4-4f78-aefd-84d8d66f662a",
+							"iid": "e88c4618-431e-46c6-a72b-9bb1a2c98f0b",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -9040,7 +9040,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "9803fb93-5cf3-4929-82ba-40c5a21d93bc",
+							"iid": "f4a63e09-1d92-4a16-b906-1b3fb9a1fab7",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -9065,7 +9065,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "099fe200-cbc0-4f2f-b5bb-301c97001598",
+							"iid": "cfe77e9a-e3d8-447e-a437-f80bdd043efb",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -9090,7 +9090,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "9b777e00-f59f-41bf-a626-d286cc067fc8",
+							"iid": "1184d134-fdf6-4421-8c45-291546373a09",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -9115,7 +9115,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "3b02c6bf-c245-408e-8a6e-2bc857061f5f",
+							"iid": "e541a71a-a071-480e-97b1-9e485af48161",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -9140,7 +9140,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "961a38dc-3979-4f70-a32a-d03411a3f5f8",
+							"iid": "5fbe15f4-07cd-468a-b179-269aadcb9246",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -9165,7 +9165,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "1e544172-7c15-410e-b525-14c40058009d",
+							"iid": "f99eb089-14c8-43b3-afe4-ca45f56a1be9",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -9190,7 +9190,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#807870",
-							"iid": "cb813577-ae6d-4291-b3fe-b46183bb85dc",
+							"iid": "8bf906e1-5228-498d-aceb-1a40a3ed7ef9",
 							"width": 16,
 							"height": 16,
 							"defUid": 15,
@@ -9215,7 +9215,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#E8C060",
-							"iid": "1485f1f8-a9e1-4b83-8113-46a2b300f437",
+							"iid": "a1133756-0244-45ce-b520-6caa24bfc180",
 							"width": 16,
 							"height": 16,
 							"defUid": 8,
@@ -9240,7 +9240,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "ac2eb80e-8f4f-46f7-9901-51eea3ce542d",
+							"iid": "e59513c2-2ce5-4b54-829a-d71fe8ab34e7",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -9265,7 +9265,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#E8C060",
-							"iid": "728a5d2c-8d18-47e9-a115-8bc4edddab14",
+							"iid": "dbeda28a-8249-4beb-9a3d-0b41455e5179",
 							"width": 16,
 							"height": 16,
 							"defUid": 8,
@@ -9290,7 +9290,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "38444859-93be-4fad-9491-934c377fed23",
+							"iid": "5f97a282-5d22-49ef-a8e2-755a1ad1cac1",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -9315,7 +9315,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#E8C060",
-							"iid": "a34aaf9a-b3bb-40ff-af79-14b936445361",
+							"iid": "72002a63-92dd-4bcb-a5bf-cafb579a2ee2",
 							"width": 16,
 							"height": 16,
 							"defUid": 8,
@@ -9340,7 +9340,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "e7f5d8e1-c1a2-40ef-ac8c-9c888e0fa920",
+							"iid": "075dc4bf-ae6b-4fd5-8f35-73d6785b3b3c",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -9365,7 +9365,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#E8C060",
-							"iid": "0ec9652a-f01f-48a8-a40b-81627f8d0b06",
+							"iid": "d3fdc511-7f08-43c0-8aaf-ce1cb6460202",
 							"width": 16,
 							"height": 16,
 							"defUid": 8,
@@ -9390,7 +9390,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "fe14900a-73a0-4ee8-89f5-749cd73e9410",
+							"iid": "7e333c38-da92-41dc-99c7-8d12098500dd",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -9415,7 +9415,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#E8C060",
-							"iid": "5e3ce32a-f9d3-4cc9-ba02-10a6e4e538b4",
+							"iid": "fa9fd6b8-86d4-47fd-91c5-76ee90e10620",
 							"width": 16,
 							"height": 16,
 							"defUid": 8,
@@ -9440,7 +9440,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "24111407-f2a3-47b7-81bf-9bac38e43ec1",
+							"iid": "3a8c77de-4f7d-45f9-9b25-c64be4140c0d",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -9465,7 +9465,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#E8C060",
-							"iid": "376f143f-2e38-4517-b06b-faf6048e2c51",
+							"iid": "d4d3c039-40ae-4f35-bbf3-32782a9e34cb",
 							"width": 16,
 							"height": 16,
 							"defUid": 8,
@@ -9490,7 +9490,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "a9ed4835-2242-4d9f-8347-aa4c39b5b0fe",
+							"iid": "eeeaebdf-72fe-46ba-88bd-395fe5c6bde8",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -9515,7 +9515,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#E8C060",
-							"iid": "3c0e9b51-a465-42b1-bce7-fb90ef90743c",
+							"iid": "f3b016e5-8705-4c81-8810-e9ee0ba177d8",
 							"width": 16,
 							"height": 16,
 							"defUid": 8,
@@ -9540,7 +9540,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "a4997c90-ea64-406a-b239-a76c680011a9",
+							"iid": "ba276d36-a586-40b6-bbef-70b4ca922a11",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -9565,7 +9565,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#E8C060",
-							"iid": "62e41523-63f2-4868-a5e7-f410b64abd9c",
+							"iid": "b5190391-e43f-4ce2-a3c2-c26b55a12329",
 							"width": 16,
 							"height": 16,
 							"defUid": 8,
@@ -9590,7 +9590,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "232fa94f-db4b-4c2c-8fa0-47c473e1eaa8",
+							"iid": "5e45449f-e4e5-48d9-b8ce-e9ef71d41dfb",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -9615,7 +9615,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#E8C060",
-							"iid": "4d638d8d-ad2a-4640-9bda-4aeb0f0b56a3",
+							"iid": "1701f9fd-0de1-4d6f-8911-704c0efa206f",
 							"width": 16,
 							"height": 16,
 							"defUid": 8,
@@ -9640,7 +9640,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "2eed0deb-7095-4e72-8142-5db4d3d1842d",
+							"iid": "95dee9e7-252e-4bb1-b0cb-bb5c8a6cd57a",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -9665,7 +9665,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#E8C060",
-							"iid": "82e02352-a79a-42ed-bde0-330239f1a523",
+							"iid": "48e5526c-9636-4794-b65b-d91b92ba552a",
 							"width": 16,
 							"height": 16,
 							"defUid": 8,
@@ -9690,7 +9690,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#D0D0D0",
-							"iid": "303935ac-0cc1-46f3-aafe-af9a1d3851f4",
+							"iid": "085d20e4-324c-4e96-9b38-59a60a543e28",
 							"width": 16,
 							"height": 16,
 							"defUid": 7,
@@ -9715,7 +9715,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#708070",
-							"iid": "8be9bba0-e7c3-4f05-9ef5-6b9fb5fbc289",
+							"iid": "2c846f03-51db-4a9b-9746-2edb406bead0",
 							"width": 48,
 							"height": 48,
 							"defUid": 17,
@@ -9740,7 +9740,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#806040",
-							"iid": "4adcc73d-5239-47d6-98ca-8b3ee0e13aa3",
+							"iid": "7d6f8835-d73b-4322-9ac4-ba5589771b71",
 							"width": 48,
 							"height": 48,
 							"defUid": 18,
@@ -9765,7 +9765,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#708070",
-							"iid": "0206fc37-ee7a-4745-8074-85a7122dab59",
+							"iid": "c65e4634-dc8c-4117-8989-19c8e055f37f",
 							"width": 48,
 							"height": 48,
 							"defUid": 17,
@@ -9790,7 +9790,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#806040",
-							"iid": "09b4ff5c-c941-4f26-aff7-07dbcf560812",
+							"iid": "b28baa42-e4ae-493c-82d3-3ac7daca689f",
 							"width": 48,
 							"height": 48,
 							"defUid": 18,
@@ -9815,7 +9815,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#708070",
-							"iid": "acac5c65-9036-425f-809d-1775355772a1",
+							"iid": "8b597d46-9157-4340-ad99-b7224ba922f6",
 							"width": 48,
 							"height": 48,
 							"defUid": 17,
@@ -9840,7 +9840,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#806040",
-							"iid": "7ec6d5da-65e0-4b79-8d3b-277fe111a76e",
+							"iid": "6476a6fd-8996-4456-83ca-462a88fb3ec0",
 							"width": 48,
 							"height": 48,
 							"defUid": 18,
@@ -9865,7 +9865,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#708070",
-							"iid": "79638fb2-70d4-4b75-b520-99ed5ff09b0b",
+							"iid": "2c540888-a93c-400f-b7c8-d1094122dfc6",
 							"width": 48,
 							"height": 48,
 							"defUid": 17,
@@ -9890,7 +9890,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#806040",
-							"iid": "4fec7c97-da58-4ed5-bb2b-b7d6a75ce44a",
+							"iid": "91bbf709-7ac0-44fb-87b7-730ffc76bc35",
 							"width": 48,
 							"height": 48,
 							"defUid": 18,
@@ -9915,7 +9915,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "48418a6f-7a84-4a4e-a559-97bf88ee8106",
+							"iid": "d4249cb5-11b6-4588-9e15-80c9f7a3b0cd",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -9956,7 +9956,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "f92d5e0c-6116-4a2d-858e-6238de74c79f",
+							"iid": "8d47cd8a-2fd1-4f7d-8d7c-624ec9d860a3",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -9997,7 +9997,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "1d7d207c-8996-4850-8faa-6b25e3fcf679",
+							"iid": "6b3584ef-926c-4c44-955d-276e750267e2",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10038,7 +10038,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "ad5dc8f0-75c3-4ab6-9582-9ed43d004e62",
+							"iid": "010138c5-dd81-42bc-b71b-e214c4c3c56b",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10079,7 +10079,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "a23ae3f0-eee1-4b62-8544-57a5fe51134a",
+							"iid": "2dc153eb-6f10-4e40-bb7e-abdf62008387",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10120,7 +10120,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "40d13424-82a1-43c1-894b-f85648e93a66",
+							"iid": "cf0648aa-a0a0-4eb7-ae38-704d374fe631",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10161,7 +10161,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "88e72f5f-1189-4635-9f35-441ad03cf878",
+							"iid": "2918af7c-a11e-4bb0-8b93-776554a9d769",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10202,7 +10202,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "11976f5b-df25-47e2-917d-96bcb2b110ee",
+							"iid": "a4874a04-b0c2-4fb4-93c1-88525e95bb08",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10243,7 +10243,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "363e4066-e001-467b-ab42-e8d0676ee925",
+							"iid": "86f55cac-0d43-4a6d-8681-44453b6bebfa",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10284,7 +10284,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "391da8f3-6a24-4fbf-b0d3-3a7b731ae9d1",
+							"iid": "f797bbb5-5555-480c-86ae-3b60b08799f0",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10325,7 +10325,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "c419a46c-5ed5-4c41-a632-d4816e81cf98",
+							"iid": "01efed75-ff5b-4642-be02-79f61ee0f046",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10366,7 +10366,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "16a4bb12-c404-4c96-8af5-3886e2f71847",
+							"iid": "8ec0c5f3-7fda-429f-b2cc-7cf77bb34d41",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10407,7 +10407,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "2678d3ba-d8c0-442e-9b89-19b0973632f5",
+							"iid": "c664cff2-633b-439a-b5e5-29d08a150c0a",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10448,7 +10448,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "9405a4bc-23fb-4a1d-9e37-2c9ea1575b9d",
+							"iid": "18db7707-1a55-4d51-b09d-dac02beedda0",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10489,7 +10489,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "0748dce0-fde2-4fba-8615-92eb6f58ae1c",
+							"iid": "54aa3961-c662-4fde-b54f-b53b2093c363",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10530,7 +10530,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#C8A050",
-							"iid": "a88d8d5c-c6f4-4ff9-991a-9273dffb4af9",
+							"iid": "3b504ba2-2307-4a99-856b-7a25abda3686",
 							"width": 16,
 							"height": 32,
 							"defUid": 6,
@@ -10571,7 +10571,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "ad6391c3-1f81-4c56-9f03-a8a9571f5b1c",
+							"iid": "776af3ad-2292-4007-87a6-6b6ee79dfb15",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
@@ -10612,7 +10612,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "7cea2772-a8cd-4941-a98d-054b0e40adfa",
+							"iid": "aefa67b2-6c7e-4148-9990-56a8cfa2c56d",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
@@ -10653,7 +10653,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "80b5071f-d294-41eb-b415-d640067dd541",
+							"iid": "d8276128-8b37-4ee2-bd60-4425f80e9690",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
@@ -10684,6 +10684,88 @@
 						{
 							"__identifier": "Animal",
 							"__grid": [
+								52,
+								43
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "04da01bf-c2a1-4720-9945-d592270e4aaf",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								840,
+								704
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 840,
+							"__worldY": 704
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								64,
+								43
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "603de1dc-164c-42b3-9909-b464e55cd97d",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1032,
+								704
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1032,
+							"__worldY": 704
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
 								80,
 								16
 							],
@@ -10694,7 +10776,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "fd73f9af-9606-4cc7-ae06-e091185b27c6",
+							"iid": "eac7efa9-2f68-412d-889b-704337cadddc",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
@@ -10735,7 +10817,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "4c1afd84-99e6-4c96-92a3-c11ab3c94b3f",
+							"iid": "91471e7f-dee1-4fbe-934c-3f3992b27a29",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
@@ -10767,7 +10849,7 @@
 							"__identifier": "Animal",
 							"__grid": [
 								124,
-								16
+								43
 							],
 							"__pivot": [
 								0.5,
@@ -10776,13 +10858,13 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "99a739e7-fb09-44a8-a626-3d809de3bb28",
+							"iid": "a0f9e49e-6499-4360-a497-58d535a275c3",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
 							"px": [
 								1992,
-								272
+								704
 							],
 							"fieldInstances": [
 								{
@@ -10802,7 +10884,89 @@
 								}
 							],
 							"__worldX": 1992,
-							"__worldY": 272
+							"__worldY": 704
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								118,
+								43
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "6e9391a5-ee1c-4bd5-ae7e-6dc9cfc78906",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								1896,
+								704
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 1896,
+							"__worldY": 704
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								130,
+								43
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "189f8230-d1c3-450e-b240-dd71ff76a3f2",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								2088,
+								704
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 2088,
+							"__worldY": 704
 						},
 						{
 							"__identifier": "Animal",
@@ -10817,7 +10981,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "1671ef3c-945a-4f05-a20d-3f19703726b9",
+							"iid": "8620b0ba-a956-47c3-847b-142660f09b91",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
@@ -10858,7 +11022,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "5d7a3077-3c2a-4704-9a2e-ec0830f3d26a",
+							"iid": "4b82541c-3a69-4f25-aff6-64cd6ab69a25",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
@@ -10899,7 +11063,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "3b6d5012-6483-4cf9-bedd-0a230f13bbcc",
+							"iid": "872b51ca-e44b-4e57-bc0d-d0e1e4208b6c",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
@@ -10930,6 +11094,88 @@
 						{
 							"__identifier": "Animal",
 							"__grid": [
+								184,
+								43
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "fd59f9f7-20b6-4174-9385-403e2793c522",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								2952,
+								704
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 2952,
+							"__worldY": 704
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								196,
+								43
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "249bfb6a-fd81-4c01-82f9-009af7b3d578",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								3144,
+								704
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 3144,
+							"__worldY": 704
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
 								212,
 								16
 							],
@@ -10940,7 +11186,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "a52447de-217f-4d8b-9745-34dec2a41306",
+							"iid": "a2168246-b8e3-4fb1-bbbd-246b21271a57",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
@@ -10981,7 +11227,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "335ec017-2f17-4a25-8a4f-9d7952d014e3",
+							"iid": "fa8ad995-5195-4a3a-bb1c-4adb371ac236",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
@@ -11013,7 +11259,7 @@
 							"__identifier": "Animal",
 							"__grid": [
 								256,
-								16
+								43
 							],
 							"__pivot": [
 								0.5,
@@ -11022,13 +11268,13 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "e2626d02-92d6-4656-9e74-6a73a2dd9861",
+							"iid": "6c3048e7-942d-4f89-9681-645bf7655b2d",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
 							"px": [
 								4104,
-								272
+								704
 							],
 							"fieldInstances": [
 								{
@@ -11048,7 +11294,89 @@
 								}
 							],
 							"__worldX": 4104,
-							"__worldY": 272
+							"__worldY": 704
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								250,
+								43
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "b5581bd8-8ab8-4d1c-8b85-7fd105884393",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								4008,
+								704
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 4008,
+							"__worldY": 704
+						},
+						{
+							"__identifier": "Animal",
+							"__grid": [
+								262,
+								43
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#A09080",
+							"iid": "cf362a21-a82e-46fe-a782-e1daed66792d",
+							"width": 16,
+							"height": 16,
+							"defUid": 60,
+							"px": [
+								4200,
+								704
+							],
+							"fieldInstances": [
+								{
+									"__identifier": "kind",
+									"__type": "LocalEnum.AnimalKind",
+									"__value": "Hole",
+									"__tile": null,
+									"defUid": 59,
+									"realEditorValues": [
+										{
+											"id": "V_String",
+											"params": [
+												"Hole"
+											]
+										}
+									]
+								}
+							],
+							"__worldX": 4200,
+							"__worldY": 704
 						},
 						{
 							"__identifier": "Animal",
@@ -11063,7 +11391,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "518a07e6-742a-4004-ab87-0d01926107a5",
+							"iid": "2ae31093-846a-4b44-b845-b7c60459e309",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
@@ -11104,7 +11432,7 @@
 							"__tags": [],
 							"__tile": null,
 							"__smartColor": "#A09080",
-							"iid": "dd42c7e0-d28e-452a-82cf-6224d8bbd890",
+							"iid": "cdae9c17-8340-44ae-910f-294431a50de2",
 							"width": 16,
 							"height": 16,
 							"defUid": 60,
@@ -11145,7 +11473,7 @@
 					"__pxTotalOffsetY": 0,
 					"__tilesetDefUid": null,
 					"__tilesetRelPath": null,
-					"iid": "2a370a5f-96c4-4186-9a49-44e27178d65b",
+					"iid": "e51c16f9-83f0-4db4-9cc3-1f55f953198c",
 					"levelId": 62,
 					"layerDefUid": 3,
 					"pxOffsetX": 0,
@@ -27795,7 +28123,7 @@
 						1
 					],
 					"autoLayerTiles": [],
-					"seed": 2675738,
+					"seed": 3015646,
 					"overrideTilesetUid": null,
 					"gridTiles": [],
 					"entityInstances": []

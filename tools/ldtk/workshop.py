@@ -93,7 +93,13 @@ def benchmark(project):
 
     animals = ("Pigeons", "Moths", "Rats", "Bats", "Perch", "Mouse")
     for i, x in enumerate(range(14, cols - 10, 22)):
-        put("Animal", x, 16 if i % 2 else floor - 1, kind=animals[i % len(animals)])
+        kind = animals[i % len(animals)]
+        rodent = kind in ("Rats", "Mouse")
+        put("Animal", x, floor - 1 if rodent or i % 2 == 0 else 16, kind=kind)
+        # Rats and mice run between holes, so give each a hole on either side.
+        if rodent:
+            put("Animal", x - 6, floor - 1, kind="Hole")
+            put("Animal", x + 6, floor - 1, kind="Hole")
 
 
 def main():

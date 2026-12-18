@@ -8,7 +8,6 @@ pub mod audio;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod autoplay;
 pub mod beat;
-mod benchmark;
 pub mod book;
 #[cfg(feature = "bot")]
 mod bot;
@@ -26,7 +25,6 @@ pub mod hanging_bell;
 pub mod input;
 pub mod ldtk;
 pub mod level;
-pub mod level_editor;
 pub mod met;
 pub mod molten;
 pub mod offering;
@@ -47,7 +45,6 @@ pub mod tuning;
 pub mod wader;
 pub mod whirl;
 use audio::{AudioAssets, AudioEvent};
-use benchmark::BenchmarkState;
 use combat::moves::MoveDatabase;
 use config::PhysicsConfig;
 use enemy::Enemy;
@@ -55,12 +52,12 @@ use engine::egui;
 use engine::{Context, FixedTime, GameApp};
 use input::JourneyAction;
 use level::{Level, PlatformType};
-use level_editor::LevelEditor;
 use player::Player;
 use projectile::ProjectilePool;
 use std::collections::{HashMap, HashSet};
 mod scene;
 mod start_sequence;
+mod workshop;
 use scene::GameScene;
 
 //? How long before arriving at a staggered enemy an attack press still executes it.
@@ -253,33 +250,13 @@ fn render_platform_tile(
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum MenuReturnState {
-    StartMenu,
-    Paused,
-    InGame,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub enum OptionsTab {
-    #[default]
-    Graphics,
-    Physics,
-    Controls,
-    Audio,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum GameState {
     //? The title over the live tower; `leave` counts the fade into play after BEGIN.
-    Title {
-        leave: Option<f32>,
-    },
+    Title { leave: Option<f32> },
     //? The full screen: the tree, the book and the settings (pages.rs).
-    Pages {
-        from: pages::Opened,
-    },
-    //? Developer tools: the home of the egui editor, benchmark and engine options.
+    Pages { from: pages::Opened },
+    //? Developer tools: tuning and the benchmark.
     Workshop,
     //? After the last floor there is: credits over the tower.
     End,
@@ -287,19 +264,11 @@ pub enum GameState {
     Splash,
     //? Unreachable since step 6: the title and the Workshop replaced it. Kept on purpose, not
     //? deleted (Vivek's call); see docs/steps/06-ui.md.
-    StartMenu {
-        animation_progress: f32,
-    },
-    Options {
-        return_state: MenuReturnState,
-        tab: OptionsTab,
-    },
-    LevelEditor {
-        return_state: MenuReturnState,
-    },
-    Benchmark,
+    StartMenu { animation_progress: f32 },
     InGame,
     Paused,
+    //? The benchmark's figures, over the level it ran.
+    Results,
 }
 
 //? The main game state
@@ -323,8 +292,6 @@ pub struct JourneyGame {
     initial_screen_height: f32,
     screen_initialized: bool,
     init_frame_count: u32,
-    cached_fps: f32,
-    cached_frame_time_ms: f32,
     //? Fixed-tick clock: the beat and hitstop (beat.rs).
     clock: beat::GameClock,
     //? The floor drawn in code (step 3); None for ASCII levels.
@@ -371,8 +338,14 @@ pub struct JourneyGame {
     was_sliding: bool,
     //? Dev mode (the Workshop plate on the title): JOURNEY_DEV=1 or F1.
     dev_ui: bool,
-    //? Debug panels and the perf HUD in play; toggled from the Workshop.
-    debug_panels: bool,
+    //? The workshop level she is in, and the floor to put back when she leaves it.
+    workshop: Option<workshop::Place>,
+    workshop_from: usize,
+    //? Recent frame times for the tuning panel; what its Save button last said.
+    frames: workshop::Frames,
+    tuning_note: Option<String>,
+    //? The benchmark while it runs.
+    bench: Option<workshop::Bench>,
     //? Title, pause and settings plates; the game's pixel font.
     menus: screens::Menus,
     font: art::font::Font,
@@ -436,15 +409,11 @@ pub struct JourneyGame {
     pages_held: Option<f32>,
     #[cfg(not(target_arch = "wasm32"))]
     autoplay: Option<autoplay::Autoplay>,
-    pending_target_fps: u32,
     death_respawn_timer: u32, //* 0 = Godmode, >0 = counting down to respawn
-    pub(crate) level_editor: LevelEditor,
-    benchmark: BenchmarkState,
     vfx_bursts: Vec<VfxBurst>,
     using_gamepad: bool,
     menu_index: usize,
     pub state: GameState,
-    pub show_physics_tuner_in_game: bool,
     audio_assets: AudioAssets,
     score: score::Score,
     score_notes: Vec<score::Note>,
@@ -458,7 +427,6 @@ pub struct JourneyGame {
     //? This death is in the tally.
     death_counted: bool,
     audio_music_state: AudioMusicState,
-    audio_options_ducked: bool,
     pending_game_audio: Vec<AudioEvent>,
     //? JOURNEY_AT: where she starts instead of the level's spawn (testing only).
     test_start: Option<engine::Vec2>,
@@ -474,28 +442,6 @@ enum AudioMusicState {
 }
 
 impl JourneyGame {
-    fn open_level_editor(&mut self, return_state: MenuReturnState, ctx: &Context<JourneyAction>) {
-        self.state = GameState::LevelEditor { return_state };
-        let start_pos = self.player.position();
-        let level_floor_y = self.level.death_y_threshold - 100.0;
-        self.level_editor.toggle(
-            start_pos.x,
-            level_floor_y,
-            ctx.screen_width,
-            ctx.screen_height,
-        );
-    }
-
-    fn close_level_editor(&mut self, return_state: MenuReturnState) {
-        self.respawn_after_level_edit();
-        self.level_editor.active = false;
-        self.state = match return_state {
-            MenuReturnState::StartMenu => GameState::Workshop,
-            MenuReturnState::Paused => GameState::Paused,
-            MenuReturnState::InGame => GameState::InGame,
-        };
-    }
-
     //? Paint the floor if the level came from LDtk.
     #[cfg(not(target_arch = "wasm32"))]
     fn build_world_art(
@@ -530,6 +476,7 @@ impl JourneyGame {
             GameState::Paused => Some(screens::Screen::Pause),
             GameState::Pages { from } => Some(screens::Screen::Pages { from }),
             GameState::Workshop => Some(screens::Screen::Workshop),
+            GameState::Results => Some(screens::Screen::Results),
             GameState::End => Some(screens::Screen::End),
             _ => None,
         }
@@ -571,6 +518,7 @@ impl JourneyGame {
                 };
                 self.open_pages(from, Some(pages::Page::Settings));
             }
+            Choice::ToWorkshop => self.leave_workshop(ctx),
             Choice::ToTitle => {
                 self.reset_run();
                 self.menus.index = 0;
@@ -578,23 +526,12 @@ impl JourneyGame {
                 self.state = GameState::Title { leave: None };
             }
             Choice::Quit => ctx.request_exit = true,
-            Choice::Workshop => self.state = GameState::Workshop,
-            Choice::OpenEditor => self.open_level_editor(MenuReturnState::StartMenu, ctx),
-            Choice::Benchmark => self.state = GameState::Benchmark,
-            Choice::EngineOptions => {
-                self.state = GameState::Options {
-                    return_state: MenuReturnState::StartMenu,
-                    tab: OptionsTab::default(),
-                }
+            Choice::Workshop => {
+                self.menus.let_down = self.menu_time;
+                self.state = GameState::Workshop;
             }
-            Choice::Synth => {
-                #[cfg(target_arch = "wasm32")]
-                start_sequence::open_resonance_panel();
-            }
-            Choice::ToggleDebug => {
-                self.debug_panels = !self.debug_panels;
-                self.menus.debug_panels = self.debug_panels;
-            }
+            Choice::Tuning => self.enter_workshop(workshop::Place::Playground, ctx),
+            Choice::Benchmark => self.enter_workshop(workshop::Place::Benchmark, ctx),
             Choice::Back => {
                 self.state = match screen {
                     Screen::Pages {
@@ -615,6 +552,10 @@ impl JourneyGame {
                     Screen::Workshop => {
                         self.menus.back_to_title_from(screen);
                         GameState::Title { leave: None }
+                    }
+                    Screen::Results => {
+                        self.leave_workshop(ctx);
+                        return;
                     }
                     _ => GameState::InGame,
                 };
@@ -907,10 +848,9 @@ impl JourneyGame {
     //? The moves she starts a floor with: those of the floors above (LEVELS.md); everything in dev
     //? mode and on old ASCII levels.
     fn start_abilities(level: &Level, dev: bool) -> player::Abilities {
-        let test_stretch = level
-            .materials
-            .as_ref()
-            .is_some_and(|m| m.identifier.starts_with("Test_"));
+        let test_stretch = level.materials.as_ref().is_some_and(|m| {
+            m.identifier.starts_with("Test_") || m.identifier.starts_with("Workshop_")
+        });
         if dev || level.materials.is_none() || test_stretch {
             player::Abilities::ALL
         } else {
@@ -997,12 +937,27 @@ impl JourneyGame {
         let old_y = self.level.materials.as_ref().map_or(0.0, |m| m.world_y);
         let top = self.level.top + source.world_y - old_y;
         let art = self.take_art(floor, &source, ctx);
+        self.put_in_place(source, art, Some(top), ctx);
+        log::debug!("floor {} in place, top at {top}", floor + 1);
+    }
+
+    //? A level and its art in place of the one there now. `top` keeps it where it lies in the
+    //? LDtk world; without it the level stands as it would if the game had opened on it.
+    fn put_in_place(
+        &mut self,
+        source: ldtk::LdtkLevel,
+        art: art::world::WorldArt,
+        top: Option<f32>,
+        ctx: &mut Context<JourneyAction>,
+    ) {
         self.great_art = None;
         if let (Some(old), Some(f)) = (self.world_art.replace(art), self.level.floor) {
             self.stored_art.insert(f, old);
         }
         self.level.reload_from_ldtk(source, ctx.screen_height);
-        self.level.shift(top - self.level.top);
+        if let Some(top) = top {
+            self.level.shift(top - self.level.top);
+        }
         self.enemies = Self::build_enemies(&self.level, &self.met);
         self.returning.clear();
         self.great_bells = Self::build_great_bells(&self.level);
@@ -1030,7 +985,109 @@ impl JourneyGame {
         self.checkpoint = None;
         self.test_start = None;
         self.tune_in();
-        log::debug!("floor {} in place, top at {top}", floor + 1);
+    }
+
+    //? Into one of the workshop's levels, from the workshop board. Its art is painted on the
+    //? spot; the floor she was on is kept to put back when she leaves.
+    fn enter_workshop(&mut self, place: workshop::Place, ctx: &mut Context<JourneyAction>) {
+        let source = match place {
+            workshop::Place::Playground => workshop::playground(),
+            workshop::Place::Benchmark => Self::bench_cut(0),
+        };
+        let Some(source) = source else {
+            return;
+        };
+        if self.workshop.is_none() {
+            self.workshop_from = self.level.floor.unwrap_or(0);
+        }
+        self.workshop = Some(place);
+        self.menus.in_workshop = true;
+        self.frames.clear();
+        self.player.deathless = place == workshop::Place::Benchmark;
+        self.bench = (place == workshop::Place::Benchmark).then(workshop::Bench::new);
+        self.open_workshop_level(source, ctx);
+        self.state = GameState::InGame;
+    }
+
+    //? One of the benchmark's stretches: the real floor, cut.
+    fn bench_cut(scene: usize) -> Option<ldtk::LdtkLevel> {
+        let scene = workshop::SCENES.get(scene)?;
+        Level::read_floor(scene.floor).map(|floor| workshop::cut(scene, floor))
+    }
+
+    fn open_workshop_level(&mut self, source: ldtk::LdtkLevel, ctx: &mut Context<JourneyAction>) {
+        let painted = art::world::Painted::paint(&source, Self::view());
+        let art = art::world::WorldArt::upload(painted, ctx);
+        self.put_in_place(source, art, None, ctx);
+        self.reset_run();
+        self.face_onward();
+        self.out_of_dark = 1.0;
+    }
+
+    //? The benchmark's frame: count it, press for her, and move her on through the floors.
+    fn run_bench(&mut self, ctx: &mut Context<JourneyAction>) {
+        let Some(bench) = &mut self.bench else {
+            return;
+        };
+        let at = self.player.position();
+        let hold = if self.state == GameState::InGame {
+            bench.record(ctx.delta_time, ctx.perf());
+            bench.drive(ctx.delta_time, (at.x, at.y))
+        } else {
+            workshop::Hold::default()
+        };
+        Self::hold_for_bench(ctx, hold);
+        if self.state != GameState::InGame {
+            return;
+        }
+        let cell = (at.x / 16.0, (at.y - self.level.top) / 16.0);
+        match bench.progress(cell) {
+            workshop::Next::Run => {}
+            workshop::Next::Scene(i) => {
+                if let Some(source) = Self::bench_cut(i) {
+                    self.open_workshop_level(source, ctx);
+                }
+            }
+            workshop::Next::Done => {
+                let results = bench.results();
+                self.menus.results = results.lines();
+                self.menus.by_floor = results.by_floor();
+                self.bench = None;
+                Self::hold_for_bench(ctx, workshop::Hold::default());
+                self.menus.let_down = self.menu_time;
+                self.menus.index = 0;
+                self.state = GameState::Results;
+            }
+        }
+    }
+
+    fn hold_for_bench(ctx: &mut Context<JourneyAction>, hold: workshop::Hold) {
+        let input = &mut ctx.input;
+        input.set_virtual_action(JourneyAction::MoveLeft, hold.left);
+        input.set_virtual_action(JourneyAction::MoveRight, hold.right);
+        input.set_virtual_action(JourneyAction::Jump, hold.jump);
+        input.set_virtual_action(JourneyAction::Attack, hold.attack);
+    }
+
+    //? Back to the floor she came from, as the game opened it, and to the workshop board.
+    fn leave_workshop(&mut self, ctx: &mut Context<JourneyAction>) {
+        if self.workshop.take().is_none() {
+            return;
+        }
+        self.menus.in_workshop = false;
+        self.player.deathless = false;
+        if self.bench.take().is_some() {
+            Self::hold_for_bench(ctx, workshop::Hold::default());
+        }
+        let floor = self.workshop_from;
+        if let Some(source) = Level::read_floor(floor) {
+            let art = self.take_art(floor, &source, ctx);
+            self.put_in_place(source, art, None, ctx);
+        }
+        self.reset_run();
+        self.menus.let_down = self.menu_time;
+        self.menus.index = 0;
+        self.state = GameState::Workshop;
     }
 
     //? What hangs on this floor, its hammers and its ladles.
@@ -2073,7 +2130,7 @@ impl JourneyGame {
         self.tower = None;
         self.player
             .respawn(self.test_start.unwrap_or(self.level.player_spawn));
-        self.respawn_after_level_edit();
+        self.respawn_at_spawn();
         self.player.abilities = Self::start_abilities(&self.level, self.dev_ui);
         self.collected.clear();
         self.rung.clear();
@@ -2290,7 +2347,7 @@ impl JourneyGame {
         }
     }
 
-    fn respawn_after_level_edit(&mut self) {
+    fn respawn_at_spawn(&mut self) {
         self.player.entity.position = self.level.player_spawn;
         self.player.entity.velocity = engine::Vec2::ZERO;
         self.camera_x = (self.level.player_spawn.x - self.initial_screen_height / 2.0).max(0.0);
@@ -2309,20 +2366,14 @@ impl JourneyGame {
 
     fn update_music_state(&mut self, ctx: &mut Context<JourneyAction>) {
         let desired = match self.state {
-            GameState::StartMenu { .. }
-            | GameState::Options {
-                return_state: MenuReturnState::StartMenu,
-                ..
-            }
-            | GameState::LevelEditor { .. }
-            | GameState::Benchmark => AudioMusicState::StartScreen,
+            GameState::StartMenu { .. } => AudioMusicState::StartScreen,
             GameState::InGame
             | GameState::Paused
-            | GameState::Options { .. }
             | GameState::Splash
             | GameState::Title { .. }
             | GameState::Pages { .. }
             | GameState::Workshop
+            | GameState::Results
             | GameState::End => AudioMusicState::InGame,
         };
 
@@ -2350,7 +2401,6 @@ impl JourneyGame {
                 }
             }
             self.audio_music_state = desired;
-            self.audio_options_ducked = false;
         }
 
         //? WASM autoplay unlock recovery:
@@ -2376,26 +2426,6 @@ impl JourneyGame {
                     ctx.audio.play_ambience(data, 0.25);
                 }
             }
-        }
-
-        //? Duck/unduck music when the Options menu or level editor opens or closes.
-        let overlay_open = matches!(
-            self.state,
-            GameState::Options { .. } | GameState::LevelEditor { .. }
-        );
-        if overlay_open != self.audio_options_ducked {
-            if overlay_open {
-                let mv = ctx.audio.effective_volume(engine::AudioTrack::Music) * 0.3;
-                let av = ctx.audio.effective_volume(engine::AudioTrack::Ambience) * 0.3;
-                ctx.audio.set_music_live_volume(mv, 0.4);
-                ctx.audio.set_ambience_live_volume(av, 0.4);
-            } else {
-                let mv = ctx.audio.effective_volume(engine::AudioTrack::Music);
-                let av = ctx.audio.effective_volume(engine::AudioTrack::Ambience);
-                ctx.audio.set_music_live_volume(mv, 0.4);
-                ctx.audio.set_ambience_live_volume(av, 0.4);
-            }
-            self.audio_options_ducked = overlay_open;
         }
     }
 
@@ -2677,10 +2707,7 @@ impl JourneyGame {
             log::debug!("score {:?} {:.2}", note.voice, note.gain);
             self.audio_assets.play_note(note, &mut ctx.audio);
         }
-        if self.audio_music_state != AudioMusicState::InGame
-            || self.level.materials.is_none()
-            || self.audio_options_ducked
-        {
+        if self.audio_music_state != AudioMusicState::InGame || self.level.materials.is_none() {
             self.drone_level = -1.0;
             return;
         }
@@ -2811,8 +2838,6 @@ impl GameApp for JourneyGame {
             initial_screen_height: ctx.screen_height,
             screen_initialized: false,
             init_frame_count: 0,
-            cached_fps: 0.0,
-            cached_frame_time_ms: 0.0,
             clock: beat::GameClock::new(config::DEFAULT_BPM),
             world_art,
             stored_art: HashMap::new(),
@@ -2838,7 +2863,11 @@ impl GameApp for JourneyGame {
             was_playing: false,
             was_sliding: false,
             dev_ui: Self::dev_requested(),
-            debug_panels: Self::dev_requested(),
+            workshop: None,
+            workshop_from: 0,
+            frames: workshop::Frames::new(600),
+            tuning_note: None,
+            bench: None,
             menus: {
                 let mut m = screens::Menus::new(Self::dev_requested());
                 m.settings = saved.settings;
@@ -2892,10 +2921,7 @@ impl GameApp for JourneyGame {
             pages_held: None,
             #[cfg(not(target_arch = "wasm32"))]
             autoplay: autoplay::Autoplay::from_env(),
-            pending_target_fps: ctx.target_fps,
             death_respawn_timer: 0,
-            level_editor: LevelEditor::new(),
-            benchmark: BenchmarkState::new(),
             vfx_bursts: Vec::new(),
             using_gamepad: false,
             menu_index: 0,
@@ -2908,7 +2934,6 @@ impl GameApp for JourneyGame {
             } else {
                 GameState::Title { leave: None }
             },
-            show_physics_tuner_in_game: false,
             #[cfg(not(target_arch = "wasm32"))]
             audio_assets: AudioAssets::load(),
             #[cfg(target_arch = "wasm32")]
@@ -2921,7 +2946,6 @@ impl GameApp for JourneyGame {
             tally: save::Tally::default(),
             death_counted: false,
             audio_music_state: AudioMusicState::None,
-            audio_options_ducked: false,
             pending_game_audio: Vec::new(),
             test_start: None,
             #[cfg(feature = "bot")]
@@ -2997,28 +3021,18 @@ impl GameApp for JourneyGame {
         } else if matches!(self.state, GameState::Title { .. }) {
             self.overture.tick(&mut Vec::new());
         }
-        if self.state == GameState::Benchmark {
-            self.benchmark.fixed_update(ctx, fixed_time);
-            return;
-        }
 
         //? State Machine Handling
         match self.state {
             GameState::Splash
             | GameState::StartMenu { .. }
-            | GameState::Options { .. }
             | GameState::Paused
             | GameState::Title { .. }
             | GameState::Pages { .. }
             | GameState::Workshop
-            | GameState::End
-            | GameState::Benchmark => return,
-            GameState::LevelEditor { .. } | GameState::InGame => {}
-        }
-
-        //? Skip all game simulation while Level Editor is active
-        if matches!(self.state, GameState::LevelEditor { .. }) {
-            return;
+            | GameState::Results
+            | GameState::End => return,
+            GameState::InGame => {}
         }
 
         //? The beat advances every tick; hitstop holds gameplay but not the beat.
@@ -4327,8 +4341,10 @@ impl GameApp for JourneyGame {
             .iter()
             .any(|e| e.enemy_type == enemy::EnemyType::Warden && e.is_alive() && !e.is_kneeling());
         self.descend(warden_standing, ctx);
-        //? The last floor built has no shaft yet: reaching its exit ends the descent.
-        if self.level.materials.is_some()
+        //? The last floor built has no shaft yet: reaching its exit ends the descent. The
+        //? workshop's levels are no floors, so their exits end nothing.
+        if self.workshop.is_none()
+            && self.level.materials.is_some()
             && self.level.hatch.is_none()
             && !self.player.is_dead
             && !warden_standing
@@ -4390,7 +4406,13 @@ impl GameApp for JourneyGame {
         let tracked_y = match swing {
             _ if crown.is_some() => crown.map_or(0.0, |c| c.y - 24.0),
             Some(anchor) => anchor.y + self.player.rope,
-            None => player_pos.y + camera.vertical_bias,
+            None => {
+                let look = self
+                    .bench
+                    .as_ref()
+                    .map_or(0.0, |b| workshop::SCENES[b.scene].look);
+                player_pos.y + camera.vertical_bias + look
+            }
         };
         let center_y = self.camera_y + ctx.screen_height * 0.5;
         let half_dead_y = camera.dead_zone_y * 0.5;
@@ -4430,7 +4452,8 @@ impl GameApp for JourneyGame {
             self.dev_ui = !self.dev_ui;
             self.menus.set_dev(self.dev_ui);
         }
-        ctx.show_perf_hud = self.debug_panels;
+        self.run_bench(ctx);
+        ctx.show_perf_hud = false;
         //? Which device was used last: prompts show its buttons.
         if ctx.input.any_gamepad() {
             self.using_gamepad = true;
@@ -4546,7 +4569,7 @@ impl GameApp for JourneyGame {
             return;
         }
 
-        //? Global Input Handling (Escape, F12, Gamepad Start)
+        //? Global Input Handling (Escape, Gamepad Start)
         if self.state == GameState::InGame {
             self.note_presses(ctx);
             self.note_frame(ctx.delta_time);
@@ -4588,43 +4611,6 @@ impl GameApp for JourneyGame {
                     self.state = GameState::InGame;
                     return;
                 }
-                GameState::LevelEditor { return_state } => {
-                    self.close_level_editor(return_state);
-                    return;
-                }
-                GameState::Options { return_state, .. } => {
-                    self.menu_index = 0;
-                    self.state = match return_state {
-                        MenuReturnState::StartMenu => GameState::Workshop,
-                        MenuReturnState::Paused => GameState::Paused,
-                        MenuReturnState::InGame => GameState::InGame,
-                    };
-                    return;
-                }
-                GameState::Benchmark => {
-                    ctx.target_fps = self.pending_target_fps;
-                    self.state = GameState::Workshop;
-                    return;
-                }
-                _ => {}
-            }
-        }
-
-        //? The level editor is a developer tool (egui): only in dev mode.
-        if self.dev_ui && ctx.input.is_key_just_pressed(engine::Key::F12) {
-            match self.state {
-                GameState::InGame => {
-                    self.open_level_editor(MenuReturnState::InGame, ctx);
-                    return;
-                }
-                GameState::StartMenu { .. } => {
-                    self.open_level_editor(MenuReturnState::StartMenu, ctx);
-                    return;
-                }
-                GameState::LevelEditor { return_state } => {
-                    self.close_level_editor(return_state);
-                    return;
-                }
                 _ => {}
             }
         }
@@ -4643,17 +4629,13 @@ impl GameApp for JourneyGame {
                 }
                 return;
             }
-            GameState::Options { .. }
-            | GameState::Paused
+            GameState::Paused
             | GameState::Title { .. }
             | GameState::Pages { .. }
             | GameState::Workshop
+            | GameState::Results
             | GameState::End => return,
-            GameState::Benchmark => {
-                self.benchmark.update(ctx);
-                return;
-            }
-            GameState::LevelEditor { .. } | GameState::InGame => {}
+            GameState::InGame => {}
         }
 
         //? track whether last input came from gamepad or keyboard/mouse
@@ -4663,11 +4645,9 @@ impl GameApp for JourneyGame {
             self.using_gamepad = false;
         }
 
-        //? Cache FPS counters for UI display, sync tick rate back to engine
-        self.cached_fps = ctx.fps;
-        self.cached_frame_time_ms = ctx.frame_time_ms;
+        //? Sync the tick rate back to the engine; keep frame times for the tuning panel.
         ctx.fixed_tick_rate = config::SIM_HZ;
-        ctx.target_fps = self.pending_target_fps;
+        self.frames.push(ctx.delta_time * 1000.0);
 
         //? On WASM, canvas dimensions may be incorrect during initialization.
         //? Detect when screen height stabilizes and reposition player if needed.
@@ -4694,15 +4674,6 @@ impl GameApp for JourneyGame {
             } else if self.init_frame_count > 10 {
                 self.screen_initialized = true;
             }
-        }
-
-        //? Skip camera/visual updates if editing
-        if matches!(self.state, GameState::LevelEditor { .. }) {
-            if self.level_editor.visual_mode {
-                ctx.camera_offset_x = self.level_editor.camera_x.round();
-                ctx.camera_offset_y = self.level_editor.camera_y.round();
-            }
-            return;
         }
 
         //? Update level (handles screen resize) and shift entities by the same delta
@@ -4788,23 +4759,139 @@ impl GameApp for JourneyGame {
             ctx.camera_offset_x = (cam_x + off.x * k).round();
             ctx.camera_offset_y = (cam_y + off.y * k).round();
         }
+    }
 
-        //? Day/night cycle phase advancement
-        if self.scene.day_night_cycle {
-            self.scene.day_night_phase += ctx.delta_time / 120.0;
-            if self.scene.day_night_phase >= 1.0 {
-                self.scene.day_night_phase -= 1.0;
+    fn render(&mut self, ctx: &mut Context<JourneyAction>) {
+        self.render_frame(ctx);
+        if self.menus.settings.fps && self.state != GameState::Splash {
+            let corner = engine::Vec2::new(
+                ctx.camera_offset_x + ctx.screen_width - 6.0,
+                ctx.camera_offset_y + 5.0,
+            );
+            screens::draw_fps(ctx, &self.font, corner, ctx.average_fps());
+        }
+    }
+
+    fn ui(
+        &mut self,
+        ctx: &egui::Context,
+        engine_ctx: &mut Context<JourneyAction>,
+        _params: &mut engine::SceneParams,
+    ) {
+        match self.state {
+            GameState::StartMenu { animation_progress } => {
+                self.show_start_menu(ctx, engine_ctx, animation_progress);
+            }
+            //? The game's own menus are drawn in render(), not in egui.
+            GameState::Splash
+            | GameState::Paused
+            | GameState::Title { .. }
+            | GameState::Pages { .. }
+            | GameState::Workshop
+            | GameState::Results
+            | GameState::End => {}
+            GameState::InGame if self.workshop != Some(workshop::Place::Playground) => {}
+            GameState::InGame => {
+                let p = &self.player;
+                let readout = workshop::Readout {
+                    state: format!("{:?}", p.state),
+                    phase: format!("{:?}", p.entity.combat.phase),
+                    combat_move: format!("{:?}", p.entity.combat.current_move),
+                    frame: p.entity.combat.frame_timer,
+                    invincible: p.entity.combat.invincible,
+                    wall: if p.entity.touching_wall_left {
+                        Some("left")
+                    } else if p.entity.touching_wall_right {
+                        Some("right")
+                    } else {
+                        None
+                    },
+                    dash_ready: p.dash_charge.ready,
+                    dash_progress: p.dash_charge.progress(),
+                    air_dashed: p.has_air_dashed(),
+                    wall_grab: p.wall_grab_timer(),
+                    grapple: p.grapple_target,
+                    buffered: p.input_buffer.len(),
+                };
+                let perf = engine_ctx.perf();
+                workshop::tuning_panel(
+                    ctx,
+                    workshop::Panel {
+                        physics: &mut self.physics_config,
+                        scene: &mut self.scene,
+                        audio: &mut engine_ctx.audio,
+                        perf,
+                        frames: &self.frames,
+                        readout,
+                        note: &mut self.tuning_note,
+                        pending_audio: &mut engine_ctx.pending_ui_audio,
+                    },
+                );
+            }
+        }
+    }
+}
+
+//? WASM entry point
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::prelude::*;
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(start)]
+pub fn wasm_main() {
+    log::info!("Target: WASM. Launching Journey Engine...");
+    engine::run_wasm::<JourneyGame>();
+}
+
+impl JourneyGame {
+    //? The tuning panel's overlays: the camera's dead zone and what she is doing, over her.
+    fn draw_tuning_overlays(&self, ctx: &mut Context<JourneyAction>) {
+        if self.scene.show_dead_zone {
+            let cam = self.scene.camera;
+            let centre = engine::Vec2::new(
+                ctx.camera_offset_x + ctx.screen_width / 2.0,
+                ctx.camera_offset_y + ctx.screen_height / 2.0,
+            );
+            let size = engine::Vec2::new(cam.dead_zone_x.max(1.0), cam.dead_zone_y.max(1.0));
+            let at = centre - size / 2.0;
+            let colour = [0.4, 0.85, 1.0, 0.7];
+            let edges = [
+                (at, engine::Vec2::new(size.x, 1.0)),
+                (
+                    at + engine::Vec2::new(0.0, size.y - 1.0),
+                    engine::Vec2::new(size.x, 1.0),
+                ),
+                (at, engine::Vec2::new(1.0, size.y)),
+                (
+                    at + engine::Vec2::new(size.x - 1.0, 0.0),
+                    engine::Vec2::new(1.0, size.y),
+                ),
+            ];
+            for (pos, extent) in edges {
+                ctx.draw_rect_layer(engine::RenderLayer::Debug, pos, extent, colour);
+            }
+        }
+        if self.scene.show_combat {
+            let c = &self.player.entity.combat;
+            let mut lines = vec![format!("{:?}", self.player.state).to_ascii_uppercase()];
+            if let Some(mv) = c.current_move {
+                lines
+                    .push(format!("{:?} {:?} {}", mv, c.phase, c.frame_timer).to_ascii_uppercase());
+            }
+            let head = self.player.position() - engine::Vec2::new(0.0, config::PLAYER_HEIGHT / 2.0);
+            for (i, line) in lines.iter().rev().enumerate() {
+                let at = engine::Vec2::new(
+                    head.x - art::font::Font::width(line, 1.0) / 2.0,
+                    head.y - 12.0 - i as f32 * 9.0,
+                );
+                self.font
+                    .draw(ctx, line, at, 1.0, screens::TITLE_COLOUR, 0.9);
             }
         }
     }
 
     //? Render the level and player
-    fn render(&mut self, ctx: &mut Context<JourneyAction>) {
-        if self.state == GameState::Benchmark {
-            self.benchmark.render(ctx);
-            return;
-        }
-
+    fn render_frame(&mut self, ctx: &mut Context<JourneyAction>) {
         if matches!(self.state, GameState::StartMenu { .. }) {
             return;
         }
@@ -5375,106 +5462,8 @@ impl GameApp for JourneyGame {
                 }
             }
         }
-    }
-
-    fn ui(
-        &mut self,
-        ctx: &egui::Context,
-        engine_ctx: &mut Context<JourneyAction>,
-        params: &mut engine::SceneParams,
-    ) {
-        match self.state {
-            GameState::StartMenu { animation_progress } => {
-                self.show_start_menu(ctx, engine_ctx, animation_progress);
-            }
-            GameState::Options {
-                return_state,
-                ref tab,
-            } => {
-                let current_tab = *tab;
-                self.show_options_menu(ctx, engine_ctx, params, return_state, current_tab);
-            }
-            //? The game's own menus are drawn in render(), not in egui.
-            GameState::Splash
-            | GameState::Paused
-            | GameState::Title { .. }
-            | GameState::Pages { .. }
-            | GameState::Workshop
-            | GameState::End => {}
-            GameState::LevelEditor { return_state } => {
-                self.level_editor.show_ui(
-                    ctx,
-                    params,
-                    &mut self.level,
-                    self.initial_screen_height,
-                    self.initial_screen_height,
-                    &mut engine_ctx.pending_ui_audio,
-                );
-                if self.level_editor.take_close_request() {
-                    self.close_level_editor(return_state);
-                }
-            }
-            GameState::Benchmark => {
-                let mut benchmark_params = params.clone();
-                benchmark_params.sky.enabled = false;
-                benchmark_params.background_color = [5.0 / 255.0, 5.0 / 255.0, 6.0 / 255.0];
-                benchmark_params.fog_enabled = false;
-                engine_ctx.override_scene_params(benchmark_params);
-                self.benchmark.ui(ctx, engine_ctx);
-            }
-            GameState::InGame if !self.debug_panels => {}
-            GameState::InGame => {
-                crate::scene::show_ui(crate::scene::DebugUiParams {
-                    ctx,
-                    scene: &mut self.scene,
-                    params,
-                    fps: self.cached_fps,
-                    frame_time_ms: self.cached_frame_time_ms,
-                    target_fps: &mut self.pending_target_fps,
-                    combat: &self.player.entity.combat,
-                    input_buffer: &self.player.input_buffer,
-                    enemies: &self.enemies,
-                    player_state: self.player.state,
-                    wall_left: self.player.entity.touching_wall_left,
-                    wall_right: self.player.entity.touching_wall_right,
-                    dash_cooldown: self.player.dash_charge,
-                    has_air_dashed: self.player.has_air_dashed(),
-                    wall_grab_timer: self.player.wall_grab_timer(),
-                    grapple_target: self.player.grapple_target,
-                    anim_name: Some(format!("{:?}", self.player.state)),
-                    collision_stats: self.level.collision_stats(),
-                    physics_config: &mut self.physics_config,
-                    using_gamepad: self.using_gamepad,
-                    show_physics_tuner_in_game: self.show_physics_tuner_in_game,
-                    pending_audio: &mut engine_ctx.pending_ui_audio,
-                });
-
-                if self.scene.day_night_cycle {
-                    let t = self.scene.day_night_t();
-                    let night_sky = crate::scene::GameScene::night_sky();
-                    let night_fog = crate::scene::GameScene::night_fog_color();
-                    let day = engine::SceneParams::default();
-                    let mut cycle_params = params.clone();
-                    cycle_params.sky = day.sky.lerp(&night_sky, t);
-                    cycle_params.fog_color = [
-                        day.fog_color[0] * (1.0 - t) + night_fog[0] * t,
-                        day.fog_color[1] * (1.0 - t) + night_fog[1] * t,
-                        day.fog_color[2] * (1.0 - t) + night_fog[2] * t,
-                    ];
-                    engine_ctx.override_scene_params(cycle_params);
-                }
-            }
+        if self.state == GameState::InGame {
+            self.draw_tuning_overlays(ctx);
         }
     }
-}
-
-//? WASM entry point
-#[cfg(target_arch = "wasm32")]
-use wasm_bindgen::prelude::*;
-
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen(start)]
-pub fn wasm_main() {
-    log::info!("Target: WASM. Launching Journey Engine...");
-    engine::run_wasm::<JourneyGame>();
 }

@@ -94,12 +94,12 @@ Journey/
 │       ├── combat/          # Frame-data FSM, input buffer, move database
 │       ├── projectile.rs    # Projectile pool and collision
 │       ├── level.rs         # ASCII-based level generation
-│       ├── level_editor.rs  # In-game level editor (F12)
+│       ├── workshop.rs      # Workshop: tuning panel, benchmark run, results
 │       ├── anim.rs          # Spritesheet animation definitions
 │       ├── assets.rs        # Player animation grid mappings
 │       ├── audio.rs         # Audio asset loading and dispatch
 │       ├── config.rs        # Physics constants and tuning
-│       ├── scene.rs         # egui debug overlay
+│       ├── scene.rs         # Debug overlay switches and camera tuning
 │       └── start_sequence.rs # Splash, menus, options UI
 └── web/                     # Vite project for WASM distribution
     ├── src/                 # JavaScript glue code
@@ -165,9 +165,8 @@ The `game` crate implements `GameApp` for `JourneyGame` and owns all content:
 enum GameState {
     Splash { timer: f32 },
     StartMenu { animation_progress: f32 },
-    Options { return_state, tab },
-    LevelEditor { return_state },
-    Benchmark,
+    Workshop,
+    Results,
     InGame,
     Paused,
 }
@@ -505,13 +504,15 @@ Levels are defined as ASCII strings where each character maps to a game element:
 | `O`  | Grapple node     |
 | `X`  | Exit             |
 
-### Level Editor
+### Workshop
 
-Press `F12` to toggle a full-screen dual-mode editor operating on a canonical ASCII string. Features:
+Levels are made in LDtk; there is no in-game editor. Dev mode (F1, or `JOURNEY_DEV=1`) adds Workshop to the title. It holds the dev tools, on a board drawn like the pause board:
 
-- Live minimap with color-coded elements
-- Validation pass warning on missing elements
-- Universal persistence: `world.txt` on native, `localStorage` on WASM
+- **Tuning** opens a playground level from `game/assets/levels/workshop.ldtk`, three real rooms side by side (the Pit's workers gallery, the Tuning Hall's run with its hooks, a Chain Shafts wall-jump shaft), with an egui panel over it: performance numbers (FPS, 1% low, frame, update and draw time, sprites, fixed steps), debug overlay switches, and sliders for movement, jump, dash, wall, grapple, camera and the audio mix, with Reset and Save as defaults. On web the Audio section also opens the synthesizer.
+- **Benchmark** runs six scenes, a stretch cut from each floor in its own art (`SCENES` in `workshop.rs`), with scripted input, then shows a results board with FPS for each floor. Over the Chain Shafts and Furnaces pools the camera looks low, so the molten surface is drawn.
+- **FPS counter** is the same switch as in Settings.
+
+Neither is in the floor list, so nothing there is saved. `tools/ldtk/workshop.py` rebuilds the playground; the benchmark's cuts are made from `foundry.ldtk` when the run starts. The engine's old particle stress test is an example: `cargo run -p journey-engine --example stress --release`.
 
 ---
 
@@ -528,7 +529,7 @@ All physics constants are centralized in `game/src/config.rs` using a `PIXELS_PE
 | **Wall**     | `WALL_SLIDE_SPEED` (120px/s), `WALL_GRAB_TIMEOUT_TICKS` (10)                  |
 | **Grapple**  | `GRAPPLE_PULL_SPEED` (400px/s), `GRAPPLE_DETECT_RANGE` (144px)                |
 
-A runtime-tunable `PhysicsConfig` struct mirrors these constants and can be modified via the egui debug UI during development.
+A runtime-tunable `PhysicsConfig` struct mirrors these constants and can be modified from the workshop's tuning panel during development.
 
 ---
 
@@ -551,7 +552,6 @@ Key platform differences:
 | Logging           | `env_logger`                | `console_log` + `console_error_panic_hook`  |
 | Fullscreen        | `winit::Fullscreen`         | CSS `100vw × 100vh`                         |
 | Visual FPS cap    | Native sleep/WaitUntil cap  | Browser RAF/vsync                           |
-| Level persistence | File I/O (`world.txt`)      | `web_sys::Storage` (localStorage)           |
 | Splash screen     | 2s timer                    | Skipped                                     |
 | Clipboard         | OS clipboard via `arboard`  | Not available                               |
 

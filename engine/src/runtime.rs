@@ -531,6 +531,9 @@ struct EngineState<G: GameApp> {
     fixed_time: FixedTime,
     atmosphere_noise_cache: Option<(u32, ::noise::Perlin)>,
     fps_samples: std::collections::VecDeque<f32>,
+    //? The game's CPU time in update and render, and its sprites, from the frame before.
+    last_draw_ms: f32,
+    last_sprites: usize,
     pending_cursor_moved: Option<WindowEvent>,
     #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
     recorder: Option<crate::capture::Recorder>,
@@ -1133,6 +1136,8 @@ impl<G: GameApp> EngineState<G> {
             recorder: crate::capture::Recorder::from_env(),
             atmosphere_noise_cache,
             fps_samples: std::collections::VecDeque::with_capacity(120),
+            last_draw_ms: 0.0,
+            last_sprites: 0,
             pending_cursor_moved: None,
             offscreen_texture,
             offscreen_view,
@@ -1378,12 +1383,14 @@ impl<G: GameApp> EngineState<G> {
         //? Fixed-timestep accumulator: run deterministic updates at FixedTime intervals
         let steps = self.fixed_time.accumulate(raw_dt);
         let hit_fixed_step_cap = self.fixed_time.pending_steps() > self.fixed_time.max_steps();
+        let update_started = Instant::now();
         for _ in 0..steps {
             self.context.delta_time = self.fixed_time.fixed_dt;
             self.game.fixed_update(&mut self.context, &self.fixed_time);
             self.fixed_time.advance();
         }
 
+        let update_ms = update_started.elapsed().as_secs_f32() * 1000.0;
         self.context.interpolation_alpha = self.fixed_time.interpolation_alpha();
 
         self.fps_samples.push_back(raw_dt);
@@ -1406,13 +1413,19 @@ impl<G: GameApp> EngineState<G> {
             max_fixed_steps: self.fixed_time.max_steps(),
             hit_fixed_step_cap,
             fixed_debt_ms: self.fixed_time.accumulator_seconds().max(0.0) * 1000.0,
+            update_ms,
+            draw_ms: self.last_draw_ms,
+            sprites: self.last_sprites,
         });
 
         //? Per-frame update with visual dt (camera smoothing, interpolation, etc.)
         self.context.delta_time = raw_dt;
         self.context.clear_sprites();
+        let draw_started = Instant::now();
         self.game.update(&mut self.context);
         self.game.render(&mut self.context);
+        self.last_draw_ms = draw_started.elapsed().as_secs_f32() * 1000.0;
+        self.last_sprites = self.context.sprites_queued();
 
         //? Apply pending screen shakes from game to camera
         for &(intensity, duration) in &self.context.pending_shakes {

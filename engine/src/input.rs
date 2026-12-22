@@ -23,6 +23,13 @@ fn dead_zone(stick: glam::Vec2) -> [f32; 2] {
     }
 }
 
+//? The left stick from the browser's first two axes. Down is positive there, as it is for
+//? the engine, so nothing is turned round; gilrs has up positive and is.
+#[cfg(any(test, target_arch = "wasm32"))]
+fn web_stick(x: f32, y: f32) -> glam::Vec2 {
+    glam::Vec2::new(x, y)
+}
+
 //? Firefox on Linux swaps X and Y for Xbox pads on the xpad and microsoft drivers, but
 //? not for xone (Xbox adapters and wired GIP pads), which also send X as BTN_NORTH and
 //? Y as BTN_WEST. Compensate there so the standard mapping lands on the same buttons.
@@ -676,7 +683,7 @@ impl<A: GameAction> InputState<A> {
             }
             let axes = web_sys::Gamepad::axes(pad);
             let axis = |i: u32| axes.get(i).as_f64().unwrap_or(0.0) as f32;
-            reading.stick = glam::Vec2::new(axis(0), -axis(1));
+            reading.stick = web_stick(axis(0), axis(1));
             each(reading, xy_swapped);
         }
     }
@@ -806,6 +813,14 @@ mod tests {
         for (i, button) in GamepadButton::ALL.iter().enumerate() {
             assert_eq!(button.index(), i, "{button:?} is out of order in ALL");
         }
+    }
+
+    //* The W3C standard mapping: axis 1 is -1 with the stick pushed up.
+    #[test]
+    fn the_browsers_stick_up_is_up() {
+        assert!(dead_zone(web_stick(0.0, -1.0))[1] < 0.0);
+        assert!(dead_zone(web_stick(0.0, 1.0))[1] > 0.0);
+        assert!(dead_zone(web_stick(1.0, 0.0))[0] > 0.0);
     }
 
     #[test]

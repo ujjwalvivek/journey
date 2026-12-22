@@ -94,7 +94,9 @@ Journey/
 │       ├── combat/          # Frame-data FSM, input buffer, move database
 │       ├── projectile.rs    # Projectile pool and collision
 │       ├── level.rs         # ASCII-based level generation
-│       ├── workshop.rs      # Workshop: tuning panel, benchmark run, results
+│       ├── workshop.rs      # Workshop: its levels, the benchmark run and results
+│       ├── panel.rs         # Workshop: the tuning panel
+│       ├── bot/             # Plays the game by its buttons: tests and the benchmark
 │       ├── anim.rs          # Spritesheet animation definitions
 │       ├── assets.rs        # Player animation grid mappings
 │       ├── audio.rs         # Audio asset loading and dispatch
@@ -508,11 +510,11 @@ Levels are defined as ASCII strings where each character maps to a game element:
 
 Levels are made in LDtk; there is no in-game editor. Dev mode (F1, or `JOURNEY_DEV=1`) adds Workshop to the title. It holds the dev tools, on a board drawn like the pause board:
 
-- **Tuning** opens a playground level from `game/assets/levels/workshop.ldtk`, three real rooms side by side (the Pit's workers gallery, the Tuning Hall's run with its hooks, a Chain Shafts wall-jump shaft), with an egui panel over it: performance numbers (FPS, 1% low, frame, update and draw time, sprites, fixed steps), debug overlay switches, and sliders for movement, jump, dash, wall, grapple, camera and the audio mix, with Reset and Save as defaults. On web the Audio section also opens the synthesizer.
-- **Benchmark** runs six scenes, a stretch cut from each floor in its own art (`SCENES` in `workshop.rs`), with scripted input, then shows a results board with FPS for each floor. Over the Chain Shafts and Furnaces pools the camera looks low, so the molten surface is drawn.
+- **Tuning** opens the drawing floor, a level made for it (`game/assets/levels/workshop.ldtk`): a flat run, gaps of 3, 5, 7 and 9 cells, a wall-jump shaft, three hooks, then each worker in turn and three together. Widths, heights and distances are cut into the stone, read off the level itself. The panel (`panel.rs`) is egui drawn in the game's own font. It has sliders for movement, jump, dash, wall, grapple, camera and sound, a readout with the overlay switches (Watch), and a list of what has been changed. One button switches between the tuned values and the game's own. Save writes `tuning.txt` beside the save file (local storage on web), and only the drawing floor loads it: to keep a value, write it into `config.rs` or `scene.rs`. On web, Sound also opens the synthesizer.
+- **Benchmark** plays a stretch of each of the six floors, unchanged, with a bot (`bot/play.rs`) that only presses buttons, under the normal rules. The floors are painted before it starts, and vsync is off while it runs (a browser keeps it on). A results board follows with the time per frame and FPS for each floor. `tools/play/bench.sh` runs it twice and fails if she dies, gets stuck, or the two runs differ.
 - **FPS counter** is the same switch as in Settings.
 
-Neither is in the floor list, so nothing there is saved. `tools/ldtk/workshop.py` rebuilds the playground; the benchmark's cuts are made from `foundry.ldtk` when the run starts. The engine's old particle stress test is an example: `cargo run -p journey-engine --example stress --release`.
+Neither is in the floor list, so nothing there is saved. `tools/ldtk/workshop.py` rebuilds the drawing floor. The engine's old particle stress test is an example: `cargo run -p journey-engine --example stress --release`.
 
 ---
 
@@ -529,7 +531,7 @@ All physics constants are centralized in `game/src/config.rs` using a `PIXELS_PE
 | **Wall**     | `WALL_SLIDE_SPEED` (120px/s), `WALL_GRAB_TIMEOUT_TICKS` (10)                  |
 | **Grapple**  | `GRAPPLE_PULL_SPEED` (400px/s), `GRAPPLE_DETECT_RANGE` (144px)                |
 
-A runtime-tunable `PhysicsConfig` struct mirrors these constants and can be modified from the workshop's tuning panel during development.
+A runtime-tunable `PhysicsConfig` struct mirrors these constants and can be changed from the workshop's tuning panel, on the drawing floor only.
 
 ---
 

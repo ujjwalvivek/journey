@@ -1,34 +1,38 @@
-## Journey Engine v1.5.1 - Release Notes
+## Journey Engine v1.6.0 - Release Notes
 
-Sound made from modelled bells, bars and strings, sprites turned without leaving the pixel grid, gamepads that read right on Linux, and every frame of a run recorded exactly. Strike A Note, the game built on the engine, now comes as a download for Windows, Linux and macOS.
+Gamepads in the browser, a pixel dissolve between scenes, long sounds made a slice at a time, and smaller builds. Strike A Note starts faster on the web, climbs walls more fairly, and has a workshop where a bot plays the benchmark.
 
 ### Added
 
-- `journey-sound` has an `instruments` feature (off by default, needs `std`): bells with their partials, bronze bars, drums, an anvil, bowed strings, a drone, and a hall to put them in.
-- `AudioManager::play_oneshot_at` plays a sound at its own loudness and place from left to right. `sound_data_from_stereo_frames` makes sound data from stereo samples.
-- `Context::draw_sprite_turned_layer` turns a sprite by any angle about a point. It is sampled once for every whole pixel, so it stays on the same grid as everything else.
-- `Context::camera_zoom` zooms about the middle of the view.
-- `RenderLayer::Overlay`, between `Effects` and `Debug`: the painted backs of menus, over the world and under the words.
-- `GameApp::app_id` names the window for Linux desktops, which is where Wayland finds its icon.
-- `JOURNEY_RECORD=file` writes every frame of a run to a file, one tick to a frame, with the time each was drawn beside it (native, `image` feature).
-- `Key` has `Tab`, `Q` and `E`.
+- Gamepads work in the browser, through the Web Gamepad API, with the same bindings as on the desktop.
+- `GamepadButton`, the engine's own names for gamepad buttons. `InputState::is_button_pressed` and `is_button_just_pressed` read any of them, bound or not. `set_gamepad_xy_swap` forces X and Y the other way round, or leaves it to the engine.
+- `Context::dissolve(seconds)` keeps the last frame and lets the next ones through it pixel by pixel: for a change of level or scene.
+- `Context::vsync` turns off waiting for the screen, to measure. A browser always waits.
+- `FrameStats` has `update_ms`, `draw_ms` and `sprites`, and `Context::sprites_queued` counts the sprites of the frame so far.
+- `journey-sound`: `Mono`, `Drone` and `Placing` make the sounds of `instruments` a slice at a time, so a long one can be made between frames. The functions that make them whole are still there.
+- An example that fills the screen with particles: `cargo run -p journey-engine --example stress --release`.
 
 ### Fixed
 
-- Gamepads are read from their state and not from events alone. Analog triggers work on Linux's Xbox drivers, X and Y are no longer swapped there, and a worn stick no longer drifts (dead zone 0.25).
-- A swept box leaving the surface it rests on no longer counts as hitting it.
+- Web builds fall back to WebGL2 where the browser has no WebGPU.
 
 ### What you may have to change
 
-- A `match` over `Key` or `RenderLayer` without a wildcard arm needs the new variants.
-- If you build a `sprite::Sprite` field by field, it has a new field, `turn`. `None` is what it was before.
+- `InputMap::bind_button` takes `GamepadButton` and no longer gilrs's `Button`. The buttons of a standard pad have the same names.
+- `is_gamepad_start_just_pressed()` is gone: use `is_button_just_pressed(GamepadButton::Start)`.
+- Only Ogg Vorbis sounds are decoded by default. For others, turn on the engine's `mp3`, `flac` or `wav` feature.
+- If you build a `FrameStats` field by field, it has the three new fields above.
 
 ### The game
 
-Downloads are named after the game now: `strike-a-note-windows-x86_64.zip`, `strike-a-note-linux-x86_64.tar.gz` and `strike-a-note-macos.zip`.
+- **Web:** it starts on a click, a key or a gamepad button, and starts sooner: most sounds are made and the floors painted while it already runs.
+- **Wall jumps:** a jump pressed just before she catches a wall, or just after she lets go, now counts, and a tap goes as high as a hold.
+- **Small bells** sway on the game's clock, so their timing is the same at any frame rate.
+- **Settings:** an FPS counter, and gamepad X/Y on every platform.
+- **The workshop** (F1 on the title): a bot plays a stretch of each floor as the benchmark, and a room of its own to try how she moves, with a panel for every value.
+
+Downloads: `strike-a-note-windows-x86_64.zip`, `strike-a-note-linux-x86_64.tar.gz` and `strike-a-note-macos.zip`.
 
 - **Windows:** unpack and run `Strike A Note.exe`.
 - **Linux:** run `journey`, or `./install.sh` to put it in your menu. `./install.sh --remove` takes it out.
 - **macOS:** one app for Apple and Intel Macs. It is not signed by Apple, so macOS blocks it the first time: allow it under System Settings, Privacy & Security.
-
-Six floors and six bosses, from the first shrine to the credits, with the skill tree, the Listener's book and the small animals.

@@ -22,7 +22,7 @@ Grey is the keyboard and mouse, blue the gamepad (standard Gamepad API layout).
 
 ## Play a version
 
-Add `?v=` and a version to the game's address to play that release from this package, for example [journey.ujjwalvivek.com/?v=1.5.1](https://journey.ujjwalvivek.com/?v=1.5.1).
+Add `?v=` and a version to the game's address to play that release from this package, for example [journey.ujjwalvivek.com/?v=1.6.0](https://journey.ujjwalvivek.com/?v=1.6.0).
 
 ## Run it on your own page
 
@@ -34,7 +34,7 @@ The package's default export starts the game. It adds a canvas to the page's `<b
 <body style="margin: 0; height: 100vh; overflow: hidden; background: rgb(10, 10, 13)">
   <button id="start">Play</button>
   <script type="module">
-    const version = "1.5.1"; // any version published here
+    const version = "1.6.0"; // any version published here
     document.getElementById("start").addEventListener("click", async (event) => {
       event.target.remove();
       window.addEventListener("journey:first-frame", () => console.log("Running"), { once: true });

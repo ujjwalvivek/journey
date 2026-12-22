@@ -24,7 +24,7 @@ A 2D game engine written from scratch in Rust on wgpu. One codebase runs nativel
 
 ```toml
 [dependencies]
-journey-engine = "1.5"
+journey-engine = "1.6"
 ```
 
 A game is a struct that implements `GameApp`. This is a whole one, a square you can move with A and D:

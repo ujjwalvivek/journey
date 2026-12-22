@@ -33,7 +33,7 @@ Beside what the picture shows:
 
 ```toml
 [dependencies]
-journey-engine = "1.5"
+journey-engine = "1.6"
 ```
 
 A game is a struct that implements `GameApp`. This is a whole one, a square you can move with A and D:

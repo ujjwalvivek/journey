@@ -2,7 +2,7 @@
 
 > Public API documentation for the `journey-engine` crate with usage examples from `game`.
 >
-> **Version:** 1.5 · **Crate type:** `rlib`
+> **Version:** 1.6 · **Crate type:** `rlib`
 
 ---
 

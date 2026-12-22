@@ -68,7 +68,7 @@ Each floor adds one enemy, one move with its gear, and one material set for the 
 | 15 | 6. The pit. First pass done: [steps/15](steps/15-founder.md) | The founder, three parts (LEVELS.md) |
 | 16 | The ending. Done with step 15: [steps/15](steps/15-founder.md) | The great bell falls and cracks; the tower at night with the workers who were spared |
 
-### MVP2: the whole package (agreed 2026-12-16, in progress)
+### MVP2: the whole package (agreed 2026-12-16, closed 2026-12-22 with v1.6.0)
 
 No more floors and no more enemies. The game can be played from start to credits; this phase makes it complete. Vivek started it on 2026-12-16.
 
@@ -78,16 +78,20 @@ No more floors and no more enemies. The game can be played from start to credits
 | 18 | The full-screen game UI ([UI](UI.md)) and the skill tree in it ([PROGRESSION](PROGRESSION.md)). The screen is built ([steps/18](steps/18-pages.md)) and the four needed moves are tuned on it ([steps/19](steps/19-tuning.md)), with three more she does not need ([steps/20](steps/20-skills.md)) | A new descent buys its moves in the order the floors need, and a wrong choice can always be mended |
 | 19 | The title's tune on the A's pendulum, and the two splash screens ([UI](UI.md)). Done: [steps/21](steps/21-title-tune.md) | From launch to title it looks and sounds like one thing |
 | 20 | The small animals ([LEVELS](LEVELS.md)), done: [steps/22](steps/22-animals.md), then the Listener's book ([LORE](LORE.md), [UI](UI.md)), done: [steps/24](steps/24-book.md). Order set by Vivek on 2026-12-16 | Every page opens in one full descent |
-| 21 | Put off from step 15, and again on 2026-12-16 (it does not hold up step 22): the founder fought to the end by hand, and the whole game checked in a browser | Vivek has beaten him, and the web build plays every floor |
 | 22 | A teaser, 75 seconds ([steps/23](steps/23-teaser.md)): the bots play, winning and dying, in the game's own look and score, with a few lines of text and no voice. It never shows the founder's fight or face, the bell falling, the ending, or that anyone can be spared | Vivek would post it |
 
-### Shipping
+Also in it: the workshop, where a bot plays a stretch of each floor as the benchmark and the drawing floor is there to tune her moves on ([technical documentation](src/TECHNICAL_DOCUMENTATION.md#workshop)).
+
+### MVP3: shipping (everything left when MVP2 closed)
 
 | Step | What |
 | ---- | ---- |
 | 23 | Steam Deck pass: 1280x800, gamepad feel, frame time, suspend and resume |
 | 24 | Steam build (store page, depots, Steam Input; achievements only if they come free) and the itch.io web build |
 | 25 | Strangers play it; fix what they trip on |
+| 21 | Put off from step 15 and out of MVP2: the founder beaten by hand. He is not made easier for it. And every floor played through in a browser |
+
+Not checked when MVP2 closed: the Windows and Mac downloads of v1.6.0 were built but never opened by anyone, and the Mac app is not signed by Apple.
 
 ### Risks
 

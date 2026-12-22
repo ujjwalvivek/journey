@@ -1,6 +1,6 @@
 /**-------------------------------------------------------------------------------------
  *!  The camera's tuning and the workshop's debug overlays.
- *?  Set from the tuning panel (workshop.rs).
+ *?  Set from the tuning panel (panel.rs).
  *-------------------------------------------------------------------------------------**/
 #[derive(Debug, Clone, Copy)]
 pub struct CameraTuning {

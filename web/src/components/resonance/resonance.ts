@@ -1,4 +1,6 @@
 import { ensureAudio as ensureSharedAudio } from "../shared-audio";
+import { giveBackKeys, keepOverThePicture } from "../tool-panel";
+import "../tool-panel.css";
 import "./resonance.css";
 
 const WAVEFORMS = ["Sine", "Square", "Saw", "Triangle", "Noise"] as const;
@@ -54,6 +56,7 @@ export function setupResonancePanel() {
     panel.setAttribute("aria-label", "Resonance synth");
     panel.innerHTML = panelMarkup();
     document.body.append(panel);
+    keepOverThePicture(panel);
 
     const controls = createControls(panel);
     const state = createState();
@@ -76,7 +79,7 @@ export function setupResonancePanel() {
             await context.resume();
             setRunning(controls, state, !state.running);
             node.port.postMessage({ type: state.running ? "note-on" : "note-off" });
-            setStatus(controls, state.running ? "Held oscillator running" : "Held oscillator released");
+            setStatus(controls, state.running ? "Playing" : "Silent");
         } catch (error) {
             setStatus(controls, errorMessage(error), true);
         }
@@ -114,7 +117,7 @@ export function setupResonancePanel() {
             const { context, node } = await ensureAudio(controls, state);
             await context.resume();
             node.port.postMessage({ type: "trigger-patch", patch: Number(button.dataset.patch) });
-            setStatus(controls, `${button.textContent ?? "Patch"} triggered`);
+            setStatus(controls, `Played ${button.textContent ?? "it"}`);
         } catch (error) {
             setStatus(controls, errorMessage(error), true);
         }
@@ -124,59 +127,35 @@ export function setupResonancePanel() {
     drawScope(controls, state);
 }
 
+function slider(id: string, name: string, max: number, step: number, value: number, min = 0) {
+    return `
+        <label class="tool-control">
+            <span>${name}</span>
+            <output id="resonance-${id}-value"></output>
+            <input id="resonance-${id}" type="range" min="${min}" max="${max}" step="${step}" value="${value}">
+        </label>`;
+}
+
 function panelMarkup() {
     return `
-        <div class="resonance-topbar">
-            <div>
-                <p class="resonance-eyebrow">resonance-wasm</p>
-                <p id="resonance-status" class="resonance-status">Audio engine idle</p>
-            </div>
-            <button id="resonance-power" class="resonance-power" type="button" aria-pressed="false">Start</button>
-            <button id="resonance-close" class="resonance-close" type="button" aria-label="Close Resonance panel">X</button>
+        <div class="tool-head">
+            <span>Synthesizer</span>
+            <button id="resonance-close" class="tool-close" type="button" aria-label="Close the synthesizer">X</button>
         </div>
-        <canvas id="resonance-scope" width="960" height="260" aria-label="Waveform monitor"></canvas>
-        <div class="resonance-grid">
-            <label class="resonance-control">
-                <span>Frequency</span>
-                <output id="resonance-frequency-value">440 Hz</output>
-                <input id="resonance-frequency" type="range" min="20" max="20000" step="1" value="440">
-            </label>
-            <label class="resonance-control">
-                <span>Gain</span>
-                <output id="resonance-gain-value">50%</output>
-                <input id="resonance-gain" type="range" min="0" max="1" step="0.01" value="0.5">
-            </label>
-            <div class="resonance-control">
-                <span>Waveform</span>
-                <div class="resonance-waveforms" id="resonance-waveforms" role="group" aria-label="Waveform"></div>
-            </div>
-            <div class="resonance-control">
-                <span>Sounds</span>
-                <div class="resonance-patch-grid" id="resonance-patches" role="group" aria-label="Procedural sounds"></div>
-            </div>
-        </div>
-        <div class="resonance-adsr">
-            <label class="resonance-control">
-                <span>Attack</span>
-                <output id="resonance-attack-value">10 ms</output>
-                <input id="resonance-attack" type="range" min="0" max="2000" step="1" value="10">
-            </label>
-            <label class="resonance-control">
-                <span>Decay</span>
-                <output id="resonance-decay-value">50 ms</output>
-                <input id="resonance-decay" type="range" min="0" max="2000" step="1" value="50">
-            </label>
-            <label class="resonance-control">
-                <span>Sustain</span>
-                <output id="resonance-sustain-value">0.70</output>
-                <input id="resonance-sustain" type="range" min="0" max="1" step="0.01" value="0.7">
-            </label>
-            <label class="resonance-control">
-                <span>Release</span>
-                <output id="resonance-release-value">200 ms</output>
-                <input id="resonance-release" type="range" min="0" max="3000" step="1" value="200">
-            </label>
-        </div>
+        <p id="resonance-status" class="tool-status">Silent</p>
+        <button id="resonance-power" class="tool-power" type="button" aria-pressed="false">Start</button>
+        <canvas id="resonance-scope" aria-label="Waveform"></canvas>
+        <div class="tool-name">Wave</div>
+        <div class="tool-buttons" id="resonance-waveforms" role="group" aria-label="Waveform"></div>
+        <div class="tool-name">Tone</div>
+        ${slider("frequency", "Frequency", 20000, 1, 440, 20)}
+        ${slider("gain", "Gain", 1, 0.01, 0.5)}
+        ${slider("attack", "Attack", 2000, 1, 10)}
+        ${slider("decay", "Decay", 2000, 1, 50)}
+        ${slider("sustain", "Sustain", 1, 0.01, 0.7)}
+        ${slider("release", "Release", 3000, 1, 200)}
+        <div class="tool-name">Sounds</div>
+        <div class="tool-buttons" id="resonance-patches" role="group" aria-label="Sounds"></div>
     `;
 }
 
@@ -248,15 +227,17 @@ function wirePanelEvents(controls: ResonanceControls) {
     for (const eventName of ["pointerdown", "pointerup", "click", "keydown", "keyup", "wheel"]) {
         controls.panel.addEventListener(eventName, (event) => event.stopPropagation());
     }
+    controls.panel.addEventListener("click", giveBackKeys);
 }
 
 function openPanel(controls: ResonanceControls) {
     controls.panel.hidden = false;
-    controls.power.focus();
+    giveBackKeys();
 }
 
 function closePanel(controls: ResonanceControls) {
     controls.panel.hidden = true;
+    giveBackKeys();
 }
 
 function setStatus(controls: ResonanceControls, message: string, isError = false) {
@@ -281,7 +262,7 @@ async function ensureAudio(controls: ResonanceControls, state: ResonanceState) {
         return { context: state.context, node: state.node };
     }
 
-    setStatus(controls, "Loading audio engine...");
+    setStatus(controls, "Loading...");
     const { context, node } = await ensureSharedAudio();
     state.context = context;
     state.node = node;
@@ -295,7 +276,7 @@ async function ensureAudio(controls: ResonanceControls, state: ResonanceState) {
         }
     });
 
-    setStatus(controls, "Audio engine ready");
+    setStatus(controls, "Ready");
     sendParams(controls, state);
     return { context, node };
 }
@@ -322,13 +303,13 @@ function setRunning(controls: ResonanceControls, state: ResonanceState, running:
 
 function addSliderChrome(input: HTMLInputElement) {
     const wrapper = document.createElement("div");
-    wrapper.className = "resonance-slider";
+    wrapper.className = "tool-slider";
 
     const track = document.createElement("div");
-    track.className = "resonance-slider-track";
+    track.className = "tool-track";
 
     const thumb = document.createElement("div");
-    thumb.className = "resonance-slider-thumb";
+    thumb.className = "tool-thumb";
 
     wrapper.append(track, thumb);
     input.after(wrapper);
@@ -340,9 +321,8 @@ function addSliderChrome(input: HTMLInputElement) {
         const max = Number(input.max) || 100;
         const value = Number(input.value) || 0;
         const fill = ((value - min) / (max - min)) * 100;
-        const position = `${fill}%`;
-        wrapper.style.setProperty("--position", position);
-        wrapper.style.setProperty("--fill", position);
+        wrapper.style.setProperty("--ratio", String(fill / 100));
+        wrapper.style.setProperty("--at", `${fill}%`);
     };
 
     const handleInput = (clientX: number) => {
@@ -402,70 +382,41 @@ function waveformSample(t: number, waveform: number, phase: number) {
     return Math.sin(t * Math.PI * 2);
 }
 
+//? Drawn in the panel's own dots, as the game is in its pixels.
 function drawScope(controls: ResonanceControls, state: ResonanceState) {
+    requestAnimationFrame(() => drawScope(controls, state));
     const canvas = controls.scope;
-    const dpr = window.devicePixelRatio || 1;
-    const width = Math.floor(canvas.clientWidth * dpr);
-    const height = Math.floor(canvas.clientHeight * dpr);
-
-    if (width <= 0 || height <= 0) {
-        requestAnimationFrame(() => drawScope(controls, state));
+    const dot = parseFloat(controls.panel.style.getPropertyValue("--px")) || 1;
+    const width = Math.floor(canvas.clientWidth / dot);
+    const height = Math.floor(canvas.clientHeight / dot);
+    const ctx = canvas.getContext("2d");
+    if (width <= 0 || height <= 0 || !ctx) {
         return;
     }
-
     if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
     }
 
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-        requestAnimationFrame(() => drawScope(controls, state));
-        return;
-    }
-
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "#0b0d0f";
-    ctx.fillRect(0, 0, width, height);
-
-    ctx.strokeStyle = "#1f2a31";
-    ctx.lineWidth = dpr;
-    for (let i = 1; i < 8; i += 1) {
-        const x = (width / 8) * i;
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-    }
-    for (let i = 1; i < 4; i += 1) {
-        const y = (height / 4) * i;
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-    }
+    ctx.fillStyle = "rgb(52, 36, 21)";
+    ctx.fillRect(0, Math.floor(height / 2), width, 1);
 
     const amplitude = Math.max(0.08, state.running ? state.peak : 0.12);
     const cycles = Math.max(1, Math.min(8, Number(controls.frequency.value) / 220));
-
-    ctx.strokeStyle = state.running ? "#44d9c5" : "#52616a";
-    ctx.lineWidth = 3 * dpr;
-    ctx.beginPath();
+    ctx.fillStyle = state.running ? "rgb(252, 228, 162)" : "rgb(110, 84, 54)";
+    let last: number | null = null;
     for (let x = 0; x < width; x += 1) {
         const t = (x / width) * cycles + state.phase;
         const sample = waveformSample(t - Math.floor(t), state.waveform, state.phase) * amplitude;
-        const y = height * 0.5 - sample * height * 0.42;
-        if (x === 0) {
-            ctx.moveTo(x, y);
-        } else {
-            ctx.lineTo(x, y);
-        }
+        const y = Math.round(height * 0.5 - sample * height * 0.42);
+        const from = last ?? y;
+        ctx.fillRect(x, Math.min(from, y), 1, Math.abs(from - y) + 1);
+        last = y;
     }
-    ctx.stroke();
 
     state.phase = (state.phase + 0.004) % 1;
     state.peak *= 0.94;
-    requestAnimationFrame(() => drawScope(controls, state));
 }
 
 function sliderInputs(controls: ResonanceControls) {

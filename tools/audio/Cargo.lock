@@ -407,11 +407,11 @@ dependencies = [
 
 [[package]]
 name = "journey-sequencer"
-version = "1.4.1"
+version = "1.5.1"
 
 [[package]]
 name = "journey-sound"
-version = "1.4.1"
+version = "1.5.1"
 
 [[package]]
 name = "js-sys"

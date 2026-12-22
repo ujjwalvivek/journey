@@ -276,6 +276,8 @@ pub struct Player {
     frame_input: FrameInput,
     combat_snapshot: CombatInputSnapshot,
     pub by_bot: bool,
+    //? The pointer is on the tuning panel: its clicks are not blows.
+    pub mouse_is_taken: bool,
     pub current_tick: u64,
     jump_to_consume: bool,
     buffered_jump_usable: bool,
@@ -407,6 +409,7 @@ impl Player {
             frame_input: FrameInput::default(),
             combat_snapshot: CombatInputSnapshot::default(),
             by_bot: false,
+            mouse_is_taken: false,
             current_tick: 0,
             jump_to_consume: false,
             buffered_jump_usable: false,
@@ -544,10 +547,13 @@ impl Player {
         };
 
         //? Accumulate between fixed steps
+        let clicked = |b| self.mouse_is_taken && ctx.input.is_mouse_just_pressed(b);
         self.combat_snapshot.attack_pressed |=
-            ctx.input.is_action_just_pressed(JourneyAction::Attack);
+            ctx.input.is_action_just_pressed(JourneyAction::Attack)
+                && !clicked(engine::MouseBinding::Left);
         self.combat_snapshot.block_pressed |=
-            ctx.input.is_action_just_pressed(JourneyAction::Block);
+            ctx.input.is_action_just_pressed(JourneyAction::Block)
+                && !clicked(engine::MouseBinding::Right);
         self.combat_snapshot.dash_pressed |= ctx.input.is_action_just_pressed(JourneyAction::Dash);
         self.combat_snapshot.grapple_pressed |=
             ctx.input.is_action_just_pressed(JourneyAction::Grapple);

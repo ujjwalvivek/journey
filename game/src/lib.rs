@@ -29,6 +29,7 @@ pub mod molten;
 pub mod offering;
 pub mod overture;
 pub mod pages;
+mod panel;
 mod player;
 pub mod pour;
 pub mod projectile;
@@ -346,14 +347,15 @@ pub struct JourneyGame {
     //? The one being painted for her, and the benchmark's stretches still to come.
     getting_ready: Option<workshop::GettingReady>,
     bench_floors: std::collections::VecDeque<(ldtk::LdtkLevel, art::world::WorldArt)>,
-    //? Recent frame times for the tuning panel; what its Save button last said.
+    //? Recent frame times for the tuning panel, and the panel.
     frames: workshop::Frames,
-    tuning_note: Option<String>,
+    tuning: panel::Tuning,
     //? The benchmark while it runs.
     bench: Option<workshop::Bench>,
     //? The frame limit to put back after it.
     kept_fps: u32,
-    //? JOURNEY_BENCH=1 starts it at once (tools/play/bench.sh).
+    //? JOURNEY_BENCH=1 starts it at once (tools/play/bench.sh), JOURNEY_TUNING=1 the
+    //? drawing floor (or a group's name, to have it open).
     #[cfg(not(target_arch = "wasm32"))]
     bench_asked: bool,
     //? Title, pause and settings plates; the game's pixel font.
@@ -1048,6 +1050,11 @@ impl JourneyGame {
         }
         self.workshop = Some(place);
         self.menus.in_workshop = true;
+        //* The drawing floor has her saved values; the benchmark is always the game's own.
+        self.set_tuned(match place {
+            workshop::Place::Playground => panel::load(),
+            workshop::Place::Benchmark => Default::default(),
+        });
         self.frames.clear();
         self.bench = (place == workshop::Place::Benchmark).then(workshop::Bench::new);
         self.open_workshop_level(source, art, ctx);
@@ -1058,6 +1065,21 @@ impl JourneyGame {
             ctx.target_fps = 0;
         }
         self.state = GameState::InGame;
+    }
+
+    //? In or out of the workshop: these values, the panel as new, nothing drawn over her.
+    fn set_tuned(&mut self, tuned: panel::Tuned) {
+        self.physics_config = tuned.physics;
+        self.scene = scene::GameScene {
+            camera: tuned.camera,
+            ..Default::default()
+        };
+        self.tuning = Default::default();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Ok(group) = std::env::var("JOURNEY_TUNING") {
+            self.tuning.open(&group);
+        }
+        self.player.mouse_is_taken = false;
     }
 
     //? One of the benchmark's stretches of a real floor.
@@ -1138,6 +1160,7 @@ impl JourneyGame {
             return;
         }
         self.menus.in_workshop = false;
+        self.set_tuned(Default::default());
         if self.bench.is_some() {
             self.end_bench(ctx);
         }
@@ -2936,7 +2959,7 @@ impl GameApp for JourneyGame {
             workshop: None,
             workshop_from: 0,
             frames: workshop::Frames::new(600),
-            tuning_note: None,
+            tuning: Default::default(),
             getting_ready: None,
             bench_floors: Default::default(),
             bench: None,
@@ -4526,10 +4549,18 @@ impl GameApp for JourneyGame {
             self.menus.set_dev(self.dev_ui);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if !self.bench_asked && std::env::var_os("JOURNEY_BENCH").is_some() {
+        if !self.bench_asked {
             self.bench_asked = true;
-            self.state = GameState::Workshop;
-            self.get_ready(workshop::Place::Benchmark);
+            let asked = |name| std::env::var_os(name).is_some();
+            let place = if asked("JOURNEY_BENCH") {
+                Some(workshop::Place::Benchmark)
+            } else {
+                asked("JOURNEY_TUNING").then_some(workshop::Place::Playground)
+            };
+            if let Some(place) = place {
+                self.state = GameState::Workshop;
+                self.get_ready(place);
+            }
         }
         self.when_ready(ctx);
         if self.state == GameState::InGame
@@ -4877,40 +4908,35 @@ impl GameApp for JourneyGame {
             GameState::InGame if self.workshop != Some(workshop::Place::Playground) => {}
             GameState::InGame => {
                 let p = &self.player;
-                let readout = workshop::Readout {
+                let readout = panel::Readout {
                     state: format!("{:?}", p.state),
-                    phase: format!("{:?}", p.entity.combat.phase),
                     combat_move: format!("{:?}", p.entity.combat.current_move),
-                    frame: p.entity.combat.frame_timer,
-                    invincible: p.entity.combat.invincible,
                     wall: if p.entity.touching_wall_left {
-                        Some("left")
+                        Some("LEFT")
                     } else if p.entity.touching_wall_right {
-                        Some("right")
+                        Some("RIGHT")
                     } else {
                         None
                     },
                     dash_ready: p.dash_charge.ready,
-                    dash_progress: p.dash_charge.progress(),
-                    air_dashed: p.has_air_dashed(),
-                    wall_grab: p.wall_grab_timer(),
-                    grapple: p.grapple_target,
-                    buffered: p.input_buffer.len(),
+                    grapple: p.grapple_target.is_some(),
                 };
+                let across = p.position().x - engine_ctx.camera_offset_x;
                 let perf = engine_ctx.perf();
-                workshop::tuning_panel(
+                self.tuning.show(
                     ctx,
-                    workshop::Panel {
+                    panel::Panel {
                         physics: &mut self.physics_config,
                         scene: &mut self.scene,
                         audio: &mut engine_ctx.audio,
                         perf,
                         frames: &self.frames,
                         readout,
-                        note: &mut self.tuning_note,
+                        she_is_at: across / engine_ctx.screen_width,
                         pending_audio: &mut engine_ctx.pending_ui_audio,
                     },
                 );
+                self.player.mouse_is_taken = self.tuning.under_pointer;
             }
         }
     }

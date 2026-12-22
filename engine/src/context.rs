@@ -65,6 +65,9 @@ pub struct Context<A: GameAction> {
     pub show_perf_hud: bool,
     pub fixed_tick_rate: u32,
     pub target_fps: u32,
+    //? Wait for the screen between frames (on unless the game turns it off, to measure). A
+    //? browser always waits.
+    pub vsync: bool,
     pub interpolation_alpha: f32,
     pub freeze_frames: u16,
     #[cfg(all(not(target_arch = "wasm32"), feature = "image"))]
@@ -80,6 +83,7 @@ pub struct Context<A: GameAction> {
     pub bloom: BloomSettings,
     pub(crate) scene_params_override: Option<SceneParams>,
     pub(crate) bloom_override: Option<BloomSettings>,
+    pub(crate) pending_dissolve: Option<f32>,
 
     //* pub(crate) - public only within the current crate
     //* Vec<T> - growable, heap-allocated array
@@ -126,6 +130,7 @@ impl<A: GameAction> Context<A> {
             perf: FrameStats::default(),
             show_perf_hud: true,
             fixed_tick_rate: crate::time::DEFAULT_FIXED_HZ,
+            vsync: true,
             target_fps: 60, //* Default to 60 FPS target. can be changed by the game
             interpolation_alpha: 0.0,
             freeze_frames: 0,
@@ -144,6 +149,7 @@ impl<A: GameAction> Context<A> {
             bloom: BloomSettings::default(),
             scene_params_override: None,
             bloom_override: None,
+            pending_dissolve: None,
         }
     }
 
@@ -153,6 +159,12 @@ impl<A: GameAction> Context<A> {
 
     pub fn override_bloom(&mut self, settings: BloomSettings) {
         self.bloom_override = Some(settings);
+    }
+
+    //? Keep the last frame drawn and let the next ones through it pixel by pixel, over this
+    //? many seconds: for a change of level or scene. Real time, whatever the game's clock does.
+    pub fn dissolve(&mut self, seconds: f32) {
+        self.pending_dissolve = Some(seconds);
     }
 
     //? Queue an encoded image (PNG) for loading. Needs the image feature.

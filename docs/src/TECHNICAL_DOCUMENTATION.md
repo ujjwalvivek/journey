@@ -94,12 +94,14 @@ Journey/
 │       ├── combat/          # Frame-data FSM, input buffer, move database
 │       ├── projectile.rs    # Projectile pool and collision
 │       ├── level.rs         # ASCII-based level generation
-│       ├── level_editor.rs  # In-game level editor (F12)
+│       ├── workshop.rs      # Workshop: its levels, the benchmark run and results
+│       ├── panel.rs         # Workshop: the tuning panel
+│       ├── bot/             # Plays the game by its buttons: tests and the benchmark
 │       ├── anim.rs          # Spritesheet animation definitions
 │       ├── assets.rs        # Player animation grid mappings
 │       ├── audio.rs         # Audio asset loading and dispatch
 │       ├── config.rs        # Physics constants and tuning
-│       ├── scene.rs         # egui debug overlay
+│       ├── scene.rs         # Debug overlay switches and camera tuning
 │       └── start_sequence.rs # Splash, menus, options UI
 └── web/                     # Vite project for WASM distribution
     ├── src/                 # JavaScript glue code
@@ -165,9 +167,8 @@ The `game` crate implements `GameApp` for `JourneyGame` and owns all content:
 enum GameState {
     Splash { timer: f32 },
     StartMenu { animation_progress: f32 },
-    Options { return_state, tab },
-    LevelEditor { return_state },
-    Benchmark,
+    Workshop,
+    Results,
     InGame,
     Paused,
 }
@@ -505,13 +506,15 @@ Levels are defined as ASCII strings where each character maps to a game element:
 | `O`  | Grapple node     |
 | `X`  | Exit             |
 
-### Level Editor
+### Workshop
 
-Press `F12` to toggle a full-screen dual-mode editor operating on a canonical ASCII string. Features:
+Levels are made in LDtk; there is no in-game editor. Dev mode (F1, or `JOURNEY_DEV=1`) adds Workshop to the title. It holds the dev tools, on a board drawn like the pause board:
 
-- Live minimap with color-coded elements
-- Validation pass warning on missing elements
-- Universal persistence: `world.txt` on native, `localStorage` on WASM
+- **Tuning** opens the drawing floor, a level made for it (`game/assets/levels/workshop.ldtk`): a flat run, gaps of 3, 5, 7 and 9 cells, a wall-jump shaft, three hooks, then each worker in turn and three together. Widths, heights and distances are cut into the stone, read off the level itself. The panel (`panel.rs`) is egui drawn in the game's own font. It has sliders for movement, jump, dash, wall, grapple, camera and sound, a readout with the overlay switches (Watch), and a list of what has been changed. One button switches between the tuned values and the game's own. Save writes `tuning.txt` beside the save file (local storage on web), and only the drawing floor loads it: to keep a value, write it into `config.rs` or `scene.rs`. On web, Sound also opens the synthesizer.
+- **Benchmark** plays a stretch of each of the six floors, unchanged, with a bot (`bot/play.rs`) that only presses buttons, under the normal rules. The floors are painted before it starts, and vsync is off while it runs (a browser keeps it on). A results board follows with the time per frame and FPS for each floor. `tools/play/bench.sh` runs it twice and fails if she dies, gets stuck, or the two runs differ.
+- **FPS counter** is the same switch as in Settings.
+
+Neither is in the floor list, so nothing there is saved. `tools/ldtk/workshop.py` rebuilds the drawing floor. The engine's old particle stress test is an example: `cargo run -p journey-engine --example stress --release`.
 
 ---
 
@@ -528,7 +531,7 @@ All physics constants are centralized in `game/src/config.rs` using a `PIXELS_PE
 | **Wall**     | `WALL_SLIDE_SPEED` (120px/s), `WALL_GRAB_TIMEOUT_TICKS` (10)                  |
 | **Grapple**  | `GRAPPLE_PULL_SPEED` (400px/s), `GRAPPLE_DETECT_RANGE` (144px)                |
 
-A runtime-tunable `PhysicsConfig` struct mirrors these constants and can be modified via the egui debug UI during development.
+A runtime-tunable `PhysicsConfig` struct mirrors these constants and can be changed from the workshop's tuning panel, on the drawing floor only.
 
 ---
 
@@ -551,7 +554,6 @@ Key platform differences:
 | Logging           | `env_logger`                | `console_log` + `console_error_panic_hook`  |
 | Fullscreen        | `winit::Fullscreen`         | CSS `100vw × 100vh`                         |
 | Visual FPS cap    | Native sleep/WaitUntil cap  | Browser RAF/vsync                           |
-| Level persistence | File I/O (`world.txt`)      | `web_sys::Storage` (localStorage)           |
 | Splash screen     | 2s timer                    | Skipped                                     |
 | Clipboard         | OS clipboard via `arboard`  | Not available                               |
 

@@ -80,6 +80,8 @@ pub enum Screen {
     End,
     //? Developer tools (dev mode only).
     Workshop,
+    //? What the benchmark found, on the same board.
+    Results,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,16 +96,16 @@ pub(crate) enum Item {
     //? The same from the pause plates.
     ToDesktop,
     Workshop,
-    Editor,
+    Tuning,
     Benchmark,
-    EngineOptions,
-    Synth,
-    DebugPanels,
+    //? From the pause plates in one of the workshop's levels.
+    ToWorkshop,
     Master,
     Music,
     Effects,
     Fullscreen,
     Shake,
+    Fps,
     BeatCue,
     Counter,
     //? A gamepad's X and Y buttons, when the engine's guess is wrong.
@@ -124,11 +126,9 @@ pub enum Choice {
     ToTitle,
     Quit,
     Workshop,
-    OpenEditor,
+    Tuning,
     Benchmark,
-    EngineOptions,
-    Synth,
-    ToggleDebug,
+    ToWorkshop,
     Back,
     //? A setting changed; apply and save them.
     Changed,
@@ -193,6 +193,8 @@ pub struct Settings {
     pub effects: u8,
     pub fullscreen: bool,
     pub shake: bool,
+    //* Frames per second, top right on every screen.
+    pub fps: bool,
     //* Accessibility: a visual pulse on every beat during a fight.
     pub beat_cue: bool,
     //* Parries and deaths, bottom right in play.
@@ -208,6 +210,7 @@ impl Default for Settings {
             effects: 10,
             fullscreen: true,
             shake: true,
+            fps: false,
             beat_cue: false,
             counter: true,
             gamepad_xy: GamepadSwap::Auto,
@@ -229,14 +232,20 @@ pub struct Menus {
     pub index: usize,
     pub settings: Settings,
     dev: bool,
-    //? Shown on the Workshop's toggle; the game owns the real flag.
-    pub debug_panels: bool,
     //? How many floors are finished (saved); unlocks the floors list.
     pub finished: u8,
     //? The pages of the Listener's book that are open (saved).
     pub book: crate::book::Open,
     //? A descent is under way: the title offers CONTINUE first.
     pub can_continue: bool,
+    //? Play is in one of the workshop's levels: pause leads back to the workshop.
+    pub in_workshop: bool,
+    //? The workshop's choice that is being painted, and how far it is.
+    pub(crate) readying: Option<(Item, String)>,
+    //? The benchmark's figures, shown on the results board.
+    pub results: Vec<(&'static str, String)>,
+    //? And each floor's frame rate, beside them.
+    pub by_floor: Vec<(&'static str, String)>,
     //? The last device used was a gamepad: prompts show its buttons.
     pub gamepad: bool,
     pub title_style: TitleStyle,
@@ -260,10 +269,13 @@ impl Menus {
             index: 0,
             settings: Settings::default(),
             dev,
-            debug_panels: dev,
             finished: 0,
             book: crate::book::Open::default(),
             can_continue: false,
+            in_workshop: false,
+            readying: None,
+            results: Vec::new(),
+            by_floor: Vec::new(),
             gamepad: false,
             title_style: TitleStyle::Bell,
             tune: 0.0,
@@ -313,22 +325,19 @@ impl Menus {
                 v.push(Item::Settings);
                 v
             }
+            Screen::Pause if self.in_workshop => {
+                vec![Item::Resume, Item::Settings, Item::ToWorkshop]
+            }
             Screen::Pause => vec![Item::Resume, Item::Settings, Item::ToTitle],
             Screen::End => return vec![Item::ToTitle],
-            Screen::Workshop => {
-                let mut v = vec![Item::Editor, Item::Benchmark, Item::EngineOptions];
-                if !native {
-                    v.push(Item::Synth);
-                }
-                v.push(Item::DebugPanels);
-                return v;
-            }
+            Screen::Workshop => return vec![Item::Tuning, Item::Benchmark, Item::Fps],
+            Screen::Results => return vec![Item::ToWorkshop],
             Screen::Pages { .. } => {
                 let mut v = vec![Item::Master, Item::Music, Item::Effects];
                 if native {
                     v.push(Item::Fullscreen);
                 }
-                v.extend([Item::Shake, Item::BeatCue, Item::Counter]);
+                v.extend([Item::Shake, Item::Fps, Item::BeatCue, Item::Counter]);
                 v.push(Item::GamepadXy);
                 return v;
             }
@@ -358,16 +367,15 @@ impl Menus {
             Item::Quit => ("QUIT", None),
             Item::ToDesktop => ("RETURN TO DESKTOP", None),
             Item::Workshop => ("WORKSHOP", None),
-            Item::Editor => ("LEVEL EDITOR", None),
-            Item::Benchmark => ("BENCHMARK", None),
-            Item::EngineOptions => ("ENGINE OPTIONS", None),
-            Item::Synth => ("SYNTHESIZER", None),
-            Item::DebugPanels => ("DEBUG PANELS", on(self.debug_panels)),
+            Item::Tuning => ("TUNING", self.getting_ready(Item::Tuning)),
+            Item::Benchmark => ("BENCHMARK", self.getting_ready(Item::Benchmark)),
+            Item::ToWorkshop => ("BACK TO THE WORKSHOP", None),
             Item::Master => ("VOLUME", Some(self.settings.master.to_string())),
             Item::Music => ("MUSIC", Some(self.settings.music.to_string())),
             Item::Effects => ("EFFECTS", Some(self.settings.effects.to_string())),
             Item::Fullscreen => ("FULLSCREEN", on(self.settings.fullscreen)),
             Item::Shake => ("SCREEN SHAKE", on(self.settings.shake)),
+            Item::Fps => ("FPS COUNTER", on(self.settings.fps)),
             Item::BeatCue => ("BEAT CUE", on(self.settings.beat_cue)),
             Item::Counter => ("COUNTER", on(self.settings.counter)),
             Item::GamepadXy => (
@@ -377,10 +385,15 @@ impl Menus {
         }
     }
 
+    fn getting_ready(&self, item: Item) -> Option<String> {
+        let (which, how_far) = self.readying.as_ref()?;
+        (*which == item).then(|| how_far.clone())
+    }
+
     fn header(screen: Screen) -> Option<&'static str> {
         match screen {
             Screen::Title | Screen::End | Screen::Pages { .. } | Screen::Pause => None,
-            Screen::Workshop => Some("WORKSHOP"),
+            Screen::Workshop | Screen::Results => Some("WORKSHOP"),
         }
     }
 
@@ -448,7 +461,19 @@ impl Menus {
             return self.title_layout(size);
         }
         let items = self.items(screen);
-        if screen == Screen::Pause {
+        //? The workshop hangs on the same board as the pause menu.
+        if screen == Screen::Results {
+            let (slab, plates) = crate::pages::results_spots();
+            return Layout {
+                title_band: None,
+                board: (slab, crate::art::pages::PAUSE),
+                header: None,
+                lines: Vec::new(),
+                plates,
+                plate_w: 0.0,
+            };
+        }
+        if matches!(screen, Screen::Pause | Screen::Workshop) {
             let (slab, plates) = crate::pages::pause_spots(items.len());
             return Layout {
                 title_band: None,
@@ -660,6 +685,12 @@ impl Menus {
             audio.push(AudioEvent::MenuNote(scale_step(self.index)));
             return None;
         }
+        //? The board's FPS switch turns with left and right, as on the settings page.
+        if screen == Screen::Workshop && item == Item::Fps && delta != 0 {
+            self.adjust(item, delta);
+            audio.push(AudioEvent::MenuNote(scale_step(self.index)));
+            return Some(Choice::Changed);
+        }
         let back = input.is_key_just_pressed(Key::Escape)
             || pressed(JourneyAction::Back)
             || pressed(JourneyAction::Block)
@@ -696,14 +727,20 @@ impl Menus {
                 self.index = 0;
                 Choice::Workshop
             }
-            Item::Editor => Choice::OpenEditor,
+            Item::Tuning => Choice::Tuning,
             Item::Benchmark => Choice::Benchmark,
-            Item::EngineOptions => Choice::EngineOptions,
-            Item::Synth => Choice::Synth,
-            Item::DebugPanels => Choice::ToggleDebug,
+            Item::ToWorkshop => {
+                self.index = 0;
+                Choice::ToWorkshop
+            }
+            Item::Fps if screen == Screen::Workshop => {
+                self.adjust(item, 1);
+                Choice::Changed
+            }
             //? The settings are on the full screen (pages.rs).
             Item::Fullscreen
             | Item::Shake
+            | Item::Fps
             | Item::BeatCue
             | Item::Counter
             | Item::Master
@@ -723,6 +760,7 @@ impl Menus {
             Item::Effects => s.effects = step(s.effects),
             Item::Fullscreen => s.fullscreen = !s.fullscreen,
             Item::Shake => s.shake = !s.shake,
+            Item::Fps => s.fps = !s.fps,
             Item::BeatCue => s.beat_cue = !s.beat_cue,
             Item::Counter => s.counter = !s.counter,
             Item::GamepadXy => s.gamepad_xy = s.gamepad_xy.step(delta),
@@ -769,16 +807,37 @@ impl Menus {
 
         let l = self.layout(screen, size);
         //? The pause board comes down on its chains, runs a little past, and settles.
-        if screen == Screen::Pause {
+        if matches!(screen, Screen::Pause | Screen::Workshop | Screen::Results) {
             let t = time - self.let_down;
             let off = camera + Vec2::new(0.0, drop_at(t, l.board.0.y + l.board.1.y));
             let rows: Vec<_> = l.plates.iter().map(|(at, sz)| (off + *at, *sz)).collect();
-            let names: Vec<_> = self
+            //? A switch on the board says how it stands, as on the settings page.
+            let names: Vec<String> = self
                 .items(screen)
                 .iter()
-                .map(|i| self.label(*i).0)
+                .map(|i| match self.label(*i) {
+                    (name, Some(value)) => format!("{name} - {value}"),
+                    (name, None) => name.to_string(),
+                })
                 .collect();
-            self.draw_pause(ctx, font, off + l.board.0, &rows, &names, time);
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let slab = off + l.board.0;
+            match screen {
+                Screen::Pause => self.draw_pause(ctx, font, "PAUSED", slab, &rows, &names, time),
+                Screen::Workshop => {
+                    self.draw_pause(ctx, font, "WORKSHOP", slab, &rows, &names, time);
+                }
+                _ => self.draw_results(
+                    ctx,
+                    font,
+                    slab,
+                    &self.results,
+                    &self.by_floor,
+                    &rows,
+                    &names,
+                    time,
+                ),
+            }
             return;
         }
         if let Some(y) = l.title_band {
@@ -1337,6 +1396,13 @@ pub fn draw_hold(
 
 //? Blows answered and deaths on this descent, ending at `at` (bottom right): her fork
 //? and a skull, each with its number. Quiet: it is there to look at, not to read in a fight.
+//? Frames per second, its right edge at `top_right`, in the corner of every screen.
+pub fn draw_fps(ctx: &mut Context<JourneyAction>, font: &Font, top_right: Vec2, fps: f32) {
+    let text = format!("{:.0} FPS", fps);
+    let at = Vec2::new(top_right.x - Font::width(&text, 1.0), top_right.y);
+    font.draw(ctx, &text, at, 1.0, TITLE_COLOUR, 0.75);
+}
+
 pub fn draw_tally(
     ctx: &mut Context<JourneyAction>,
     font: &Font,
@@ -1707,8 +1773,8 @@ mod tests {
         );
         assert_eq!(menus.items(Screen::Pause)[0], Item::Resume);
         assert_eq!(
-            *menus.items(Screen::Workshop).last().unwrap(),
-            Item::DebugPanels
+            menus.items(Screen::Workshop)[..2],
+            [Item::Tuning, Item::Benchmark]
         );
         assert_eq!(menus.items(Screen::End), vec![Item::ToTitle]);
     }

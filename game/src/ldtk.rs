@@ -65,6 +65,15 @@ impl LdtkLevel {
         Material::from_value(self.materials[row * self.cols + col])
     }
 
+    //? Which floor's look it has: a floor cut for the workshop's benchmark is painted as
+    //? the floor it was cut from.
+    pub fn look(&self) -> &str {
+        match self.identifier.strip_prefix(crate::workshop::CUT) {
+            Some(floor) if crate::level::FLOORS.contains(&floor) => floor,
+            _ => &self.identifier,
+        }
+    }
+
     pub fn field(entity: &LdtkEntity, name: &str) -> Option<String> {
         entity
             .fields

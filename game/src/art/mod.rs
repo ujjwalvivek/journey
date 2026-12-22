@@ -3,6 +3,7 @@ pub mod animals;
 pub mod book;
 pub mod canvas;
 pub mod casting;
+mod drawing;
 pub mod font;
 pub mod founder;
 mod furnace;

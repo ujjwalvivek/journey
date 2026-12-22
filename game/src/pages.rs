@@ -272,6 +272,7 @@ fn about(item: Item) -> &'static str {
         Item::Effects => "BLOWS, BELLS, STEPS AND MACHINES.",
         Item::Fullscreen => "THE WHOLE SCREEN, OR A WINDOW.",
         Item::Shake => "THE VIEW JOLTS UNDER HEAVY BLOWS.",
+        Item::Fps => "FRAMES PER SECOND, IN THE TOP RIGHT CORNER.",
         Item::BeatCue => "A LIGHT ON EVERY BEAT OF A FIGHT, FOR PLAYING WITHOUT SOUND.",
         Item::Counter => "BLOWS ANSWERED AND DEATHS, IN THE CORNER.",
         Item::GamepadXy => "THE X AND Y BUTTONS ON A GAMEPAD. AUTO GOES BY THE PAD AND ITS DRIVER.",
@@ -647,10 +648,12 @@ impl Menus {
 
     //? The pause board: a smaller slab of the same casting, let down on its chains. A bell on
     //? the left, turning; what can be chosen on the right, as on the settings page.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_pause(
         &self,
         ctx: &mut Context<JourneyAction>,
         font: &Font,
+        name: &str,
         slab: Vec2,
         rows: &[Spot],
         names: &[&str],
@@ -659,19 +662,86 @@ impl Menus {
         let Some(art) = &self.pages.art else {
             return;
         };
-        art.draw_hanging(ctx, slab);
-        let tab = Vec2::new(116.0, 22.0);
-        let at = slab + Vec2::new((PAUSE.x - tab.x) / 2.0, 11.0);
-        draw_name(ctx, font, "PAUSED", at, tab, true);
+        art.draw_hanging(ctx, slab, true);
+        let tab = Vec2::new(116f32.max(Font::width(name, 2.0) + 20.0).round(), 22.0);
+        let at = slab + Vec2::new(((PAUSE.x - tab.x) / 2.0).round(), 11.0);
+        draw_name(ctx, font, name, at, tab, true);
         art.draw_turning(ctx, slab + PAUSE_BELL, time / BELL_TURN, 1.0);
         let rule = Vec2::new(PAUSE_RULE, PAUSE_FIELD.y + 12.0);
         let long = Vec2::new(1.0, PAUSE_FIELD.h - 24.0);
         rect(ctx, slab + rule, long, FRAME, 0.7);
-        for (i, ((at, size), name)) in rows.iter().zip(names).enumerate() {
+        for (i, ((at, size), label)) in rows.iter().zip(names).enumerate() {
             let on = i == self.index;
             plate(ctx, *at, *size, on, 1.0);
             let colour = if on { TEXT_LIT } else { TEXT };
-            font.draw(ctx, name, *at + Vec2::new(14.0, 6.0), 1.0, colour, 1.0);
+            font.draw(ctx, label, *at + Vec2::new(14.0, 6.0), 1.0, colour, 1.0);
+            if on {
+                frame_chosen(ctx, *at, *size, time);
+            }
+        }
+        let prompts = [(Button::Confirm, "CHOOSE"), (Button::Back, "BACK")];
+        self.prompts(ctx, font, slab, PAUSE, &prompts);
+    }
+
+    //? The benchmark's results on the pause board: its figures down the right, and one plate
+    //? at the foot that leads back to the workshop.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_results(
+        &self,
+        ctx: &mut Context<JourneyAction>,
+        font: &Font,
+        slab: Vec2,
+        lines: &[(&str, String)],
+        by_floor: &[(&str, String)],
+        rows: &[Spot],
+        names: &[&str],
+        time: f32,
+    ) {
+        let Some(art) = &self.pages.art else {
+            return;
+        };
+        art.draw_hanging(ctx, slab, by_floor.is_empty());
+        let name = "RESULTS";
+        let tab = Vec2::new(116f32.max(Font::width(name, 2.0) + 20.0).round(), 22.0);
+        let at = slab + Vec2::new(((PAUSE.x - tab.x) / 2.0).round(), 11.0);
+        draw_name(ctx, font, name, at, tab, true);
+        //? Each floor's frame rate where the bell hangs on the pause board.
+        if by_floor.is_empty() {
+            art.draw_turning(ctx, slab + PAUSE_BELL, time / BELL_TURN, 1.0);
+        } else {
+            let left = slab.x + PAUSE_FIELD.x + 14.0;
+            let right = slab.x + PAUSE_RULE - 14.0;
+            let top = slab.y + PAUSE_FIELD.y + 14.0;
+            let dim = mix(TEXT_DIM, TEXT, 0.4);
+            let what = if crate::workshop::CAPPED {
+                "MS BY FLOOR"
+            } else {
+                "FPS BY FLOOR"
+            };
+            font.draw(ctx, what, Vec2::new(left, top), 1.0, dim, 1.0);
+            for (i, (label, value)) in by_floor.iter().enumerate() {
+                let y = top + (i as f32 + 1.5) * RESULT_STEP;
+                font.draw(ctx, label, Vec2::new(left, y), 1.0, TEXT, 1.0);
+                let x = (right - Font::width(value, 1.0)).round();
+                font.draw(ctx, value, Vec2::new(x, y), 1.0, TEXT_LIT, 1.0);
+            }
+        }
+        let rule = Vec2::new(PAUSE_RULE, PAUSE_FIELD.y + 12.0);
+        let long = Vec2::new(1.0, PAUSE_FIELD.h - 24.0);
+        rect(ctx, slab + rule, long, FRAME, 0.7);
+        let left = slab.x + PAUSE_RULE + 14.0;
+        let right = slab.x + PAUSE_FIELD.x + PAUSE_FIELD.w - 14.0;
+        for (i, (label, value)) in lines.iter().enumerate() {
+            let y = slab.y + PAUSE_FIELD.y + 14.0 + i as f32 * RESULT_STEP;
+            font.draw(ctx, label, Vec2::new(left, y), 1.0, TEXT, 1.0);
+            let x = (right - Font::width(value, 1.0)).round();
+            font.draw(ctx, value, Vec2::new(x, y), 1.0, TEXT_LIT, 1.0);
+        }
+        for (i, ((at, size), label)) in rows.iter().zip(names).enumerate() {
+            let on = i == self.index;
+            plate(ctx, *at, *size, on, 1.0);
+            let colour = if on { TEXT_LIT } else { TEXT };
+            font.draw(ctx, label, *at + Vec2::new(14.0, 6.0), 1.0, colour, 1.0);
             if on {
                 frame_chosen(ctx, *at, *size, time);
             }
@@ -1008,6 +1078,17 @@ pub(crate) fn pause_spots(rows: usize) -> (Vec2, Vec<Spot>) {
         .map(|i| (slab + Vec2::new(left, top + i as f32 * step), size))
         .collect();
     (slab, rows)
+}
+
+//? Space between the lines of the benchmark's results.
+const RESULT_STEP: f32 = 13.0;
+
+//? Where the results board is, and its one plate at the foot of the field.
+pub(crate) fn results_spots() -> (Vec2, Vec<Spot>) {
+    let (slab, rows) = pause_spots(1);
+    let (at, size) = rows[0];
+    let y = slab.y + PAUSE_FIELD.y + PAUSE_FIELD.h - 14.0 - size.y;
+    (slab, vec![(Vec2::new(at.x, y), size)])
 }
 
 //? The tuner's hum round whatever is chosen: four corners, breathing.

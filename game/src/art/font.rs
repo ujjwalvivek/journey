@@ -87,6 +87,11 @@ pub(crate) fn known(c: char) -> bool {
     glyph_index(c).is_some()
 }
 
+//? A letter's rows, for painting straight on to stone.
+pub(crate) fn glyph(c: char) -> Option<&'static [&'static str; 7]> {
+    glyph_index(c).map(|i| &GLYPHS[i].1)
+}
+
 fn glyph_index(c: char) -> Option<usize> {
     let c = c.to_ascii_uppercase();
     GLYPHS.iter().position(|(g, _)| *g == c)

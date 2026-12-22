@@ -1,5 +1,5 @@
 use super::canvas::{Canvas, Rgb, Steps, add, fbm, hash, mix, rand01, rgb, scale, value_noise};
-use super::{casting, furnace, hall, shafts};
+use super::{casting, drawing, furnace, hall, shafts};
 use crate::anchor_bell::AnchorBell;
 use crate::enemy::Enemy;
 use crate::input::JourneyAction;
@@ -20,7 +20,7 @@ use crate::surge::{self, Surge};
 use crate::wader::Wade;
 use engine::{Context, Rect, RenderLayer, Vec2};
 
-const TILE: i32 = 16;
+pub(super) const TILE: i32 = 16;
 const CHUNK: u32 = 512;
 
 //? Floor 1 palette: a stone bell tower at dusk with the foundry glowing far below.
@@ -54,6 +54,7 @@ enum Place {
     Furnaces,
     Casting,
     Pit,
+    Drawing,
 }
 
 //? The colours a floor's stone and light come in.
@@ -142,9 +143,22 @@ const PIT: Tone = Tone {
     below_k: 0.0,
 };
 
+//? The workshop's room: slate swept with chalk, against dark bronze.
+const DRAWING: Tone = Tone {
+    place: Place::Drawing,
+    stone: rgb(84, 84, 78),
+    mortar: rgb(26, 25, 23),
+    brick: rgb(84, 66, 48),
+    rim: rgb(226, 218, 196),
+    air: rgb(30, 25, 20),
+    below: rgb(255, 206, 138),
+    below_k: 0.08,
+};
+
 fn tone_of(level: &LdtkLevel) -> &'static Tone {
     match level.look() {
-        "Floor2_TuningHall" | "Workshop_Playground" => &HALL,
+        "Floor2_TuningHall" => &HALL,
+        "Workshop_Playground" => &DRAWING,
         "Floor3_ChainShafts" | "Test_Hammers" | "Test_Rigger" | "Test_Strike" => &SHAFTS,
         "Floor4_Furnaces" => &FURNACES,
         "Floor5_CastingFloor" | "Test_Listener" => &CASTING,
@@ -337,7 +351,7 @@ impl Painting {
         let place = tone_of(level).place;
         //* The tower's light is a layer of its own; the hall lights its wall from one.
         let light = match place {
-            Place::Tower | Place::Hall => Canvas::new(bw, bh),
+            Place::Tower | Place::Hall | Place::Drawing => Canvas::new(bw, bh),
             _ => Canvas::new(1, 1),
         };
         Self {
@@ -367,12 +381,16 @@ impl Painting {
                 (0, Place::Furnaces) => furnace::paint_far(&mut self.far, seed, st),
                 (0, Place::Casting) => casting::paint_far(&mut self.far, seed, st),
                 (0, Place::Pit) => super::pit::paint_far(&mut self.far, seed, st),
+                (0, Place::Drawing) => drawing::paint_far(&mut self.far, seed, st),
                 (0, Place::Tower) => paint_far(&mut self.far, seed, st),
                 (1, Place::Hall) => hall::paint_back(&mut self.back, &mut self.light, seed, st),
                 (1, Place::Shafts) => shafts::paint_back(&mut self.back, seed, st),
                 (1, Place::Furnaces) => furnace::paint_back(&mut self.back, seed, st),
                 (1, Place::Casting) => casting::paint_back(&mut self.back, seed, st),
                 (1, Place::Pit) => super::pit::paint_back(&mut self.back, seed, st),
+                (1, Place::Drawing) => {
+                    drawing::paint_back(&mut self.back, &mut self.light, seed, st)
+                }
                 (1, Place::Tower) => {
                     paint_back(&mut self.back, &mut self.light, &self.windows, seed, st)
                 }
@@ -386,7 +404,7 @@ impl Painting {
             if !self.steps.finished() {
                 return false;
             }
-            if self.layer == 1 && self.place == Place::Hall {
+            if self.layer == 1 && matches!(self.place, Place::Hall | Place::Drawing) {
                 self.light = Canvas::new(1, 1); //* only lit the wall
             }
             self.layer += 1;
@@ -2266,6 +2284,17 @@ fn paint_play(c: &mut Canvas, level: &LdtkLevel, seed: u32, st: &mut Steps) {
             }
             _ => {}
         }
+    }
+    if tone.place == Place::Drawing {
+        let mut hooks: Vec<(i32, i32)> = level
+            .entities
+            .iter()
+            .filter(|e| e.identifier == "Anchor")
+            .map(|e| (e.px[0] as i32, e.px[1] as i32))
+            .collect();
+        hooks.sort_unstable();
+        let size = (level.cols as i32, level.rows as i32);
+        drawing::paint_measures(c, size, &hooks, |x, y| opaque(level, x, y), st);
     }
     if tone.place == Place::Hall {
         for cy in 1..level.rows as i32 {

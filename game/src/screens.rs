@@ -240,6 +240,8 @@ pub struct Menus {
     pub can_continue: bool,
     //? Play is in one of the workshop's levels: pause leads back to the workshop.
     pub in_workshop: bool,
+    //? The workshop's choice that is being painted, and how far it is.
+    pub(crate) readying: Option<(Item, String)>,
     //? The benchmark's figures, shown on the results board.
     pub results: Vec<(&'static str, String)>,
     //? And each floor's frame rate, beside them.
@@ -271,6 +273,7 @@ impl Menus {
             book: crate::book::Open::default(),
             can_continue: false,
             in_workshop: false,
+            readying: None,
             results: Vec::new(),
             by_floor: Vec::new(),
             gamepad: false,
@@ -364,8 +367,8 @@ impl Menus {
             Item::Quit => ("QUIT", None),
             Item::ToDesktop => ("RETURN TO DESKTOP", None),
             Item::Workshop => ("WORKSHOP", None),
-            Item::Tuning => ("TUNING", None),
-            Item::Benchmark => ("BENCHMARK", None),
+            Item::Tuning => ("TUNING", self.getting_ready(Item::Tuning)),
+            Item::Benchmark => ("BENCHMARK", self.getting_ready(Item::Benchmark)),
             Item::ToWorkshop => ("BACK TO THE WORKSHOP", None),
             Item::Master => ("VOLUME", Some(self.settings.master.to_string())),
             Item::Music => ("MUSIC", Some(self.settings.music.to_string())),
@@ -380,6 +383,11 @@ impl Menus {
                 Some(self.settings.gamepad_xy.label().to_string()),
             ),
         }
+    }
+
+    fn getting_ready(&self, item: Item) -> Option<String> {
+        let (which, how_far) = self.readying.as_ref()?;
+        (*which == item).then(|| how_far.clone())
     }
 
     fn header(screen: Screen) -> Option<&'static str> {

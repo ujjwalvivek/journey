@@ -1,18 +1,26 @@
 /**--------------------------------------------------------------------------------
  *!  Bots that play the game by its own rules: they read the game's state and press her
  *?  buttons, nothing else. For proving that a fight can be won and finding what cannot be
- *?  answered. Builds with the `bot` feature only; JOURNEY_BOT=furnace, duel, cross or founder picks one.
+ *?  answered. All but the benchmark's (play.rs) build with the `bot` feature only; JOURNEY_BOT=furnace, duel, cross or founder picks one.
  *--------------------------------------------------------------------------------**/
+#[cfg(feature = "bot")]
 mod cross;
+#[cfg(feature = "bot")]
 mod duel;
+#[cfg(feature = "bot")]
 mod founder;
+#[cfg(feature = "bot")]
 mod furnace;
+pub mod play;
+#[cfg(feature = "bot")]
 mod press;
 
-use crate::JourneyGame;
-use crate::input::JourneyAction;
+#[cfg(feature = "bot")]
+use crate::{JourneyGame, input::JourneyAction};
+#[cfg(feature = "bot")]
 use engine::Context;
 
+#[cfg(feature = "bot")]
 #[derive(Default)]
 pub struct Bot {
     furnace: furnace::Hands,
@@ -21,6 +29,7 @@ pub struct Bot {
     cross: cross::Hands,
 }
 
+#[cfg(feature = "bot")]
 pub fn step(g: &mut JourneyGame, ctx: &mut Context<JourneyAction>, t: u64) {
     let Ok(which) = std::env::var("JOURNEY_BOT") else {
         return;

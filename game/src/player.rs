@@ -275,6 +275,7 @@ pub struct Player {
     stats: PhysicsConfig,
     frame_input: FrameInput,
     combat_snapshot: CombatInputSnapshot,
+    pub by_bot: bool,
     pub current_tick: u64,
     jump_to_consume: bool,
     buffered_jump_usable: bool,
@@ -385,8 +386,6 @@ pub struct Player {
     prev_position: Vec2,
 
     pub is_dead: bool,
-    //? The benchmark's runner: blows land and throw her about, but she does not fall.
-    pub deathless: bool,
 
     tick_rate: u32,
 
@@ -405,6 +404,7 @@ impl Player {
             stats: PhysicsConfig::default(),
             frame_input: FrameInput::default(),
             combat_snapshot: CombatInputSnapshot::default(),
+            by_bot: false,
             current_tick: 0,
             jump_to_consume: false,
             buffered_jump_usable: false,
@@ -475,7 +475,6 @@ impl Player {
             grapple_arrived_at_enemy: false,
             prev_position: start_pos,
             is_dead: false,
-            deathless: false,
             tick_rate: 60,
             pending_audio: Vec::new(),
         }
@@ -525,6 +524,9 @@ impl Player {
         if self.state == PlayerState::Death {
             return;
         }
+        if self.by_bot {
+            return;
+        }
 
         self.frame_input = FrameInput {
             move_x: ctx.input.get_move_x(),
@@ -549,6 +551,34 @@ impl Player {
         self.combat_snapshot.note_pressed |= ctx.input.is_action_just_pressed(JourneyAction::Note);
 
         if ctx.input.is_action_just_pressed(JourneyAction::Jump) {
+            self.jump_to_consume = true;
+            self.tick_jump_was_pressed = Some(self.current_tick);
+        }
+    }
+
+    //? Played by the bot (bot/play.rs): its buttons in place of anybody's, on their own tick.
+    pub fn played(&mut self, keys: &crate::bot::play::Buttons) {
+        use JourneyAction as A;
+        self.by_bot = true;
+        if self.state == PlayerState::Death {
+            return;
+        }
+        let axis = |more, less| f32::from(keys.down(more)) - f32::from(keys.down(less));
+        self.frame_input = FrameInput {
+            move_x: axis(A::MoveRight, A::MoveLeft),
+            move_y: axis(A::MoveDown, A::MoveUp),
+            jump_down: self.frame_input.jump_down || keys.hit(A::Jump),
+            jump_held: keys.down(A::Jump),
+            grapple_held: keys.down(A::Grapple),
+            note_held: keys.down(A::Note),
+        };
+        let c = &mut self.combat_snapshot;
+        c.attack_pressed |= keys.hit(A::Attack);
+        c.block_pressed |= keys.hit(A::Block);
+        c.dash_pressed |= keys.hit(A::Dash);
+        c.grapple_pressed |= keys.hit(A::Grapple);
+        c.note_pressed |= keys.hit(A::Note);
+        if keys.hit(A::Jump) {
             self.jump_to_consume = true;
             self.tick_jump_was_pressed = Some(self.current_tick);
         }
@@ -800,10 +830,6 @@ impl Player {
     }
 
     pub fn enter_death(&mut self) {
-        if self.deathless {
-            self.entity.health = crate::combat::Health::new(1.0);
-            return;
-        }
         //? Stop the run loop SFX if it was playing when death occurred.
         if self.state == PlayerState::Run {
             self.pending_audio.push(AudioEvent::RunStop);

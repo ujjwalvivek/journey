@@ -1,14 +1,14 @@
 /**--------------------------------------------------------------------------------
  *!  The drawing floor: the workshop's tuning room.
  *?  Where the foundry drew its bells, full size, before it cast them. The walls are plates
- *?  of dark bronze with the drawings scratched into them, one over another; through the
- *?  openings hang the wooden templates they were cut to. The floor has the foundry's own
+ *?  of dark bronze with the drawings scratched into them, one over another; the openings
+ *?  look out on the yard, where the bells brought in to be melted lie in heaps. The floor has the foundry's own
  *?  measures cut in it: a notch each cell, a longer one every fifth, and the width of a gap
  *?  under it. Those are read off the level, so they stay true when the room is changed.
  *--------------------------------------------------------------------------------**/
 use super::canvas::{Canvas, Rgb, Steps, add, fbm, mix, rand01, rgb, scale, value_noise};
 use super::font::glyph;
-use super::world::{TILE, ramp};
+use super::world::{TILE, bayer, ramp};
 
 const PLATE: Rgb = rgb(92, 66, 38);
 const GREEN: Rgb = rgb(70, 92, 70);
@@ -19,13 +19,28 @@ const LAMP: Rgb = rgb(255, 206, 138);
 const FLAME: Rgb = rgb(255, 242, 206);
 const DARK: Rgb = rgb(14, 11, 9);
 
-//? Dust in lamplight.
-const HAZE: [Rgb; 5] = [
-    rgb(20, 18, 16),
-    rgb(38, 34, 28),
-    rgb(64, 56, 43),
-    rgb(98, 86, 62),
-    rgb(140, 122, 86),
+//? The scrap: old bronze under soot.
+const BRONZE: [Rgb; 4] = [
+    rgb(20, 16, 14),
+    rgb(44, 34, 25),
+    rgb(80, 60, 38),
+    rgb(126, 92, 52),
+];
+//? Soot, and the fires' light in it.
+const SMOKE: [Rgb; 6] = [
+    rgb(15, 13, 13),
+    rgb(30, 25, 23),
+    rgb(50, 40, 34),
+    rgb(78, 56, 41),
+    rgb(120, 76, 45),
+    rgb(172, 108, 56),
+];
+const EMBER: [Rgb; 5] = [
+    rgb(48, 20, 12),
+    rgb(122, 48, 18),
+    rgb(206, 92, 28),
+    rgb(246, 164, 66),
+    rgb(255, 230, 160),
 ];
 
 const BAY: i32 = 264;
@@ -33,8 +48,8 @@ const STOREY: i32 = 262;
 const LEDGE: i32 = 246;
 const PLATE_W: i32 = 88;
 const PLATE_H: i32 = 82;
-//? The opening in every third bay: its left edge, width and top.
-const OPEN: (i32, i32, i32) = (62, 140, 58);
+//? The window in every third bay: its left edge, width, top and sill.
+const OPEN: (i32, i32, i32, i32) = (62, 140, 44, 194);
 
 fn is_open(bay: i32, storey: i32) -> bool {
     (bay + storey * 2).rem_euclid(3) == 1
@@ -48,49 +63,276 @@ fn profile(t: f32) -> f32 {
     0.30 + 0.07 * t + 0.21 * t.powi(5)
 }
 
-//? The far loft: templates on their pegs, row behind row.
+//? The foundry's yard at night, through the openings: chimneys under their own smoke, sheds
+//? with the fires in them, and the bells that were brought in, in heaps under the crane.
 pub(super) fn paint_far(c: &mut Canvas, seed: u32, st: &mut Steps) {
-    const ROW: i32 = 104;
     let s = seed.wrapping_add(171);
     let (w, h) = (c.w as i32, c.h as i32);
+    //* The room's floor is 112 above the bottom, wherever the camera is.
+    let ground = h - 196;
+    let fires: Vec<i32> = (0..=w / 170)
+        .map(|n| n * 170 + 40 + (rand01(n, 1, s) * 80.0) as i32)
+        .collect();
+    let glow = |x: i32, y: i32| -> f32 {
+        fires
+            .iter()
+            .map(|f| {
+                let (dx, dy) = ((x - f) as f32 / 105.0, (y - ground) as f32 / 90.0);
+                (1.0 - (dx * dx + dy * dy).sqrt()).max(0.0)
+            })
+            .fold(0.0, f32::max)
+    };
+
+    //* The sky: soot in torn layers, lit from under by the fires.
     for y in 0..h {
         if !st.take() {
             continue;
         }
-        let t = y.rem_euclid(ROW) as f32 / ROW as f32;
+        let low = (y as f32 / ground as f32).clamp(0.0, 1.0);
         for x in 0..w {
-            let pool = (1.0 - ((x - 45).rem_euclid(90) - 45).abs() as f32 / 52.0).max(0.0);
-            let dust = fbm(x as f32 * 0.03, y as f32 * 0.05, s, 3) * 0.2 - 0.1;
-            c.set(
-                x,
-                y,
-                ramp(&HAZE, 0.3 + 0.5 * pool * (1.0 - t * 0.6) + dust, x, y),
-                1.0,
+            let torn = fbm(
+                x as f32 * 0.014 + y as f32 * 0.01,
+                y as f32 * 0.045,
+                s + 2,
+                4,
             );
+            let lit = 0.17 + 0.26 * low.powi(3) + 0.42 * glow(x, y);
+            let k = lit + (torn - 0.5) * (0.35 + 0.5 * low);
+            c.set(x, y, ramp(&SMOKE, k, x, y), 1.0);
         }
     }
-    for row in 0..=h / ROW {
-        let top = row * ROW;
-        for (back, k, peg) in [(true, 0.62, 12), (false, 0.34, 18)] {
-            let mut x = -(rand01(row, i32::from(back), s) * 30.0) as i32;
-            let mut n = 0;
-            while x < w {
-                let high = 34 + (rand01(n, row, s + 1 + i32::from(back) as u32) * 38.0) as i32;
-                if st.take() {
-                    template(c, x, top + peg, high, |c, x, y| {
-                        let under = c.get(x, y).map_or(HAZE[1], |p| p.0);
-                        scale(under, k)
-                    });
-                }
-                x += high / 2 + 10 + (rand01(n, row, s + 5) * 14.0) as i32;
-                n += 1;
+
+    //* Two rows of chimneys, the far one half lost in the haze.
+    for (row, every, body) in [(0, 46, SMOKE[2]), (1, 78, SMOKE[0])] {
+        for n in 0..=w / every {
+            if !st.take() {
+                continue;
             }
-            if st.take() {
-                c.fill_rect(0, top + peg - 4, w, 2, scale(HAZE[0], 0.8), 1.0);
+            let r = |k: i32| rand01(n, k + row * 10, s + 5);
+            let x = n * every + (r(0) * every as f32 * 0.6) as i32;
+            let high = 52 + row * 26 + (r(1) * 62.0) as i32;
+            let wide = 5 + row * 4 + (r(2) * 3.0) as i32;
+            let top = ground - high;
+            if r(3) < 0.75 {
+                plume(
+                    c,
+                    x + wide / 2,
+                    top,
+                    4 + row * 2,
+                    glow(x, top),
+                    s + n as u32 * 7,
+                );
+            }
+            for y in top..ground {
+                //* Wider to the foot, with a collar at the top and iron bands.
+                let half = wide / 2 + (y - top) / 34;
+                let collar = i32::from((2..5).contains(&(y - top)));
+                for dx in -half - collar..=half + collar {
+                    let mut col = body;
+                    if (y - top) % 17 == 9 {
+                        col = scale(col, 0.6);
+                    }
+                    let edge = half + collar - dx.abs();
+                    if edge == 0 && glow(x, y) * 1.6 > bayer(x + dx, y) {
+                        col = mix(col, SMOKE[4], 0.5);
+                    }
+                    c.set(x + wide / 2 + dx, y, col, 1.0);
+                }
             }
         }
-        if st.take() {
-            c.fill_rect(0, top, w, 5, scale(HAZE[0], 0.7), 1.0);
+    }
+
+    //* The sheds: saw-toothed roofs, and the furnace mouths under them.
+    for n in 0..=w / 30 {
+        if !st.take() {
+            continue;
+        }
+        let tall = 24 + (rand01(n / 4, 3, s + 8) * 20.0) as i32;
+        for lx in 0..30 {
+            let x = n * 30 + lx;
+            let top = ground - tall - lx * 9 / 30;
+            for y in top..ground {
+                let mut col = SMOKE[0];
+                if y == top {
+                    col = mix(col, SMOKE[4], 0.25 + 0.4 * glow(x, y));
+                } else if lx >= 27 && y < ground - tall + 1 {
+                    //* The glazed side of each tooth, lit from inside.
+                    col = scale(EMBER[1], 0.8);
+                } else if value_noise(x as f32 * 0.4, y as f32 * 0.12, s + 9) > 0.7 {
+                    col = scale(SMOKE[1], 0.85);
+                }
+                c.set(x, y, col, 1.0);
+            }
+        }
+    }
+    for f in &fires {
+        if !st.take() {
+            continue;
+        }
+        for dy in 0..17 {
+            let half = if dy < 5 { 4 + dy } else { 9 };
+            for dx in -half..=half {
+                let (x, y) = (f + dx, ground - 17 + dy);
+                let deep = 1.0 - (dx.abs() as f32 / 11.0) - (12 - dy).abs() as f32 / 26.0;
+                let bar = dx.rem_euclid(5) == 0;
+                let k = deep + rand01(x, y, s + 3) * 0.15;
+                let col = ramp(&EMBER, if bar { k * 0.4 } else { k }, x, y);
+                c.set(x, y, col, 1.0);
+            }
+        }
+    }
+
+    //* The yard: trodden slag, wet, with the fires lying in the puddles.
+    for y in ground..h {
+        if !st.take() {
+            continue;
+        }
+        let near = (y - ground) as f32 / 34.0;
+        for x in 0..w {
+            let wet = fbm(x as f32 * 0.035, y as f32 * 0.22, s + 11, 3);
+            let grit = rand01(x, y, s + 12) * 0.10;
+            let mut k = 0.16 + grit - near.min(1.0) * 0.08;
+            if wet > 0.56 {
+                let mirrored = glow(x, 2 * ground - y);
+                k = 0.30 + 0.55 * mirrored * (1.2 - near).max(0.3);
+            }
+            c.set(x, y, ramp(&SMOKE, k, x, y), 1.0);
+        }
+    }
+
+    //* The crane along the yard, a leg to each stretch, and what it has on its hook.
+    let beam = ground - 74;
+    if st.take() {
+        c.fill_rect(0, beam, w, 7, DARK, 1.0);
+        c.fill_rect(0, beam, w, 1, SMOKE[3], 0.7);
+        for x in 0..w {
+            //* Lattice under the beam.
+            let z = (x % 14 - 7).abs();
+            c.set(x, beam + 7 + z, DARK, 1.0);
+            c.set(x, beam + 15, DARK, 1.0);
+        }
+    }
+    for n in 0..=w / 210 {
+        if !st.take() {
+            continue;
+        }
+        let x = n * 210 + 14;
+        for y in beam..ground + 22 {
+            let lean = (y - beam) / 9;
+            for leg in [x - lean, x + lean] {
+                c.fill_rect(leg - 1, y, 4, 1, DARK, 1.0);
+                c.set(leg - 2, y, mix(DARK, SMOKE[4], 0.6 * glow(leg, y)), 1.0);
+            }
+            if (y - beam) % 22 == 12 {
+                c.fill_rect(x - lean, y, lean * 2, 2, DARK, 1.0);
+            }
+        }
+        let hook = x + 78 + (rand01(n, 4, s) * 50.0) as i32;
+        c.fill_rect(hook - 6, beam - 4, 13, 5, DARK, 1.0);
+        for y in beam + 7..beam + 30 {
+            c.set(hook + i32::from(y % 4 < 2), y, DARK, 1.0);
+        }
+        scrap_bell(c, (hook, beam + 30), 30, 0.0, n, &glow, s);
+    }
+
+    //* The heaps: bells on their sides, one on another, the back ones first.
+    for n in 0..=w / 130 {
+        let at = n * 130 + (rand01(n, 6, s) * 50.0) as i32;
+        for (k, (dx, up, big)) in [
+            (-14, 24, 24),
+            (20, 22, 26),
+            (4, 38, 22),
+            (-38, 4, 28),
+            (42, 2, 27),
+            (2, 3, 34),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if !st.take() {
+                continue;
+            }
+            let n = n * 9 + k as i32;
+            let r = |i: i32| rand01(n, i, s + 15);
+            let side = if r(0) < 0.5 { -1.0 } else { 1.0 };
+            let turn = side * (0.7 + r(2) * 1.1);
+            let y = ground + 34 - big - up + (r(1) * 5.0) as i32;
+            scrap_bell(c, (at + dx, y), big, turn, n, &glow, s);
+        }
+    }
+}
+
+//? Smoke off a chimney: it leans with the wind and comes apart as it goes.
+fn plume(c: &mut Canvas, x: i32, top: i32, wide: i32, lit: f32, s: u32) {
+    for up in 0..top.min(120) {
+        let y = top - up;
+        let t = up as f32 / 120.0;
+        let sway = (value_noise(up as f32 * 0.05, 0.0, s) - 0.5) * 14.0 * t;
+        let mid = x as f32 + 62.0 * t.powf(1.4) + sway;
+        let half = wide as f32 * 0.6 + 24.0 * t;
+        for px in (mid - half) as i32..=(mid + half) as i32 {
+            let off = (px as f32 - mid) / half;
+            let puff = fbm(px as f32 * 0.09, (y as f32 + off.abs() * 9.0) * 0.09, s, 3);
+            let thick = (1.0 - off * off) * (1.15 - t) + (puff - 0.5) * 1.3;
+            if thick > 0.25 + bayer(px, y) * 0.35 {
+                //* Lit on the side of it the fires are.
+                let k = 0.24 + 0.24 * puff + (0.18 + 0.3 * lit) * (-off).max(0.0);
+                c.set(px, y, ramp(&SMOKE, k, px, y), 1.0);
+            }
+        }
+    }
+}
+
+//? A bell brought in to be melted: hung or thrown at `turn`, cracked, a piece gone.
+fn scrap_bell(
+    c: &mut Canvas,
+    (x, y): (i32, i32),
+    high: i32,
+    turn: f32,
+    n: i32,
+    glow: &impl Fn(i32, i32) -> f32,
+    s: u32,
+) {
+    let (sin, cos) = turn.sin_cos();
+    let hf = high as f32;
+    let (cx, cy) = (x as f32, y as f32 + hf / 2.0);
+    let inside = |px: i32, py: i32| -> Option<(f32, f32)> {
+        let (dx, dy) = (px as f32 - cx, py as f32 - cy);
+        let (bx, by) = (dx * cos + dy * sin, -dx * sin + dy * cos);
+        let t = by / hf + 0.5;
+        if !(0.0..=1.0).contains(&t) {
+            return None;
+        }
+        let half = profile(t) * hf;
+        let gone = t > 0.72 && (bx / half - (rand01(n, 7, s) - 0.5) * 1.4).abs() < (t - 0.72) * 1.3;
+        (bx.abs() <= half && !gone).then_some((bx / half, t))
+    };
+    for py in y - high / 3..=y + high * 4 / 3 {
+        for px in x - high..=x + high {
+            let Some((across, t)) = inside(px, py) else {
+                continue;
+            };
+            let warm = glow(px, py);
+            //* Round: lit along one flank, gone to nothing at the other.
+            let turned = across * cos + (t - 0.5) * sin;
+            let round = (1.0 - (across + 0.35).powi(2)).max(0.0);
+            let mut col = ramp(&BRONZE, 0.12 + 0.42 * round * (0.6 + warm), px, py);
+            if (0.78..0.82).contains(&t) || (0.24..0.28).contains(&t) {
+                col = scale(col, 0.5);
+            } else if t > 0.93 {
+                col = scale(col, 1.5);
+            }
+            let bare = |dx: i32, dy: i32| inside(px + dx, py + dy).is_none();
+            if bare(0, -1) {
+                col = mix(
+                    BRONZE[2],
+                    SMOKE[5],
+                    0.2 + 0.8 * warm * (1.0 - turned.abs() * 0.5),
+                );
+            } else if bare(-1, 0) || bare(1, 0) || bare(0, 1) {
+                col = DARK;
+            }
+            c.set(px, py, col, 1.0);
         }
     }
 }
@@ -344,7 +586,7 @@ fn dividers(c: &mut Canvas, x: i32, floor: i32, high: i32) {
 pub(super) fn paint_back(c: &mut Canvas, light: &mut Canvas, seed: u32, st: &mut Steps) {
     let s = seed.wrapping_add(172);
     let (wi, hi) = (c.w as i32, c.h as i32);
-    let (ox, ow, ot) = OPEN;
+    let (ox, ow, ot, sill) = OPEN;
     for y in 0..hi {
         if !st.take() {
             continue;
@@ -354,9 +596,17 @@ pub(super) fn paint_back(c: &mut Canvas, light: &mut Canvas, seed: u32, st: &mut
             let (bay, lx) = (x.div_euclid(BAY), x.rem_euclid(BAY));
             let mut col = plate(x, y, s);
             if is_open(bay, storey) && ly < LEDGE {
-                let out = (ox - lx).max(lx - (ox + ow - 1)).max(ot - ly);
+                let out = (ox - lx)
+                    .max(lx - (ox + ow - 1))
+                    .max(ot - ly)
+                    .max(ly - (sill - 1));
                 if out <= 0 {
-                    if lx > ox + ow - 7 || ly < ot + 5 {
+                    if ly >= sill - 5 {
+                        //* The sill's own top, worn, with soot blown in on it.
+                        let k = if ly == sill - 5 { 1.5 } else { 0.7 };
+                        let soot = 0.6 + 0.4 * value_noise(x as f32 * 0.12, 0.0, s + 6);
+                        c.set(x, y, scale(IRON, k * soot), 1.0);
+                    } else if lx > ox + ow - 7 || ly < ot + 5 {
                         c.set(x, y, scale(PLATE, 0.16), 1.0);
                     }
                     continue;

@@ -1,0 +1,161 @@
+/* The sound tools' plates, as the game's tuning panel (game/src/panel.rs) is drawn. --px is
+   one of its dots; that and the picture's corner and height are set in tool-panel.ts. */
+#resonance-panel,
+#cadence-panel {
+    --text: rgb(198, 154, 94);
+    --dim: rgb(110, 84, 54);
+    --lit: rgb(252, 228, 162);
+    --title: rgb(226, 176, 102);
+    --plate: rgb(70, 48, 27);
+    --plate-lit: rgb(104, 73, 38);
+    --dark: rgb(30, 20, 13);
+    --frame: rgb(110, 76, 42);
+    --held: rgb(158, 204, 255);
+    position: fixed;
+    top: calc(var(--top) + 8 * var(--px));
+    left: calc(var(--left) + 8 * var(--px));
+    z-index: 9000;
+    width: calc(140 * var(--px));
+    max-height: calc(var(--high) - 16 * var(--px));
+    overflow: auto;
+    scrollbar-width: none;
+    padding: calc(6 * var(--px));
+    border: var(--px) solid var(--frame);
+    background: rgba(16, 12, 9, 0.93);
+    color: var(--text);
+    font: 400 calc(8 * var(--px)) / calc(9 * var(--px)) 'Journey Pixel', monospace;
+    text-transform: uppercase;
+}
+
+#cadence-panel {
+    left: calc(var(--left) + 152 * var(--px));
+}
+
+#resonance-panel,
+#cadence-panel,
+#resonance-panel *,
+#cadence-panel * {
+    box-sizing: border-box;
+    border-radius: 0;
+}
+
+#resonance-panel[hidden],
+#cadence-panel[hidden] {
+    display: none;
+}
+
+.tool-head {
+    display: flex;
+    justify-content: space-between;
+    color: var(--title);
+}
+
+.tool-status {
+    min-height: calc(9 * var(--px));
+    margin-bottom: calc(4 * var(--px));
+    color: var(--dim);
+}
+
+.tool-status.error {
+    color: var(--lit);
+}
+
+.tool-name {
+    margin-top: calc(4 * var(--px));
+    padding-top: calc(3 * var(--px));
+    border-top: var(--px) solid var(--dark);
+    color: var(--lit);
+}
+
+#resonance-panel button,
+#cadence-panel button {
+    height: calc(13 * var(--px));
+    padding: 0 calc(2 * var(--px));
+    border: var(--px) solid var(--dark);
+    border-top-color: var(--frame);
+    background: var(--plate);
+    color: var(--text);
+    font: inherit;
+    text-transform: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+#resonance-panel button:hover,
+#cadence-panel button:hover,
+#resonance-panel button.active,
+#cadence-panel button.active,
+#resonance-panel button.running,
+#cadence-panel button.running {
+    background: var(--plate-lit);
+    color: var(--lit);
+}
+
+#resonance-panel button:focus-visible,
+#cadence-panel button:focus-visible {
+    outline: var(--px) solid var(--held);
+    outline-offset: calc(-1 * var(--px));
+}
+
+#resonance-panel .tool-close,
+#cadence-panel .tool-close {
+    height: calc(9 * var(--px));
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+.tool-power {
+    width: 100%;
+}
+
+.tool-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(2 * var(--px));
+    margin-top: calc(3 * var(--px));
+}
+
+.tool-control {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    margin-top: var(--px);
+}
+
+.tool-control input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.tool-slider {
+    position: relative;
+    grid-column: 1 / -1;
+    height: calc(8 * var(--px));
+    touch-action: none;
+    user-select: none;
+    cursor: pointer;
+}
+
+.tool-track {
+    position: absolute;
+    inset: calc(2.5 * var(--px)) 0;
+    background: linear-gradient(to right, var(--frame) var(--at), var(--dark) var(--at));
+}
+
+.tool-thumb {
+    position: absolute;
+    top: calc(0.5 * var(--px));
+    left: calc((100% - 3 * var(--px)) * var(--ratio));
+    width: calc(3 * var(--px));
+    height: calc(7 * var(--px));
+    background: var(--title);
+}
+
+.tool-slider:hover .tool-thumb,
+.tool-thumb.dragging,
+.tool-control input:focus-visible + .tool-slider .tool-thumb {
+    background: var(--held);
+}

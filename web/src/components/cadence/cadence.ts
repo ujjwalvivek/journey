@@ -1,3 +1,5 @@
+import { giveBackKeys, keepOverThePicture } from "../tool-panel";
+import "../tool-panel.css";
 import "./cadence.css";
 import { ensureAudio, type SharedAudio } from "../shared-audio";
 
@@ -32,6 +34,7 @@ export function setupCadencePanel() {
     panel.setAttribute("aria-label", "Cadence sequencer");
     panel.innerHTML = panelMarkup();
     document.body.append(panel);
+    keepOverThePicture(panel);
 
     const controls = createControls(panel);
     const state = createState();
@@ -49,7 +52,7 @@ export function setupCadencePanel() {
     controls.power.addEventListener("click", async () => {
         try {
             if (!state.audio) {
-                setStatus(controls, "Loading audio engine...");
+                setStatus(controls, "Loading...");
                 state.audio = await ensureAudio();
                 await state.audio.context.resume();
 
@@ -61,7 +64,7 @@ export function setupCadencePanel() {
                     }
                 });
 
-                setStatus(controls, "Audio engine ready");
+                setStatus(controls, "Ready");
             }
 
             await state.audio.context.resume();
@@ -69,7 +72,7 @@ export function setupCadencePanel() {
             controls.power.classList.toggle("running", state.active);
             controls.power.textContent = state.active ? "Stop" : "Start";
             state.audio.node.port.postMessage({ type: "cadence-active", active: state.active });
-            setStatus(controls, state.active ? "Sequencer running" : "Sequencer stopped");
+            setStatus(controls, state.active ? "Playing" : "Stopped");
         } catch (error) {
             setStatus(controls, error instanceof Error ? error.message : String(error));
         }
@@ -106,34 +109,23 @@ function panelMarkup(): string {
     ).join("");
 
     return `
-        <div class="cadence-topbar">
-            <div>
-                <p class="cadence-eyebrow">cadence</p>
-                <p id="cadence-status" class="cadence-status">Sequencer idle</p>
-            </div>
-            <button id="cadence-power" class="cadence-power" type="button">Start</button>
-            <button id="cadence-close" class="cadence-close" type="button" aria-label="Close Cadence panel">X</button>
+        <div class="tool-head">
+            <span>Sequencer</span>
+            <button id="cadence-close" class="tool-close" type="button" aria-label="Close the sequencer">X</button>
         </div>
-        <div class="cadence-controls">
-            <div class="cadence-section">
-                <div class="cadence-section-label">Tempo</div>
-                <div class="cadence-bpm-display" id="cadence-bpm">120 BPM</div>
-                <div class="cadence-bpm-controls">
-                    <button type="button" data-bpm-delta="-10">-10</button>
-                    <button type="button" data-bpm-delta="-1">-1</button>
-                    <button type="button" data-bpm-delta="1">+1</button>
-                    <button type="button" data-bpm-delta="10">+10</button>
-                </div>
-            </div>
-            <div class="cadence-section">
-                <div class="cadence-section-label">Scene</div>
-                <div class="cadence-scenes">${sceneBtns}</div>
-            </div>
+        <p id="cadence-status" class="tool-status">Stopped</p>
+        <button id="cadence-power" class="tool-power" type="button">Start</button>
+        <div class="tool-name" id="cadence-bpm">120 BPM</div>
+        <div class="tool-buttons cadence-tempo">
+            <button type="button" data-bpm-delta="-10">-10</button>
+            <button type="button" data-bpm-delta="-1">-1</button>
+            <button type="button" data-bpm-delta="1">+1</button>
+            <button type="button" data-bpm-delta="10">+10</button>
         </div>
-        <div class="cadence-grid-wrap">
-            <div class="cadence-grid-label">Step Sequencer</div>
-            <div class="cadence-step-grid">${steps}</div>
-        </div>
+        <div class="tool-name">Scene</div>
+        <div class="tool-buttons">${sceneBtns}</div>
+        <div class="tool-name">Steps</div>
+        <div class="cadence-step-grid">${steps}</div>
     `;
 }
 
@@ -163,15 +155,17 @@ function wirePanelEvents(controls: CadenceControls) {
     for (const eventName of ["pointerdown", "pointerup", "click", "keydown", "keyup", "wheel"]) {
         controls.panel.addEventListener(eventName, (event) => event.stopPropagation());
     }
+    controls.panel.addEventListener("click", giveBackKeys);
 }
 
 function openPanel(controls: CadenceControls) {
     controls.panel.hidden = false;
-    controls.power.focus();
+    giveBackKeys();
 }
 
 function closePanel(controls: CadenceControls) {
     controls.panel.hidden = true;
+    giveBackKeys();
 }
 
 function setStatus(controls: CadenceControls, message: string) {

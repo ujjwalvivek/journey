@@ -150,7 +150,7 @@ impl Saved {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn path() -> Option<std::path::PathBuf> {
+pub fn path() -> Option<std::path::PathBuf> {
     //? JOURNEY_SAVE overrides the location (scripted tests keep away from the real save).
     if let Some(p) = std::env::var_os("JOURNEY_SAVE") {
         return Some(std::path::PathBuf::from(p));

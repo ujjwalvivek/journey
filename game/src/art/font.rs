@@ -88,7 +88,7 @@ pub(crate) fn known(c: char) -> bool {
 }
 
 //? A letter's rows, for painting straight on to stone.
-pub(super) fn glyph(c: char) -> Option<&'static [&'static str; 7]> {
+pub(crate) fn glyph(c: char) -> Option<&'static [&'static str; 7]> {
     glyph_index(c).map(|i| &GLYPHS[i].1)
 }
 

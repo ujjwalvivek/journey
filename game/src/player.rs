@@ -336,6 +336,8 @@ pub struct Player {
     last_wall_jump_dir: f32,
     wall_contact_lost_ticks: u16,
     grabbed_wall_bottom: f32,
+    //? Ticks left in which a jump still counts as one off the wall she has just let go of.
+    wall_coyote: u16,
     //? Ticks remaining after any wall-detach during which WallGrab re-entry is
     //? blocked. Prevents the player from latching onto air when their AABB still
     //? overlaps the top of a tile they just slid past the bottom of.
@@ -442,6 +444,7 @@ impl Player {
             wall_grab_timer: 0,
             wall_direction: 0.0,
             wall_jump_lock_timer: 0,
+            wall_coyote: 0,
             wall_detach_timer: 0,
             last_wall_jump_dir: 0.0,
             wall_contact_lost_ticks: 0,
@@ -616,6 +619,8 @@ impl Player {
 
         if self.entity.is_grounded || self.can_use_coyote() {
             self.execute_jump();
+        } else if self.jump_to_consume && self.wall_coyote > 0 {
+            self.wall_jump();
         }
 
         self.jump_to_consume = false;
@@ -806,8 +811,19 @@ impl Player {
         self.state = PlayerState::Jump;
         self.coyote_usable = false;
         self.ended_jump_early = false;
+        //* As high for a tap as for a press held: off a wall a tap would not win back what the
+        //* next catch loses.
+        self.launched = true;
+        self.wall_coyote = 0;
         self.jump_to_consume = false;
+        self.tick_jump_was_pressed = None;
         self.pending_audio.push(AudioEvent::Jump);
+    }
+
+    //? Jump pressed now, or a moment before she caught the wall.
+    fn wants_off_wall(&self) -> bool {
+        let early = |t: u64| self.current_tick <= t + self.stats.jump_buffer_ticks as u64;
+        self.jump_to_consume || self.tick_jump_was_pressed.is_some_and(early)
     }
 
     fn enter_wall_grab(&mut self) {
@@ -870,6 +886,7 @@ impl Player {
         self.wall_jump_lock_timer = 0;
         self.wall_grab_timer = 0;
         self.wall_detach_timer = 0;
+        self.wall_coyote = 0;
         self.last_wall_jump_dir = 0.0;
         self.grabbed_wall_bottom = f32::INFINITY;
         self.wall_detach_cooldown = 0;
@@ -958,6 +975,7 @@ impl Player {
         self.wall_jump_lock_timer = self.wall_jump_lock_timer.saturating_sub(1);
         self.drop_through_timer = self.drop_through_timer.saturating_sub(1);
         self.wall_detach_cooldown = self.wall_detach_cooldown.saturating_sub(1);
+        self.wall_coyote = self.wall_coyote.saturating_sub(1);
 
         //? Capture state before any this-tick changes to detect Run start/stop.
         let pre_step_state = self.state;
@@ -1392,9 +1410,10 @@ impl Player {
         //? Small push INTO the wall to maintain collision contact every tick.
         self.entity.velocity.x = self.wall_direction * 100.0;
 
-        if self.jump_to_consume {
+        if self.wants_off_wall() {
             self.wall_jump();
             self.jump_to_consume = false;
+            self.tick_jump_was_pressed = None;
             self.wall_detach_timer = 0;
             return;
         }
@@ -1416,6 +1435,7 @@ impl Player {
     fn push_off_wall(&mut self) {
         self.wall_detach_timer = 0;
         self.wall_detach_cooldown = config::scale_ticks(8, self.tick_rate);
+        self.wall_coyote = self.stats.coyote_ticks;
         self.entity.velocity.x = -self.wall_direction * 60.0;
         self.state = PlayerState::Fall;
     }
@@ -1425,9 +1445,10 @@ impl Player {
         self.entity.velocity.x = self.wall_direction * 100.0;
 
         //? Wall jump (always takes priority)
-        if self.jump_to_consume {
+        if self.wants_off_wall() {
             self.wall_jump();
             self.jump_to_consume = false;
+            self.tick_jump_was_pressed = None;
             self.wall_detach_timer = 0;
             return;
         }
@@ -1867,6 +1888,7 @@ impl Player {
             self.last_wall_jump_dir = 0.0;
             self.wall_jump_lock_timer = 0;
             self.wall_detach_cooldown = 0;
+            self.wall_coyote = 0;
             self.carry = 0.0;
             self.pending_audio.push(AudioEvent::Land);
         } else if self.was_grounded && !self.entity.is_grounded {
@@ -2828,5 +2850,64 @@ mod tests {
             dashes += (p.state == PlayerState::AirDash && before != p.state) as u32;
         }
         assert_eq!(dashes, 1);
+    }
+
+    //? How far up between two walls she gets in five seconds by somebody who presses jump
+    //? `after` ticks after touching a wall, for `held` ticks, and pushes toward the other wall
+    //? `lead` ticks before that.
+    fn climb(held: u64, after: u64, lead: u64) -> f32 {
+        let gap = 64.0;
+        let wall = |x: f32| AABB::new(Vec2::new(x, 0.0), Vec2::new(48.0, 4000.0));
+        let walls = [wall(-24.0), wall(gap + 24.0)];
+        let floor = AABB::new(Vec2::new(0.0, 508.0), Vec2::new(2000.0, 16.0));
+        let solid = [walls[0], walls[1], floor];
+        let config = PhysicsConfig::default();
+        let mut p = Player::new(Vec2::new(gap / 2.0, 480.0));
+        let (mut way, mut pressed, mut top) = (1.0, 10, 480.0f32);
+        let mut touched = None;
+        for tick in 1..=300 {
+            let on = if way > 0.0 {
+                p.entity.touching_wall_right
+            } else {
+                p.entity.touching_wall_left
+            };
+            if tick > 12 && touched.is_none() && on {
+                touched = Some(tick);
+            }
+            if let Some(t) = touched {
+                if tick == t + after - lead {
+                    way = -way;
+                }
+                if tick == t + after {
+                    pressed = tick;
+                    touched = None;
+                }
+            }
+            if tick == pressed {
+                p.jump_to_consume = true;
+                p.tick_jump_was_pressed = Some(tick - 1);
+            }
+            p.frame_input.move_x = way;
+            p.frame_input.jump_held = (pressed..pressed + held).contains(&tick);
+            p.fixed_update(1.0 / 60.0, tick, 60, &solid, &[], &walls, &config);
+            top = top.min(p.position().y);
+        }
+        480.0 - top
+    }
+
+    #[test]
+    fn two_walls_are_climbed_however_the_jumps_are_pressed() {
+        for after in [0, 4, 10, 15] {
+            for lead in [0, 3, 6, 10] {
+                for held in [3, 8, 20] {
+                    if lead > after {
+                        continue;
+                    }
+                    let up = climb(held, after, lead);
+                    println!("CLIMB after={after} lead={lead} held={held}: {up}");
+                    assert!(up > 320.0, "after {after}, lead {lead}, held {held}: {up}");
+                }
+            }
+        }
     }
 }

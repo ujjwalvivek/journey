@@ -1,6 +1,6 @@
 # Media
 
-The teaser of Strike A Note and everything it was cut from, so that the next one does not start from nothing.
+The teaser of Strike A Note and everything it was cut from, so that the next one does not start from nothing, and the benchmark on film.
 
 | | |
 | --- | --- |
@@ -8,6 +8,7 @@ The teaser of Strike A Note and everything it was cut from, so that the next one
 | `teaser/stills/` | Pictures from it |
 | `teaser/music.wv` | Its music in one piece, 32-bit float (WavPack) |
 | `teaser/takes/` | Every take that was recorded, also those not used |
+| `benchmark/benchmark.mp4` | The workshop's benchmark, 2026-12-22: the bot playing a stretch of each floor, 55 seconds, 1920 x 1080, 60 frames a second. Six recordings joined, so the music jumps between floors |
 
 ## A take
 

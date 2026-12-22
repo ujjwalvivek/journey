@@ -116,7 +116,7 @@ cadence/     sequencing
 game/        Strike A Note
 web/         the page the web version runs in
 packaging/   icons, and what makes a Linux, macOS or Windows download
-media/       the teaser: the film, its stills, its music and every take
+media/       the teaser: the film, its stills, its music and every take; the benchmark on film
 tools/       releases, levels, bots that play, recording and cutting films
 docs/        engine documentation (src/) and the game's design, step by step
 ```

@@ -91,7 +91,7 @@
 
     <div class="frame">
         <nav id="rail" class="rail" aria-label="Chapters">
-            <p class="rail-title">The way down</p>
+            <p class="rail-title">Chapters</p>
             {{#toc}}{{/toc}}
         </nav>
 
@@ -104,13 +104,13 @@
             <nav class="turn" aria-label="Next and previous page">
                 {{#previous}}
                 <a rel="prev" class="turn-prev" href="{{ path_to_root }}{{ link }}" aria-keyshortcuts="Left">
-                    <span class="turn-label">Back up</span>
+                    <span class="turn-label">Previous</span>
                     <span class="turn-name">{{ name }}</span>
                 </a>
                 {{/previous}}
                 {{#next}}
                 <a rel="next prefetch" class="turn-next" href="{{ path_to_root }}{{ link }}" aria-keyshortcuts="Right">
-                    <span class="turn-label">Further down</span>
+                    <span class="turn-label">Next</span>
                     <span class="turn-name">{{ name }}</span>
                 </a>
                 {{/next}}
@@ -125,7 +125,7 @@
                 <a href="{{ git_repository_edit_url }}">Edit this page</a>
                 {{/if}}
                 {{#if print_enable}}
-                <a href="{{ path_to_root }}print.html">The whole book on one page</a>
+                <a href="{{ path_to_root }}print.html">All pages on one page</a>
                 {{/if}}
             </p>
         </aside>

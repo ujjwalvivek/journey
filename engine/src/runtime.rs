@@ -41,6 +41,7 @@ const ATMOSPHERE_REGEN_INTERVAL: Duration = Duration::from_millis(16); //* ~60 H
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct BloomUniform {
     enabled_threshold_intensity_radius: [f32; 4],
+    dissolve: [f32; 4],
 }
 
 impl From<BloomSettings> for BloomUniform {
@@ -52,6 +53,7 @@ impl From<BloomSettings> for BloomUniform {
                 settings.intensity.max(0.0),
                 settings.radius.clamp(1.0, 8.0),
             ],
+            dissolve: [1.0, 0.0, 0.0, 0.0],
         }
     }
 }
@@ -502,6 +504,9 @@ struct EngineState<G: GameApp> {
     bloom_pipeline: wgpu::RenderPipeline,
     bloom_uniform_buffer: wgpu::Buffer,
     bloom_bind_group: wgpu::BindGroup,
+    //* The frame a dissolve goes out from, and its seconds: gone by, and in all.
+    held_texture: wgpu::Texture,
+    dissolve: Option<(f32, f32)>,
     sky_texture: wgpu::Texture,
     fog_texture: wgpu::Texture,
     atmosphere_bind_group: wgpu::BindGroup,
@@ -876,10 +881,23 @@ impl<G: GameApp> EngineState<G> {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: render_format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let offscreen_view = offscreen_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        //? The last frame before a dissolve, the same size and format so it can be copied.
+        let held_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Held Frame"),
+            size: offscreen_texture.size(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: render_format,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
 
         //? Blit bind group: samples offscreen texture with nearest-neighbor filtering.
         let blit_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -925,24 +943,44 @@ impl<G: GameApp> EngineState<G> {
         let bloom_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("Bloom Bind Group Layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
                     },
-                    count: None,
-                }],
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                ],
             });
         let bloom_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Bloom Bind Group"),
             layout: &bloom_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: bloom_uniform_buffer.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: bloom_uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(
+                        &held_texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+            ],
         });
 
         //? Create a pipeline layout that includes the sky/fog atmosphere bind group.
@@ -1105,6 +1143,8 @@ impl<G: GameApp> EngineState<G> {
             bloom_pipeline,
             bloom_uniform_buffer,
             bloom_bind_group,
+            held_texture,
+            dissolve: None,
             sky_texture,
             fog_texture,
             atmosphere_bind_group,
@@ -1254,6 +1294,16 @@ impl<G: GameApp> EngineState<G> {
             None => raw_dt,
         };
         self.last_frame = now;
+
+        let present_mode = if self.context.vsync {
+            wgpu::PresentMode::AutoVsync
+        } else {
+            wgpu::PresentMode::AutoNoVsync
+        };
+        if self.config.present_mode != present_mode {
+            self.config.present_mode = present_mode;
+            self.surface.configure(&self.device, &self.config);
+        }
 
         //? Rebuild action state from raw inputs at frame start
         self.context.input.begin_frame(raw_dt);
@@ -1448,10 +1498,28 @@ impl<G: GameApp> EngineState<G> {
             .prepare(&self.queue, &self.context.sprite_batch, &self.texture_sizes);
 
         let bloom_settings = self.context.bloom_override.unwrap_or(self.context.bloom);
+        let mut bloom_uniform = BloomUniform::from(bloom_settings);
+        let hold_frame = match self.context.pending_dissolve.take() {
+            Some(seconds) => {
+                self.dissolve = Some((0.0, seconds.max(0.01)));
+                true
+            }
+            None => {
+                //* A slow first frame (a level being loaded) must not eat the whole change.
+                self.dissolve = self
+                    .dissolve
+                    .map(|(t, all)| (t + raw_dt.min(1.0 / 30.0), all))
+                    .filter(|(t, all)| t < all);
+                false
+            }
+        };
+        if let Some((t, all)) = self.dissolve {
+            bloom_uniform.dissolve[0] = t / all;
+        }
         self.queue.write_buffer(
             &self.bloom_uniform_buffer,
             0,
-            bytemuck::bytes_of(&BloomUniform::from(bloom_settings)),
+            bytemuck::bytes_of(&bloom_uniform),
         );
 
         #[cfg(feature = "egui")]
@@ -1511,6 +1579,15 @@ impl<G: GameApp> EngineState<G> {
             format: Some(self.render_format),
             ..Default::default()
         });
+
+        //? The offscreen buffer still holds the last frame here: keep it for the dissolve.
+        if hold_frame {
+            encoder.copy_texture_to_texture(
+                self.offscreen_texture.as_image_copy(),
+                self.held_texture.as_image_copy(),
+                self.offscreen_texture.size(),
+            );
+        }
 
         //? Pass 1: full-screen quad with atmosphere textures → offscreen buffer
         {

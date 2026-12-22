@@ -9,11 +9,14 @@ struct VertexOutput {
 
 struct BloomUniform {
     enabled_threshold_intensity_radius: vec4<f32>,
+    // x: how much of the new picture is through, 1 when no change is under way.
+    dissolve: vec4<f32>,
 };
 
 @group(0) @binding(0) var t_scene: texture_2d<f32>;
 @group(0) @binding(1) var s_scene: sampler;
 @group(1) @binding(0) var<uniform> bloom: BloomUniform;
+@group(1) @binding(1) var t_held: texture_2d<f32>;
 
 @vertex
 fn vs_main(@builtin(vertex_index) vi: u32) -> VertexOutput {
@@ -32,8 +35,21 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> VertexOutput {
     return out;
 }
 
+// The order an 8 x 8 block of pixels turns over in, 0 to 1 (a Bayer matrix).
+fn turn_of(coord: vec2<i32>) -> f32 {
+    let x = u32(coord.x) & 7u;
+    let y = u32(coord.y) & 7u;
+    let q = x ^ y;
+    let v = ((q & 1u) << 5u) | ((y & 1u) << 4u) | ((q & 2u) << 2u)
+        | ((y & 2u) << 1u) | ((q & 4u) >> 1u) | ((y & 4u) >> 2u);
+    return (f32(v) + 0.5) / 64.0;
+}
+
 fn load_scene(coord: vec2<i32>, dims: vec2<i32>) -> vec3<f32> {
     let clamped = clamp(coord, vec2<i32>(0, 0), dims - vec2<i32>(1, 1));
+    if bloom.dissolve.x < 1.0 && turn_of(clamped) >= bloom.dissolve.x {
+        return textureLoad(t_held, clamped, 0).rgb;
+    }
     return textureLoad(t_scene, clamped, 0).rgb;
 }
 

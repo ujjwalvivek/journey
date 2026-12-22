@@ -1,9 +1,13 @@
+use crate::art::world::Painted;
+#[cfg(target_arch = "wasm32")]
+use crate::art::world::Painting;
 /**--------------------------------------------------------------------------------
  *!  The workshop's own levels and the tuning panel.
  *?  workshop.ldtk holds the tuning playground. The benchmark is cut from the real floors as
  *?  it runs: a stretch of each, painted as the floor itself is. Neither is a floor: no
  *?  saves, no shrines counted, no book pages.
  *--------------------------------------------------------------------------------**/
+use crate::bot::play::{self, Hands, STRETCHES, Stretch};
 use crate::config::PhysicsConfig;
 use crate::ldtk::{self, LdtkEntity, LdtkLevel};
 use crate::scene::{CameraTuning, GameScene};
@@ -17,6 +21,82 @@ pub const WORKSHOP_PATH: &str = "game/assets/levels/workshop.ldtk";
 pub enum Place {
     Playground,
     Benchmark,
+}
+
+//? The levels a place in the workshop needs, painted while its board still hangs: all of the
+//? benchmark's before it starts, so no floor is made, and nothing waits, in the middle of it.
+pub struct GettingReady {
+    pub place: Place,
+    levels: usize,
+    #[cfg(not(target_arch = "wasm32"))]
+    jobs: Vec<(LdtkLevel, std::thread::JoinHandle<Painted>)>,
+    //* No threads there: one after the other, a piece in each frame.
+    #[cfg(target_arch = "wasm32")]
+    jobs: std::collections::VecDeque<(LdtkLevel, Painting)>,
+    #[cfg(target_arch = "wasm32")]
+    done: Vec<(LdtkLevel, Painted)>,
+}
+
+impl GettingReady {
+    pub fn new(place: Place, levels: Vec<LdtkLevel>, view: engine::Vec2) -> Self {
+        Self {
+            place,
+            levels: levels.len(),
+            #[cfg(not(target_arch = "wasm32"))]
+            jobs: levels
+                .into_iter()
+                .map(|level| {
+                    let source = level.clone();
+                    let job = std::thread::spawn(move || Painted::paint(&source, view));
+                    (level, job)
+                })
+                .collect(),
+            #[cfg(target_arch = "wasm32")]
+            jobs: levels
+                .into_iter()
+                .map(|level| {
+                    let painting = Painting::new(&level, view);
+                    (level, painting)
+                })
+                .collect(),
+            #[cfg(target_arch = "wasm32")]
+            done: Vec::new(),
+        }
+    }
+
+    //? Shown beside the choice on the board.
+    pub fn progress(&self) -> String {
+        #[cfg(not(target_arch = "wasm32"))]
+        let done = self.jobs.iter().filter(|(_, j)| j.is_finished()).count();
+        #[cfg(target_arch = "wasm32")]
+        let done = self.done.len();
+        format!("PAINTING {done}/{}", self.levels)
+    }
+
+    //? Every level with its art, once the last is done.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn poll(&mut self) -> Option<Vec<(LdtkLevel, Painted)>> {
+        if !self.jobs.iter().all(|(_, j)| j.is_finished()) {
+            return None;
+        }
+        let jobs = std::mem::take(&mut self.jobs).into_iter();
+        Some(
+            jobs.filter_map(|(level, job)| Some((level, job.join().ok()?)))
+                .collect(),
+        )
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn poll(&mut self) -> Option<Vec<(LdtkLevel, Painted)>> {
+        let until = instant::Instant::now() + std::time::Duration::from_millis(30);
+        if let Some((_, painting)) = self.jobs.front_mut()
+            && painting.step(Some(until))
+            && let Some((level, painting)) = self.jobs.pop_front()
+        {
+            self.done.push((level, painting.finish()));
+        }
+        self.jobs.is_empty().then(|| std::mem::take(&mut self.done))
+    }
 }
 
 //? The tuning playground. Natively it is read from disk, so a save in LDtk shows the next
@@ -37,159 +117,21 @@ pub fn playground() -> Option<LdtkLevel> {
 pub const CUT: &str = "Workshop_";
 const PLAYGROUND: &str = "Workshop_Playground";
 
-//? Which way she goes, and how far, in cells. `below` is a row she must also have come
-//? down to, for a stretch that drops.
-#[derive(Debug, Clone, Copy)]
-pub struct Leg {
-    pub right: bool,
-    pub to: usize,
-    pub below: usize,
-}
-
-const fn right(to: usize) -> Leg {
-    Leg {
-        right: true,
-        to,
-        below: 0,
-    }
-}
-
-const fn left(to: usize) -> Leg {
-    Leg {
-        right: false,
-        to,
-        below: 0,
-    }
-}
-
-//? A change to the cut, in cells: a box set to one material (0 clears it).
-type Fill = (usize, usize, usize, usize, u8);
-const STONE: u8 = 1;
-const TIMBER: u8 = 4;
-
-//? One stretch of a real floor: where she starts, what is changed so the run goes through,
-//? and the way she takes.
-pub struct Scene {
-    pub name: &'static str,
-    pub floor: usize,
-    pub start: (usize, usize),
-    pub fills: &'static [Fill],
-    pub legs: &'static [Leg],
-    //* How far below her the camera looks, in pixels: enough to keep a scene's molten pools
-    //* in view, which is what the run is there to draw.
-    pub look: f32,
-}
-
-//? Top to bottom of the tower, a stretch of each floor. Bosses, shrines' unlocks, exits and
-//? offerings are left out: the run is only for counting frames.
-pub const SCENES: [Scene; 6] = [
-    //* Across the bronze landing, down the shaft on the brick wall, and under the
-    //* bell vaults past the great bell.
-    Scene {
-        name: "BELL TOWER",
-        floor: 0,
-        start: (60, 65),
-        fills: &[(8, 86, 6, 1, 0), (55, 104, 6, 1, STONE)],
-        legs: &[
-            left(11),
-            Leg {
-                right: true,
-                to: 54,
-                below: 98,
-            },
-        ],
-        look: 0.0,
-    },
-    //* Off the slab, down past the boards, and under the bronze pillar through the hall.
-    Scene {
-        name: "TUNING HALL",
-        floor: 1,
-        start: (3, 79),
-        fills: &[(62, 89, 6, 5, 0), (103, 94, 6, 1, STONE)],
-        legs: &[right(100)],
-        look: 0.0,
-    },
-    //* Over both lava pits on boards, through the riggers' shafts, the view low on the pits.
-    Scene {
-        name: "CHAIN SHAFTS",
-        floor: 2,
-        start: (4, 65),
-        fills: &[
-            (15, 66, 24, 1, TIMBER),
-            (53, 66, 28, 1, TIMBER),
-            (104, 68, 6, 13, STONE),
-        ],
-        legs: &[right(101)],
-        look: 96.0,
-    },
-    //* Off the stokers' block, across the pour on a board with the view low on its metal,
-    //* and up to the far furnaces.
-    Scene {
-        name: "FURNACES",
-        floor: 3,
-        start: (12, 53),
-        fills: &[(50, 65, 34, 1, TIMBER)],
-        legs: &[right(104)],
-        look: 96.0,
-    },
-    //* The whole casting floor, the great bell overhead, over the mould pit on a board.
-    Scene {
-        name: "CASTING FLOOR",
-        floor: 4,
-        start: (3, 55),
-        fills: &[(44, 60, 40, 1, TIMBER), (112, 56, 8, 14, STONE)],
-        legs: &[right(102)],
-        look: 0.0,
-    },
-    //* Into the founder's pit and across its floor.
-    Scene {
-        name: "THE PIT",
-        floor: 5,
-        start: (115, 53),
-        fills: &[],
-        legs: &[Leg {
-            right: false,
-            to: 14,
-            below: 100,
-        }],
-        look: 0.0,
-    },
-];
-
-//? The real floor with the scene's changes, her start, and nothing that would end the run.
-pub fn cut(scene: &Scene, floor: LdtkLevel) -> LdtkLevel {
+//? The real floor as it is, but for her start and what would end the run or stop it: no
+//? bosses, exits, offerings or moves to find.
+pub fn cut(stretch: &Stretch, floor: LdtkLevel) -> LdtkLevel {
     let mut level = floor;
-    let cols = level.cols;
-    for &(x, y, w, h, value) in scene.fills {
-        for row in y..(y + h).min(level.rows) {
-            for col in x..(x + w).min(cols) {
-                level.materials[row * cols + col] = value;
-            }
-        }
-    }
     let tile = level.grid_size as f32;
-    let solid = |l: &LdtkLevel, e: &LdtkEntity| {
-        let col = (e.px[0] / tile) as usize;
-        let row = ((e.px[1] - 1.0).max(0.0) / tile) as usize;
-        matches!(l.materials.get(row * cols + col), Some(1..=3))
-    };
-    let kept: Vec<LdtkEntity> = level
-        .entities
-        .iter()
-        .filter(|e| {
-            !matches!(
-                e.identifier.as_str(),
-                "PlayerStart" | "Exit" | "Unlock" | "Offering" | "SwingBell"
-            ) && LdtkLevel::field(e, "kind").as_deref() != Some("Warden")
-                && !solid(&level, e)
-        })
-        .cloned()
-        .collect();
-    level.entities = kept;
-    let (col, row) = scene.start;
+    level.entities.retain(|e| {
+        !matches!(
+            e.identifier.as_str(),
+            "PlayerStart" | "Exit" | "Unlock" | "Offering"
+        ) && LdtkLevel::field(e, "kind").as_deref() != Some("Warden")
+    });
+    let (col, row) = stretch.from;
     level.entities.push(LdtkEntity {
         identifier: "PlayerStart".to_string(),
-        px: [col as f32 * tile + tile / 2.0, (row + 1) as f32 * tile],
+        px: [col * tile + tile / 2.0, (row + 1.0) * tile],
         size: [tile, tile * 2.0],
         fields: Vec::new(),
     });
@@ -198,7 +140,7 @@ pub fn cut(scene: &Scene, floor: LdtkLevel) -> LdtkLevel {
 }
 
 //? Recent frame times, for the numbers an average hides: the 1% low and the slowest frame.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Frames {
     ms: VecDeque<f32>,
     keep: usize,
@@ -253,28 +195,35 @@ impl Frames {
     }
 }
 
-//? The benchmark: she runs a stretch of each floor on her own while every frame is counted.
-//? The first moments of each, while it is painted and comes out of the dark, are not.
+//? One scene of the workshop goes over into the next, pixel by pixel.
+pub const DISSOLVE_SECONDS: f32 = 0.5;
+
+//? The benchmark: she plays a stretch of each floor (bot/play.rs) while every frame is
+//? counted. The first moments of each, while it is painted and comes out of the dark, are not.
+#[derive(Default)]
 pub struct Bench {
-    pub elapsed: f32,
     pub scene: usize,
-    leg: usize,
+    pub hands: Hands,
+    //* Ticks she has played of this stretch.
+    ticks: u64,
     scene_time: f32,
     //* Frames still to pass over after a scene is put in: its painting lands in one of them.
     settle: u8,
     frames: Frames,
     update_ms: f64,
+    //* Ticks run in those frames: most frames have none when it runs fast.
+    steps: u64,
     draw_ms: f64,
     sprites: u64,
     most_sprites: usize,
-    //* Each scene's frames and their total time, in milliseconds.
-    floors: Vec<(usize, f32)>,
-    //* For a stretch she cannot get on with: where she was, and how long she has been there.
-    was: (f32, f32),
-    still: f32,
-    hop: f32,
-    stalled: bool,
+    //* Each scene's frames, their total time and the game's part of it, in milliseconds.
+    floors: Vec<(usize, f32, f32)>,
+    //* She died or stood still somewhere: the figures do not cover the whole of it.
+    cut_short: bool,
 }
+
+//? A browser never draws faster than the screen.
+pub const CAPPED: bool = cfg!(target_arch = "wasm32");
 
 //? What the benchmark found, for the results board.
 #[derive(Debug, Clone, PartialEq)]
@@ -290,19 +239,20 @@ pub struct Results {
     pub draw_ms: f32,
     pub sprites: usize,
     pub most_sprites: usize,
-    pub floors: Vec<(&'static str, f32)>,
+    //* Each floor's average frame rate, and what the game itself takes of a frame, in ms.
+    pub floors: Vec<(&'static str, f32, f32)>,
 }
 
 impl Results {
     //? The board's lines: a name and its figure.
     pub fn lines(&self) -> Vec<(&'static str, String)> {
-        vec![
+        let mut lines = vec![
             ("AVERAGE FPS", format!("{:.0}", self.average_fps)),
             ("1% LOW", format!("{:.0} FPS", self.one_percent_low)),
             ("SLOWEST FRAME", format!("{:.1} MS", self.slowest_ms)),
             ("AVERAGE FRAME", format!("{:.2} MS", self.average_ms)),
-            ("UPDATE", format!("{:.2} MS", self.update_ms)),
-            ("DRAW", format!("{:.2} MS", self.draw_ms)),
+            ("ONE TICK", format!("{:.2} MS", self.update_ms)),
+            ("DRAWING", format!("{:.2} MS", self.draw_ms)),
             ("SPRITES", self.sprites.to_string()),
             ("MOST SPRITES", self.most_sprites.to_string()),
             (
@@ -313,25 +263,38 @@ impl Results {
                 },
                 format!("{:.1} S - {} FRAMES", self.seconds, self.frames),
             ),
-        ]
+        ];
+        if CAPPED {
+            //* The frame rate only says what the screen does: the game's own part comes first.
+            let work = self.update_ms + self.draw_ms;
+            lines[3..6].rotate_left(1);
+            lines[..6].rotate_left(3);
+            lines.insert(0, ("WORK IN A FRAME", format!("{work:.2} MS")));
+        }
+        lines
     }
 
     //? Each floor's average frame rate, for the board's other side.
     pub fn by_floor(&self) -> Vec<(&'static str, String)> {
         self.floors
             .iter()
-            .map(|(name, fps)| (*name, format!("{fps:.0}")))
+            .map(|(name, fps, ms)| {
+                let figure = if CAPPED {
+                    format!("{ms:.2}")
+                } else {
+                    format!("{fps:.0}")
+                };
+                (*name, figure)
+            })
             .collect()
     }
 }
 
-//? Longest any one floor's stretch may take; past it she is moved on to the next.
-pub const SCENE_LONGEST: f32 = 40.0;
+//? Longest she may take over any one floor, in ticks; past it she is moved on to the next.
+const LONGEST: u64 = 20 * 60;
 const BENCH_WARMUP: f32 = 0.6;
-//? How long she may stand against something before she jumps.
-const STUCK: f32 = 0.3;
 
-//? What happens after this frame of the run.
+//? What happens after this tick of the run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Next {
     Run,
@@ -339,40 +302,14 @@ pub enum Next {
     Done,
 }
 
-//? What she holds this frame.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Hold {
-    pub left: bool,
-    pub right: bool,
-    pub jump: bool,
-    pub attack: bool,
-}
-
-impl Default for Bench {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Bench {
     pub fn new() -> Self {
         Self {
-            elapsed: 0.0,
-            scene: 0,
-            leg: 0,
-            scene_time: 0.0,
             settle: 2,
-            //* Four minutes at 240 frames a second.
-            frames: Frames::new(57_600),
-            update_ms: 0.0,
-            draw_ms: 0.0,
-            sprites: 0,
-            most_sprites: 0,
-            floors: vec![(0, 0.0); SCENES.len()],
-            was: (0.0, 0.0),
-            still: 0.0,
-            hop: 0.0,
-            stalled: false,
+            //* Two minutes at a thousand frames a second.
+            frames: Frames::new(120_000),
+            floors: vec![(0, 0.0, 0.0); STRETCHES.len()],
+            ..Default::default()
         }
     }
 
@@ -382,7 +319,6 @@ impl Bench {
             self.settle -= 1;
             return;
         }
-        self.elapsed += dt;
         self.scene_time += dt;
         if self.scene_time < BENCH_WARMUP {
             return;
@@ -392,65 +328,41 @@ impl Bench {
         let floor = &mut self.floors[self.scene];
         floor.0 += 1;
         floor.1 += ms;
+        floor.2 += perf.update_ms + perf.draw_ms;
         self.update_ms += f64::from(perf.update_ms);
+        self.steps += u64::from(perf.fixed_steps);
         self.draw_ms += f64::from(perf.draw_ms);
         self.sprites += perf.sprites as u64;
         self.most_sprites = self.most_sprites.max(perf.sprites);
     }
 
-    //? What she holds now, standing at `at` in world pixels: the way of this stretch, a jump
-    //? when she has stood against something, and a swing now and then for the sparks.
-    pub fn drive(&mut self, dt: f32, at: (f32, f32)) -> Hold {
-        if self.scene_time < BENCH_WARMUP * 0.5 {
-            self.was = at;
-            return Hold::default();
-        }
-        let Some(leg) = SCENES[self.scene].legs.get(self.leg) else {
-            return Hold::default();
-        };
-        let moved = (at.0 - self.was.0).abs() + (at.1 - self.was.1).abs();
-        self.was = at;
-        self.still = if moved < 0.5 { self.still + dt } else { 0.0 };
-        if self.still > STUCK {
-            self.still = 0.0;
-            self.hop = 0.35;
-        }
-        self.hop = (self.hop - dt).max(0.0);
-        let t = self.scene_time;
-        Hold {
-            left: !leg.right,
-            right: leg.right,
-            jump: self.hop > 0.0,
-            attack: (t + 0.2) % 0.7 < 0.08,
-        }
+    //? One tick of her playing.
+    pub fn play(&mut self, g: &crate::JourneyGame) {
+        play::run(&mut self.hands, g, self.ticks, self.scene);
+        self.ticks += 1;
     }
 
-    //? Whether she is through this stretch, and what comes next. `cell` is where she is,
-    //? in the scene's cells.
-    pub fn progress(&mut self, cell: (f32, f32)) -> Next {
-        let scene = &SCENES[self.scene];
-        if let Some(leg) = scene.legs.get(self.leg) {
-            let along = if leg.right {
-                cell.0 >= leg.to as f32
-            } else {
-                cell.0 <= leg.to as f32
-            };
-            if along && cell.1 >= leg.below as f32 {
-                self.leg += 1;
-            }
-        }
-        let late = self.scene_time > SCENE_LONGEST;
-        if self.leg < scene.legs.len() && !late {
+    //? Whether she is through this stretch, and what comes next.
+    pub fn progress(&mut self, dead: bool, at: engine::Vec2) -> Next {
+        let there = self.hands.been >= STRETCHES[self.scene].by.len();
+        let late = self.ticks > LONGEST;
+        if !there && !dead && !late {
             return Next::Run;
         }
-        self.stalled |= late;
-        if self.scene + 1 < SCENES.len() {
+        let how = match (there, dead) {
+            (true, _) => "through",
+            (_, true) => "DIED",
+            _ => "STUCK",
+        };
+        let name = STRETCHES[self.scene].name;
+        log::debug!("BENCH {name}: {how} after {} ticks at {at}", self.ticks);
+        self.cut_short |= !there;
+        if self.scene + 1 < STRETCHES.len() {
             self.scene += 1;
-            self.leg = 0;
+            self.hands = Hands::default();
+            self.ticks = 0;
             self.scene_time = 0.0;
             self.settle = 2;
-            self.still = 0.0;
-            self.hop = 0.0;
             Next::Scene(self.scene)
         } else {
             Next::Done
@@ -468,14 +380,14 @@ impl Bench {
         };
         let total_ms: f32 = self.frames.ms.iter().sum();
         Results {
-            finished: !self.stalled,
+            finished: !self.cut_short,
             seconds: total_ms / 1000.0,
             frames: n,
             average_fps: self.frames.average_fps(),
             one_percent_low: self.frames.one_percent_low(),
             slowest_ms: self.frames.slowest_ms(),
             average_ms: if n > 0 { total_ms / n as f32 } else { 0.0 },
-            update_ms: per(self.update_ms),
+            update_ms: (self.update_ms / self.steps.max(1) as f64) as f32,
             draw_ms: per(self.draw_ms),
             sprites: if n > 0 {
                 (self.sprites / n as u64) as usize
@@ -483,16 +395,16 @@ impl Bench {
                 0
             },
             most_sprites: self.most_sprites,
-            floors: SCENES
+            floors: STRETCHES
                 .iter()
                 .zip(&self.floors)
-                .map(|(scene, &(count, ms))| {
+                .map(|(scene, &(count, ms, work))| {
                     let fps = if ms > 0.0 {
                         1000.0 * count as f32 / ms
                     } else {
                         0.0
                     };
-                    (scene.name, fps)
+                    (scene.name, fps, work / count.max(1) as f32)
                 })
                 .collect(),
         }
@@ -1182,9 +1094,12 @@ mod tests {
                 .count(),
             1
         );
-        for scene in &SCENES {
-            let floor = crate::level::Level::read_floor(scene.floor).expect("the floor reads");
+        for scene in &STRETCHES {
+            let n = STRETCHES.iter().position(|s| s.name == scene.name).unwrap();
+            let floor = crate::level::Level::read_floor(n).expect("the floor reads");
+            let materials = floor.materials.clone();
             let cut = cut(scene, floor);
+            assert!(cut.materials == materials, "{} is changed", scene.name);
             let starts = cut
                 .entities
                 .iter()

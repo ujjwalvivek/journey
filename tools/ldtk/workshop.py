@@ -1,94 +1,91 @@
-"""The workshop's own level (workshop.ldtk), never in the floor list: the tuning playground.
-Built on the foundry's definitions and cut from its floors, so every material and entity is the
-same. The benchmark needs no level of its own: it runs cuts of the floors themselves."""
+"""The workshop's own level (workshop.ldtk), never in the floor list: the tuning room.
+Built on the foundry's definitions and painted as the drawing floor (art/drawing.rs). The benchmark needs no
+level: it is played on the floors themselves.
 
-import copy
+Left to right, all on one floor line (cells of 16 px, y down):
+  A  A shrine and a flat run, to feel speed, stopping and the dash.
+  B  Four gaps, 3, 5, 7 and 9 cells across and shallow: missing one costs a hop out.
+  C  A shaft four cells across: in under the wall that hangs from the vault, up by wall jumps
+     and out over the other. Back again by that one's outer face.
+  D  Off its top on to three hooks in a line over the hall, down to a bronze landing.
+  E  The fighting floor: one of each worker, met one at a time, with a shrine after every
+     second.
+  F  Three of them together.
+"""
+
+import os
 import sys
 
-sys.path.insert(0, __file__.rsplit("/", 1)[0])
-import ldtk
+sys.path.insert(0, os.path.dirname(__file__))
+import ldtk  # noqa: E402
 
-FOUNDRY = "game/assets/levels/foundry.ldtk"
-PATH = "game/assets/levels/workshop.ldtk"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+FOUNDRY = os.path.join(ROOT, "game", "assets", "levels", "foundry.ldtk")
+PATH = os.path.join(ROOT, "game", "assets", "levels", "workshop.ldtk")
 
-
-# The rooms she tunes in are cut whole from the real floors, so they look like the game: the Pit's
-# lower gallery for the workers, the Tuning Hall's bottom hall for running, jumping and grappling,
-# and the Chain Shafts' shaft for wall jumps.
-DROP = {"PlayerStart", "Exit", "Unlock", "Offering", "SwingBell"}
-
-
-def lift(project, source, level, x, y, w, h, dx, dy, keep=lambda e: True):
-    """Copy cells x..x+w, y..y+h of a foundry floor into the level, moved by dx, dy, with the
-    entities that stand in them."""
-    src = ldtk._layer(source, "Materials")
-    for cy in range(y, y + h):
-        for cx in range(x, x + w):
-            value = src["intGridCsv"][cy * src["__cWid"] + cx]
-            ldtk.paint(project, level, "Materials", cx + dx, cy + dy, 1, 1, value)
-    into = ldtk._layer(level, "Entities")
-    for e in ldtk._layer(source, "Entities")["entityInstances"]:
-        gx, gy = e["__grid"]
-        fields = {f["__identifier"]: f["__value"] for f in e["fieldInstances"]}
-        if not (x <= gx < x + w and y <= gy < y + h):
-            continue
-        if e["__identifier"] in DROP or fields.get("kind") == "Warden" or not keep(e):
-            continue
-        e = copy.deepcopy(e)
-        e["iid"] = ldtk._iid()
-        e["__grid"] = [gx + dx, gy + dy]
-        e["px"] = [e["px"][0] + dx * ldtk.GRID, e["px"][1] + dy * ldtk.GRID]
-        e["__worldX"] = level["worldX"] + e["px"][0]
-        e["__worldY"] = level["worldY"] + e["px"][1]
-        into["entityInstances"].append(e)
+W, H, GROUND = 330, 42, 35
+GAPS = (3, 5, 7, 9)
+# Far enough apart that each is met alone: the Caster sees 14 cells.
+WORKERS = ("Ringer", "Bearer", "Caster", "Rigger", "Stoker", "Moulder")
+APART = 25
 
 
-def playground(project, foundry):
-    """Three rooms side by side on one floor line: the workers' gallery, the run, and the shaft."""
-    cols, rows, ground = 212, 50, 44
-    level = ldtk.new_level(project, "Workshop_Playground", cols, rows, 0, 0)
+def room(p):
+    lv = ldtk.new_level(p, "Workshop_Playground", W, H)
 
-    def mat(x, y, w, h, value="stone"):
-        ldtk.paint(project, level, "Materials", x, y, w, h, value)
+    def mat(x, y, w, h, m="stone"):
+        ldtk.paint(p, lv, "Materials", x, y, w, h, m)
 
-    def put(name, x, y, **fields):
-        ldtk.place(project, level, name, x, y, **fields)
+    def put(entity, x, y, **fields):
+        ldtk.place(p, lv, entity, x, y, **fields)
 
-    mat(0, 0, cols, rows)
+    mat(0, 0, W, 4)
+    mat(0, 0, 2, H)
+    mat(W - 2, 0, 2, H)
+    mat(0, GROUND, W, H - GROUND)
 
-    # The Pit's lower gallery, cleared of its own workers: one of each kind instead, far enough
-    # apart to meet one at a time.
-    pit = ldtk.level(foundry, "Floor6_Pit")
-    lift(project, pit, level, 10, 90, 88, 24, -10, ground - 112, lambda e: e["__identifier"] != "Enemy")
-    for i, kind in enumerate(("Ringer", "Caster", "Bearer", "Rigger", "Stoker", "Moulder")):
-        put("Enemy", 12 + i * 12, ground - 1, kind=kind)
-    for x in (6, 30, 54, 78):
-        put("Column", x, ground - 21)
-    put("Bell", 4, ground - 4)
-
-    # The Tuning Hall's bottom hall: a long run, boards to jump through, bronze steps and three
-    # hooks overhead. Its way up to the floor above and its exit pit are closed.
-    hall = ldtk.level(foundry, "Floor2_TuningHall")
-    lift(project, hall, level, 2, 66, 108, 31, 86, ground - 94, lambda e: e["__identifier"] != "Enemy")
-    mat(88, ground - 28, 12, 2)
-    mat(88 + 101, ground, 6, 3)
-    put("PlayerStart", 108, ground - 1)
-
-    # The Chain Shafts' shaft, six cells across between stone walls, with a landing on top. She
-    # climbs the hall's end wall to reach it.
-    shafts = ldtk.level(foundry, "Floor3_ChainShafts")
-    lift(project, shafts, level, 96, 52, 16, 46, 100, ground - 96, lambda e: e["__identifier"] != "Enemy")
-    mat(196, ground, 2, 2)
-    put("Bell", 200, ground - 96 + 64)
-    put("Anchor", 203, ground - 96 + 58)
+    # A
+    put("Bell", 6, GROUND - 2)
+    put("PlayerStart", 10, GROUND - 1)
+    # B
+    x = 36
+    for gap in GAPS:
+        mat(x, GROUND, gap, 3, "air")
+        x += gap + 7
+    # C
+    left = x + 2
+    mat(left, 4, 3, GROUND - 9)
+    mat(left + 7, 15, 3, GROUND - 15)
+    top = left + 10
+    # D
+    for i in range(3):
+        put("Anchor", top + 7 + i * 7, 13)
+    mat(top + 25, 20, 10, 1, "bronze")
+    # E
+    fight = top + 38
+    put("Bell", fight, GROUND - 2)
+    x = fight + 14
+    for n, kind in enumerate(WORKERS):
+        if kind == "Rigger":
+            mat(x - 6, 17, 13, 1, "bronze")
+            put("Enemy", x, GROUND - 8, kind=kind)
+        else:
+            put("Enemy", x, GROUND - 1, kind=kind)
+        if n % 2:
+            put("Bell", x + APART // 2, GROUND - 2)
+        x += APART
+    # F
+    for dx, kind in ((4, "Ringer"), (10, "Bearer"), (17, "Caster")):
+        put("Enemy", x + dx, GROUND - 1, kind=kind)
+    print("gaps from 36, shaft at", left, "hooks from", top + 7, "fight from", fight, "to", W - 2)
 
 
 def main():
-    foundry = ldtk.load(FOUNDRY)
-    project = ldtk.load(FOUNDRY)
-    project["levels"] = []
-    playground(project, foundry)
-    ldtk.save(project, PATH)
+    p = ldtk.load(FOUNDRY)
+    p["levels"] = []
+    room(p)
+    ldtk.save(p, PATH)
 
 
-main()
+if __name__ == "__main__":
+    main()

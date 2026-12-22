@@ -9,7 +9,6 @@ pub mod audio;
 pub mod autoplay;
 pub mod beat;
 pub mod book;
-#[cfg(feature = "bot")]
 mod bot;
 pub mod combat;
 pub mod config;
@@ -271,6 +270,9 @@ pub enum GameState {
     Results,
 }
 
+//? How far the great bell swings in the benchmark's pit, as in the founder's second half.
+const PIT_SWING: f32 = 0.22;
+
 //? The main game state
 //* @param player: The player character with position, velocity, and animation state
 //* @param level: The current level, which handles procedural platform generation
@@ -341,11 +343,19 @@ pub struct JourneyGame {
     //? The workshop level she is in, and the floor to put back when she leaves it.
     workshop: Option<workshop::Place>,
     workshop_from: usize,
+    //? The one being painted for her, and the benchmark's stretches still to come.
+    getting_ready: Option<workshop::GettingReady>,
+    bench_floors: std::collections::VecDeque<(ldtk::LdtkLevel, art::world::WorldArt)>,
     //? Recent frame times for the tuning panel; what its Save button last said.
     frames: workshop::Frames,
     tuning_note: Option<String>,
     //? The benchmark while it runs.
     bench: Option<workshop::Bench>,
+    //? The frame limit to put back after it.
+    kept_fps: u32,
+    //? JOURNEY_BENCH=1 starts it at once (tools/play/bench.sh).
+    #[cfg(not(target_arch = "wasm32"))]
+    bench_asked: bool,
     //? Title, pause and settings plates; the game's pixel font.
     menus: screens::Menus,
     font: art::font::Font,
@@ -530,8 +540,8 @@ impl JourneyGame {
                 self.menus.let_down = self.menu_time;
                 self.state = GameState::Workshop;
             }
-            Choice::Tuning => self.enter_workshop(workshop::Place::Playground, ctx),
-            Choice::Benchmark => self.enter_workshop(workshop::Place::Benchmark, ctx),
+            Choice::Tuning => self.get_ready(workshop::Place::Playground),
+            Choice::Benchmark => self.get_ready(workshop::Place::Benchmark),
             Choice::Back => {
                 self.state = match screen {
                     Screen::Pages {
@@ -987,14 +997,50 @@ impl JourneyGame {
         self.tune_in();
     }
 
-    //? Into one of the workshop's levels, from the workshop board. Its art is painted on the
-    //? spot; the floor she was on is kept to put back when she leaves.
-    fn enter_workshop(&mut self, place: workshop::Place, ctx: &mut Context<JourneyAction>) {
-        let source = match place {
-            workshop::Place::Playground => workshop::playground(),
-            workshop::Place::Benchmark => Self::bench_cut(0),
+    //? One of the workshop's levels was chosen on its board: have it painted.
+    fn get_ready(&mut self, place: workshop::Place) {
+        if self.getting_ready.is_some() {
+            return;
+        }
+        let levels = match place {
+            workshop::Place::Playground => workshop::playground().into_iter().collect(),
+            workshop::Place::Benchmark => (0..bot::play::STRETCHES.len())
+                .filter_map(Self::bench_cut)
+                .collect(),
         };
-        let Some(source) = source else {
+        self.getting_ready = Some(workshop::GettingReady::new(place, levels, Self::view()));
+    }
+
+    //? In, once it is painted. Leaving the board calls it off.
+    fn when_ready(&mut self, ctx: &mut Context<JourneyAction>) {
+        self.menus.readying = None;
+        if self.state != GameState::Workshop {
+            self.getting_ready = None;
+        }
+        let Some(getting) = &mut self.getting_ready else {
+            return;
+        };
+        let place = getting.place;
+        let Some(painted) = getting.poll() else {
+            let item = match place {
+                workshop::Place::Playground => screens::Item::Tuning,
+                workshop::Place::Benchmark => screens::Item::Benchmark,
+            };
+            self.menus.readying = Some((item, getting.progress()));
+            return;
+        };
+        self.getting_ready = None;
+        self.bench_floors = painted
+            .into_iter()
+            .map(|(level, painted)| (level, art::world::WorldArt::upload(painted, ctx)))
+            .collect();
+        self.enter_workshop(place, ctx);
+    }
+
+    //? Into one of the workshop's levels, from the workshop board. The floor she was on is
+    //? kept to put back when she leaves.
+    fn enter_workshop(&mut self, place: workshop::Place, ctx: &mut Context<JourneyAction>) {
+        let Some((source, art)) = self.bench_floors.pop_front() else {
             return;
         };
         if self.workshop.is_none() {
@@ -1003,70 +1049,87 @@ impl JourneyGame {
         self.workshop = Some(place);
         self.menus.in_workshop = true;
         self.frames.clear();
-        self.player.deathless = place == workshop::Place::Benchmark;
         self.bench = (place == workshop::Place::Benchmark).then(workshop::Bench::new);
-        self.open_workshop_level(source, ctx);
+        self.open_workshop_level(source, art, ctx);
+        //* As fast as the machine can, or every one of them would read what the screen does.
+        self.kept_fps = ctx.target_fps;
+        if self.bench.is_some() {
+            ctx.vsync = false;
+            ctx.target_fps = 0;
+        }
         self.state = GameState::InGame;
     }
 
-    //? One of the benchmark's stretches: the real floor, cut.
-    fn bench_cut(scene: usize) -> Option<ldtk::LdtkLevel> {
-        let scene = workshop::SCENES.get(scene)?;
-        Level::read_floor(scene.floor).map(|floor| workshop::cut(scene, floor))
+    //? One of the benchmark's stretches of a real floor.
+    fn bench_cut(floor: usize) -> Option<ldtk::LdtkLevel> {
+        let stretch = bot::play::STRETCHES.get(floor)?;
+        Level::read_floor(floor).map(|source| workshop::cut(stretch, source))
     }
 
-    fn open_workshop_level(&mut self, source: ldtk::LdtkLevel, ctx: &mut Context<JourneyAction>) {
-        let painted = art::world::Painted::paint(&source, Self::view());
-        let art = art::world::WorldArt::upload(painted, ctx);
+    fn open_workshop_level(
+        &mut self,
+        source: ldtk::LdtkLevel,
+        art: art::world::WorldArt,
+        ctx: &mut Context<JourneyAction>,
+    ) {
+        let started = instant::Instant::now();
         self.put_in_place(source, art, None, ctx);
         self.reset_run();
         self.face_onward();
-        self.out_of_dark = 1.0;
-    }
-
-    //? The benchmark's frame: count it, press for her, and move her on through the floors.
-    fn run_bench(&mut self, ctx: &mut Context<JourneyAction>) {
-        let Some(bench) = &mut self.bench else {
-            return;
-        };
-        let at = self.player.position();
-        let hold = if self.state == GameState::InGame {
-            bench.record(ctx.delta_time, ctx.perf());
-            bench.drive(ctx.delta_time, (at.x, at.y))
-        } else {
-            workshop::Hold::default()
-        };
-        Self::hold_for_bench(ctx, hold);
-        if self.state != GameState::InGame {
-            return;
-        }
-        let cell = (at.x / 16.0, (at.y - self.level.top) / 16.0);
-        match bench.progress(cell) {
-            workshop::Next::Run => {}
-            workshop::Next::Scene(i) => {
-                if let Some(source) = Self::bench_cut(i) {
-                    self.open_workshop_level(source, ctx);
-                }
-            }
-            workshop::Next::Done => {
-                let results = bench.results();
-                self.menus.results = results.lines();
-                self.menus.by_floor = results.by_floor();
-                self.bench = None;
-                Self::hold_for_bench(ctx, workshop::Hold::default());
-                self.menus.let_down = self.menu_time;
-                self.menus.index = 0;
-                self.state = GameState::Results;
-            }
+        self.out_of_dark = 0.0;
+        ctx.dissolve(workshop::DISSOLVE_SECONDS);
+        log::debug!("workshop level put up in {:?}", started.elapsed());
+        if self.bench.is_some() {
+            //* The same tick, the same moves and nothing left over: every run is the same run.
+            let bpm = score::piece(self.level.floor).bpm;
+            self.clock = beat::GameClock::new(bpm);
+            self.player.abilities = player::Abilities::ALL;
+            self.player.let_go();
         }
     }
 
-    fn hold_for_bench(ctx: &mut Context<JourneyAction>, hold: workshop::Hold) {
-        let input = &mut ctx.input;
-        input.set_virtual_action(JourneyAction::MoveLeft, hold.left);
-        input.set_virtual_action(JourneyAction::MoveRight, hold.right);
-        input.set_virtual_action(JourneyAction::Jump, hold.jump);
-        input.set_virtual_action(JourneyAction::Attack, hold.attack);
+    //? The benchmark's tick: her next buttons, and on to the next floor when she is through.
+    fn play_bench(&mut self, ctx: &mut Context<JourneyAction>) {
+        let Some(mut bench) = self.bench.take() else {
+            return;
+        };
+        let next = bench.progress(self.player.is_dead, self.player.position());
+        if next == workshop::Next::Run {
+            //* In the pit there is nobody but her, and the machine swings the bell.
+            if let Some(bell) = &mut self.great_swing {
+                bell.drive = PIT_SWING;
+            }
+            bench.play(self);
+            self.player.played(&bench.hands.keys);
+        }
+        if next == workshop::Next::Done {
+            let results = bench.results();
+            log::debug!("BENCH {results:?}");
+            self.menus.results = results.lines();
+            self.menus.by_floor = results.by_floor();
+            self.end_bench(ctx);
+            self.menus.let_down = self.menu_time;
+            self.menus.index = 0;
+            ctx.dissolve(workshop::DISSOLVE_SECONDS);
+            self.state = GameState::Results;
+            return;
+        }
+        self.bench = Some(bench);
+        if let workshop::Next::Scene(_) = next
+            && let Some((source, art)) = self.bench_floors.pop_front()
+        {
+            self.open_workshop_level(source, art, ctx);
+        }
+    }
+
+    //? Her buttons and the screen's own pace back to the player.
+    fn end_bench(&mut self, ctx: &mut Context<JourneyAction>) {
+        self.bench = None;
+        self.bench_floors.clear();
+        self.player.by_bot = false;
+        self.player.let_go();
+        ctx.vsync = true;
+        ctx.target_fps = self.kept_fps;
     }
 
     //? Back to the floor she came from, as the game opened it, and to the workshop board.
@@ -1075,9 +1138,8 @@ impl JourneyGame {
             return;
         }
         self.menus.in_workshop = false;
-        self.player.deathless = false;
-        if self.bench.take().is_some() {
-            Self::hold_for_bench(ctx, workshop::Hold::default());
+        if self.bench.is_some() {
+            self.end_bench(ctx);
         }
         let floor = self.workshop_from;
         if let Some(source) = Level::read_floor(floor) {
@@ -1087,6 +1149,7 @@ impl JourneyGame {
         self.reset_run();
         self.menus.let_down = self.menu_time;
         self.menus.index = 0;
+        ctx.dissolve(workshop::DISSOLVE_SECONDS);
         self.state = GameState::Workshop;
     }
 
@@ -1545,6 +1608,12 @@ impl JourneyGame {
         Some(bell)
     }
 
+    //? The clock the bells sway to: the game's, not the picture's, so it is the same at any
+    //? frame rate.
+    fn breeze(&self) -> f32 {
+        self.clock.beat.tick() as f32 / 60.0
+    }
+
     //? The bell over the pit swings, and takes her with it if she stands on it. Gives the
     //? ground it makes under her, for the physics to land her on.
     fn swing_bell(&mut self, dt: f32) -> Option<engine::AABB> {
@@ -1827,11 +1896,12 @@ impl JourneyGame {
             p.step(&self.clock.beat);
         }
         self.fill_pits();
+        let breeze = self.breeze();
         if let Some(h) = &mut self.hangings {
-            h.step(ctx.delta_time, config::GRAVITY, self.art_time);
+            h.step(ctx.delta_time, config::GRAVITY, breeze);
         }
         self.rigging
-            .step(&self.level, ctx.delta_time, self.art_time, None, None);
+            .step(&self.level, ctx.delta_time, breeze, None, None);
         self.swing_bell(ctx.delta_time);
         self.seat_founder(ctx);
 
@@ -2867,7 +2937,12 @@ impl GameApp for JourneyGame {
             workshop_from: 0,
             frames: workshop::Frames::new(600),
             tuning_note: None,
+            getting_ready: None,
+            bench_floors: Default::default(),
             bench: None,
+            kept_fps: 60,
+            #[cfg(not(target_arch = "wasm32"))]
+            bench_asked: false,
             menus: {
                 let mut m = screens::Menus::new(Self::dev_requested());
                 m.settings = saved.settings;
@@ -3010,6 +3085,9 @@ impl GameApp for JourneyGame {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(script) = &mut self.autoplay {
             script.apply(fixed_time.tick, ctx);
+        }
+        if self.state == GameState::InGame {
+            self.play_bench(ctx);
         }
         #[cfg(feature = "bot")]
         if self.state == GameState::InGame {
@@ -3839,8 +3917,9 @@ impl GameApp for JourneyGame {
             }
         }
         //? The tower's chains move in the draught.
+        let breeze = self.breeze();
         if let Some(h) = &mut self.hangings {
-            h.step(ctx.delta_time, config::GRAVITY, self.art_time);
+            h.step(ctx.delta_time, config::GRAVITY, breeze);
         }
         //? What she hooks swings on its chain: in the draught, as she goes by, and under her
         //? weight.
@@ -3855,7 +3934,7 @@ impl GameApp for JourneyGame {
         self.rigging.step(
             &self.level,
             ctx.delta_time,
-            self.art_time,
+            breeze,
             held.map(|i| (i, self.player.tug, hands)),
             Some((her, self.player.entity.velocity)),
         );
@@ -4406,13 +4485,7 @@ impl GameApp for JourneyGame {
         let tracked_y = match swing {
             _ if crown.is_some() => crown.map_or(0.0, |c| c.y - 24.0),
             Some(anchor) => anchor.y + self.player.rope,
-            None => {
-                let look = self
-                    .bench
-                    .as_ref()
-                    .map_or(0.0, |b| workshop::SCENES[b.scene].look);
-                player_pos.y + camera.vertical_bias + look
-            }
+            None => player_pos.y + camera.vertical_bias,
         };
         let center_y = self.camera_y + ctx.screen_height * 0.5;
         let half_dead_y = camera.dead_zone_y * 0.5;
@@ -4452,7 +4525,18 @@ impl GameApp for JourneyGame {
             self.dev_ui = !self.dev_ui;
             self.menus.set_dev(self.dev_ui);
         }
-        self.run_bench(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.bench_asked && std::env::var_os("JOURNEY_BENCH").is_some() {
+            self.bench_asked = true;
+            self.state = GameState::Workshop;
+            self.get_ready(workshop::Place::Benchmark);
+        }
+        self.when_ready(ctx);
+        if self.state == GameState::InGame
+            && let Some(bench) = &mut self.bench
+        {
+            bench.record(ctx.delta_time, ctx.perf());
+        }
         ctx.show_perf_hud = false;
         //? Which device was used last: prompts show its buttons.
         if ctx.input.any_gamepad() {
@@ -4917,6 +5001,14 @@ impl JourneyGame {
             let tower = self.tower.as_ref().filter(|_| self.state == GameState::End);
             if let Some(tower) = tower {
                 tower.draw(ctx, camera);
+            }
+            //? A board full of lit numbers: at the usual glow they run into each other.
+            if self.state == GameState::Results {
+                ctx.override_bloom(engine::BloomSettings {
+                    intensity: ctx.bloom.intensity * 0.3,
+                    radius: 1.0,
+                    ..ctx.bloom
+                });
             }
             let covered = behind_title && alpha >= 1.0
                 || tower.is_some()

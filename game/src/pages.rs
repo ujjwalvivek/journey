@@ -713,7 +713,12 @@ impl Menus {
             let right = slab.x + PAUSE_RULE - 14.0;
             let top = slab.y + PAUSE_FIELD.y + 14.0;
             let dim = mix(TEXT_DIM, TEXT, 0.4);
-            font.draw(ctx, "FPS BY FLOOR", Vec2::new(left, top), 1.0, dim, 1.0);
+            let what = if crate::workshop::CAPPED {
+                "MS BY FLOOR"
+            } else {
+                "FPS BY FLOOR"
+            };
+            font.draw(ctx, what, Vec2::new(left, top), 1.0, dim, 1.0);
             for (i, (label, value)) in by_floor.iter().enumerate() {
                 let y = top + (i as f32 + 1.5) * RESULT_STEP;
                 font.draw(ctx, label, Vec2::new(left, y), 1.0, TEXT, 1.0);

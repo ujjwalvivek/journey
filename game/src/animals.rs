@@ -905,9 +905,10 @@ mod tests {
 
     #[test]
     fn rodents_in_the_workshop_have_holes() {
-        use crate::workshop::{SCENES, cut, playground};
-        let cuts = SCENES.iter().map(|scene| {
-            let floor = crate::level::Level::read_floor(scene.floor).expect("the floor reads");
+        use crate::bot::play::STRETCHES;
+        use crate::workshop::{cut, playground};
+        let cuts = STRETCHES.iter().enumerate().map(|(n, scene)| {
+            let floor = crate::level::Level::read_floor(n).expect("the floor reads");
             (scene.name, cut(scene, floor))
         });
         let playground = ("playground", playground().expect("the playground reads"));

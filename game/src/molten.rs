@@ -122,7 +122,6 @@ impl Drop {
 
 impl Molten {
     //? Drops on their way to her: where and how fast (bot.rs).
-    #[cfg(feature = "bot")]
     pub fn threats(&self) -> Vec<(Vec2, Vec2)> {
         let coming = self.drops.iter().filter(|d| !d.returned);
         coming.map(|d| (d.pos, d.vel)).collect()
